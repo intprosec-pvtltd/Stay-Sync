@@ -1,0 +1,30 @@
+{
+  "base": "StaySync_Manage_Updated_Source_20261202.zip",
+  "base_sha256": "eadce8d43e7a7a436321b114da339ba19f6f3b20b44bd08813073240f5419273",
+  "modified": [
+    "backend/.env.example",
+    "backend/main.py",
+    "backend/v2_api.py",
+    "backend/v3_api.py",
+    "mobile/lib/app/router.dart",
+    "mobile/lib/features/auth/auth_screens.dart",
+    "mobile/lib/features/dashboard/dashboard.dart",
+    "platform-admin/src/main.jsx"
+  ],
+  "added": [
+    "backend/short_stay.py",
+    "backend/tests/test_short_stay.py",
+    "docs/SHORT_STAY_UPDATE_20261202.md",
+    "mobile/lib/features/management/short_stay.dart",
+    "platform-admin/src/ShortStay.jsx",
+    "docs/SHORT_STAY_FILE_MANIFEST.json"
+  ],
+  "removed": [],
+  "validation": {
+    "python_syntax": "PASS",
+    "backend_integration": "BLOCKED: pwdlib missing",
+    "flutter": "NOT RUN",
+    "admin_build": "NOT RUN",
+    "production": "NOT DEPLOYED"
+  }
+}

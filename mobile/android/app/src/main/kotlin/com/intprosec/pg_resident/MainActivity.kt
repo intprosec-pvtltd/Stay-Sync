@@ -7,30 +7,52 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.provider.Settings
+import android.net.Uri
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    private val channelId = "staysync_alerts"
+    private val channelId = "staysync_alerts_v2"
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(channelId, "Stay Sync alerts", NotificationManager.IMPORTANCE_HIGH)
             channel.description = "PG updates, complaints and resident activity"
             channel.enableVibration(true)
+            channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
         }
     }
+    private var flutterChannel: MethodChannel? = null
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra("staysync_local_alert", false)) flutterChannel?.invokeMethod("opened", null)
+    }
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "staysync/notifications")
-            .setMethodCallHandler { call, result ->
+        flutterChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "staysync/notifications")
+        flutterChannel!!.setMethodCallHandler { call, result ->
+                val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                if (call.method == "status") {
+                    result.success(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) notificationManager.areNotificationsEnabled() else true)
+                    return@setMethodCallHandler
+                }
+                if (call.method == "settings") {
+                    val settings = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName) else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                    startActivity(settings)
+                    result.success(true)
+                    return@setMethodCallHandler
+                }
                 if (call.method != "show") { result.notImplemented(); return@setMethodCallHandler }
                 val title = call.argument<String>("title") ?: "Stay Sync Manage"
                 val body = call.argument<String>("body") ?: "New PG update"
                 val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 val intent = Intent(this, MainActivity::class.java)
+                intent.putExtra("staysync_local_alert", true)
                 intent.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 val pending = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -45,6 +67,7 @@ class MainActivity : FlutterActivity() {
                     .setAutoCancel(true)
                     .setContentIntent(pending)
                     .setPriority(android.app.Notification.PRIORITY_HIGH)
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) builder.setDefaults(android.app.Notification.DEFAULT_ALL)
                 try {
                     manager.notify(System.currentTimeMillis().toInt(), builder.build())
                     result.success(true)

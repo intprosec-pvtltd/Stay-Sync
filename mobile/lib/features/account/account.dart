@@ -1,9 +1,15 @@
+import '../../core/push_notifications.dart';
+import 'help_tickets.dart';
 import '../../core/localization.dart';
+import '../../core/display_photo.dart';
+import '../../core/email_validation.dart';
 import 'package:flutter/material.dart';
 import '../../app/controller.dart';
 import '../../app/router.dart';
 import '../../core/design.dart';
 import '../../core/app_theme.dart';
+import 'app_feedback.dart';
+import 'legal_content.dart';
 class AccountPage extends StatelessWidget {
   const AccountPage({
     super.key
@@ -14,17 +20,26 @@ class AccountPage extends StatelessWidget {
     return PageBody(title:'Your account',
     subtitle:'Manage your account and settings.',
     children:[
-      Surface(child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        const OfficialBrand(width:58,iconOnly:true),
-        const SizedBox(width:12),
-        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text('${p['name']}',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:17)),
-          Text('${p['email']}',style:const TextStyle(color:muted,fontSize:12)),
-          Text('${p['role']}',style:const TextStyle(color:lavender,fontSize:11))
-        ])),
-        IconButton(tooltip:'Edit profile',onPressed:()=>openPage(context,'profileEditor'),
-          icon:const Icon(Icons.edit_outlined,color:plum))
-      ])),
+      Semantics(
+        button: true,
+        label: 'Open profile editor',
+        child: Surface(
+          onTap: ()=>openPage(context,'profileEditor'),
+          child: Row(children:[
+            DisplayPhotoWidget(kind:'user', id:(p['id'] as num).toInt(), revision:(p['photo_revision'] as num?)?.toInt()??0, size:62),
+            const SizedBox(width:14),
+            Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('${p['name']}',style:Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w800)),
+              Text('${p['email']}',overflow:TextOverflow.ellipsis,style:TextStyle(color:secondaryText(context))),
+              if('${p['verified_login_phone']??''}'.isNotEmpty)
+                Text('${p['verified_login_phone']} · Verified mobile',style:TextStyle(color:secondaryText(context),fontSize:12)),
+              const SizedBox(height:5),
+              Text('View and edit profile',style:TextStyle(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w700)),
+            ])),
+            const Icon(Icons.chevron_right),
+          ]),
+        ),
+      ),
       if(app.owner)...[
         const SectionTitle('Business settings'),
         FeatureTile(title:'Payment setup & QR',subtitle:'Manage UPI, bank account and QR image',
@@ -45,11 +60,15 @@ class AccountPage extends StatelessWidget {
         ('notificationSettings','Notification preferences',Icons.notifications_none),
         ('appearance','Appearance',Icons.palette_outlined),
         ('support','Help & support',Icons.help_outline),
+        if (const {'owner','resident'}.contains(p['role']))
+          ('supportAccess','Support access',Icons.security_outlined),
         ('legal','Terms & privacy',Icons.description_outlined)
       ])FeatureTile(title:item.$2,
       icon:item.$3,
       onTap:()=>openPage(context,
       item.$1)),
+      if (const {'owner','resident'}.contains(p['role']))
+        FeatureTile(title:'Rate Stay Sync Manage',icon:Icons.star_outline,onTap:()=>showAppFeedback(context)),
       const SizedBox(height:15),
       OutlinedButton.icon(onPressed:()async{
         if(!await ask(context,
@@ -93,6 +112,8 @@ class AccountPage extends StatelessWidget {
   children:[
     Surface(child:Form(key:form,
     child:Column(children:[
+      DisplayPhotoWidget(kind:'user', id:(AppScope.of(context).profile['id'] as num).toInt(), revision:(AppScope.of(context).profile['photo_revision'] as num?)?.toInt()??0, editable:true, size:96),
+      const SizedBox(height:14),
       TextFormField(controller:name,
       decoration:const InputDecoration(labelText:'Full name'),
       validator:(v)=>(v??'').trim().length<2?'Use at least 2 characters':null),
@@ -100,11 +121,14 @@ class AccountPage extends StatelessWidget {
       TextFormField(controller:email,
       keyboardType:TextInputType.emailAddress,
       decoration:const InputDecoration(labelText:'Email'),
-      validator:(v)=>(v??'').contains('@')?null:'Enter a valid email'),
+      autovalidateMode:AutovalidateMode.onUserInteraction,
+      validator:(v)=> (v??'').trim().toLowerCase() == '${AppScope.of(context).profile['email']}'.toLowerCase() ? null : emailError(v)),
       const SizedBox(height:16),
       TextFormField(controller:phone,
       keyboardType:TextInputType.phone,
-      decoration:const InputDecoration(labelText:'Phone')),
+      decoration:const InputDecoration(labelText:'Contact phone',helperText:'Does not change your verified login number.',helperMaxLines:3)),
+      if('${AppScope.of(context).profile['verified_login_phone']??''}'.isNotEmpty)
+        Padding(padding:const EdgeInsets.only(top:8),child:Text('Verified login: ${AppScope.of(context).profile['verified_login_phone']}. Contact support to change it.',style:TextStyle(color:secondaryText(context),fontSize:12))),
       const SizedBox(height:20),
       FilledButton(onPressed:busy?null:()async{
         if(!form.currentState!.validate())return;
@@ -135,6 +159,7 @@ class AccountPage extends StatelessWidget {
   password=TextEditingController(),
   confirm=TextEditingController();
   bool busy=false;
+  bool showCurrent=false, showNew=false, showConfirm=false;
   @override void dispose(){
     current.dispose();
     password.dispose();
@@ -154,8 +179,18 @@ class AccountPage extends StatelessWidget {
         'Confirm new password')
       ])Padding(padding:const EdgeInsets.only(bottom:16),
       child:TextFormField(controller:row.$1,
-      obscureText:true,
-      decoration:InputDecoration(labelText:row.$2),
+      obscureText:row.$1==current?!showCurrent:row.$1==password?!showNew:!showConfirm,
+      decoration:InputDecoration(labelText:row.$2,suffixIcon:IconButton(
+        tooltip:(row.$1==current?showCurrent:row.$1==password?showNew:showConfirm)
+            ?'Hide ${row.$2.toLowerCase()}':'Show ${row.$2.toLowerCase()}',
+        icon:Icon((row.$1==current?showCurrent:row.$1==password?showNew:showConfirm)
+            ?Icons.visibility_off_outlined:Icons.visibility_outlined),
+        onPressed:()=>setState((){
+          if(row.$1==current){showCurrent=!showCurrent;}
+          else if(row.$1==password){showNew=!showNew;}
+          else{showConfirm=!showConfirm;}
+        }),
+      )),
       validator:(v)=>row.$1==confirm?v==password.text?null:'Passwords must match':row.$1==password&&(v??'').length<8?'Use at least 8 characters':(v??'').isEmpty?'Required':null)),
       FilledButton(onPressed:busy?null:()async{
         if(!form.currentState!.validate())return;
@@ -192,7 +227,6 @@ class AccountPage extends StatelessWidget {
       'appearance'
     ]??'Light';
     return PageBody(title:'Appearance',
-    subtitle:'Deep Plum · Lavender · Blush · Soft Cream',
     children:[
       for(final mode in [
         'Light',
@@ -230,17 +264,18 @@ class _NotificationPreferencesPageState extends State<NotificationPreferencesPag
     values??={for(final k in items.keys) k:saved[k]!=false};
     return PageBody(title:'Notification preferences',subtitle:'Choose the updates you want to receive.',children:[
       Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        const Row(children:[Icon(Icons.notifications_active_outlined,color:plum),SizedBox(width:9),
-          Expanded(child:Text('Stay informed, your way',style:TextStyle(fontWeight:FontWeight.w800,color:plum)))]),
+        Row(children:[Icon(Icons.notifications_active_outlined,color:Theme.of(context).colorScheme.primary),const SizedBox(width:9),
+          Expanded(child:Text('Stay informed, your way',style:TextStyle(fontWeight:FontWeight.w800,color:Theme.of(context).colorScheme.primary)))]),
         const SizedBox(height:7),
-        const Text('These choices control in-app alerts. Android popup, sound and background notifications require push delivery to be configured.',
-          style:TextStyle(fontSize:12,color:muted,height:1.5)),
+        Text('These choices control in-app alerts. Android popup, sound and background notifications require push delivery to be configured.',
+          style:TextStyle(fontSize:12,color:secondaryText(context),height:1.5)),
       ])),
+      ValueListenableBuilder<String>(valueListenable:StaySyncPush.status,builder:(context,status,_)=>Surface(child:Column(children:[Text(StaySyncPush.ready?'Device notifications: $status':'Push service is not configured in this build.'),OutlinedButton(onPressed:() async { await StaySyncPush.requestPermission(); if(StaySyncPush.status.value!='granted') await StaySyncPush.openSettings(); },child:const Text('Enable / manage device notifications'))]))),
       for(final e in items.entries) Surface(child:SwitchListTile.adaptive(
         contentPadding:EdgeInsets.zero,
-        secondary:Icon(e.value.$2,color:plum),
+        secondary:Icon(e.value.$2,color:Theme.of(context).colorScheme.primary),
         title:Text(e.value.$1,style:const TextStyle(fontSize:14,fontWeight:FontWeight.w700)),
-        subtitle:Text(e.value.$3,style:const TextStyle(fontSize:11,color:muted)),
+        subtitle:Text(e.value.$3,style:TextStyle(fontSize:11,color:secondaryText(context))),
         value:values![e.key]??true,
         onChanged:(v)=>setState(()=>values![e.key]=v),
       )),
@@ -267,7 +302,7 @@ class _NotificationPreferencesPageState extends State<NotificationPreferencesPag
       Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[const Icon(Icons.apartment_outlined,color:lavender,size:32),
           const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            const Text('YOUR PG',style:TextStyle(fontSize:11,color:muted)),
+            Text('YOUR PG',style:TextStyle(fontSize:11,color:secondaryText(context))),
             Text(pgName,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w800))]))]),
         const Divider(height:26),
         Row(children:[Expanded(child:_AccommodationInfo(label:'Room number',value:'${room['room']??'Not assigned'}')),
@@ -284,7 +319,7 @@ class _NotificationPreferencesPageState extends State<NotificationPreferencesPag
         const SizedBox(height:12),
         _AccommodationInfo(label:'Next due date',value:last==null?'—':'${last['due_date']}'),
         const SizedBox(height:12),
-        const Text('Payments appear after confirmation.',style:TextStyle(color:muted,fontSize:12)),
+        Text('Payments appear after confirmation.',style:TextStyle(color:secondaryText(context),fontSize:12)),
       ])),
       FeatureTile(title:'Rent & receipts',subtitle:'View bills, payments and receipts',icon:Icons.receipt_long_outlined,onTap:()=>openPage(context,'rent')),
       FeatureTile(title:'Facility updates',subtitle:'Water, power, maintenance and Wi-Fi',icon:Icons.water_drop_outlined,onTap:()=>openPage(context,'facilities'))
@@ -295,7 +330,7 @@ class _AccommodationInfo extends StatelessWidget {
   const _AccommodationInfo({required this.label,required this.value});
   final String label,value;
   @override Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Text(label,style:const TextStyle(fontSize:12,color:muted)),
+    Text(label,style:TextStyle(fontSize:12,color:secondaryText(context))),
     const SizedBox(height:4),
     Text(value,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w700))
   ]);
@@ -354,13 +389,15 @@ class _AccommodationInfo extends StatelessWidget {
   });
   @override Widget build(BuildContext context)=>PageBody(title:'Help & support',
   children:[
+    const HelpTicketsPanel(),
+    OutlinedButton.icon(onPressed:()=>openPage(context,'supportAccess'),icon:const Icon(Icons.security),label:const Text('Manage support access')),
     for(final row in [
       ('How do I pay rent?',
       'Pay your PG owner using the displayed UPI or bank details. Then upload payment proof in My rent. The owner checks the bank credit and approves it.'),
       ('How do I report an issue?',
       'Open Complaints, describe the issue and add an optional photo. You can follow updates in the request history.'),
       ('How do I recover my account?',
-      'Use Forgot password on sign-in. If email recovery is not configured, contact your PG owner or administrator.'),
+      'Use Forgot password on sign-in. Use your verified mobile number and SMS code. If mobile login is not activated, contact your PG owner or administrator.'),
       ('Who can see my messages?',
       'Community messages are restricted by the server to members of your PG. Delete for me hides a message from your account. Unsend is available to the sender within 15 minutes.')
     ])Surface(child:ExpansionTile(tilePadding:EdgeInsets.zero,
@@ -370,7 +407,7 @@ class _AccommodationInfo extends StatelessWidget {
     children:[
       Padding(padding:const EdgeInsets.symmetric(vertical:12),
       child:Text(row.$2,
-      style:const TextStyle(color:muted,
+      style:TextStyle(color:secondaryText(context),
       fontSize:12,
       height:1.6)))
     ]))
@@ -379,29 +416,7 @@ class _AccommodationInfo extends StatelessWidget {
   const LegalPage({
     super.key
   });
-  @override Widget build(BuildContext context)=>const PageBody(title:'Terms & privacy',
-  subtitle:'How your information is used.',
-  children:[
-    Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
-    children:[
-      Text('Your information',
-      style:TextStyle(fontSize:17,
-      fontWeight:FontWeight.w800)),
-      SizedBox(height:12),
-      Text('Stay Sync Manage uses your account, PG and payment information to provide the service. Access depends on your assigned PG and role.',
-      style:TextStyle(height:1.7,
-      fontSize:12)),
-      SizedBox(height:18),
-      Text('Company policy',
-      style:TextStyle(fontSize:17,
-      fontWeight:FontWeight.w800)),
-      SizedBox(height:12),
-      Text('Formal privacy terms are not yet published here. Contact IntProSec for the current policy and data requests.',
-      style:TextStyle(height:1.7,
-      fontSize:12))
-    ])),
-    Attribution()
-  ]);
+  @override Widget build(BuildContext context)=>const LegalDocument();
 }
 
 class FirstLoginPasswordPage extends StatefulWidget {
@@ -430,7 +445,7 @@ class _FirstLoginPasswordPageState extends State<FirstLoginPasswordPage> {
   @override Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:const Text('Secure your new account')),
     body:SafeArea(child:ListView(padding:const EdgeInsets.all(24),children:[
-      const Icon(Icons.verified_user_outlined,size:55,color:plum),
+      Icon(Icons.verified_user_outlined,size:55,color:Theme.of(context).colorScheme.primary),
       const SizedBox(height:16),
       const Text('Create your personal password',style:TextStyle(fontSize:24,fontWeight:FontWeight.w800)),
       const SizedBox(height:8),

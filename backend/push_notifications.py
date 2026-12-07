@@ -8,12 +8,13 @@ import logging
 import os
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import ForeignKey, String, Integer, UniqueConstraint, select
+from sqlalchemy import ForeignKey, String, Integer, UniqueConstraint, select, update
 from sqlalchemy.orm import Mapped, mapped_column, Session
 
 from main import Base, db, current, User, SessionLocal
@@ -51,6 +52,29 @@ class PushDelivery(Base):
     status: Mapped[str] = mapped_column(String(20), default='pending')
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     __table_args__ = (UniqueConstraint('alert_id','device_id'),)
+
+class PushReceipt(Base):
+    __tablename__ = 'staysync_push_receipts'
+    key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    usage_id: Mapped[int] = mapped_column(ForeignKey('platform_api_usage.id'), unique=True)
+
+
+class ReceiptInput(BaseModel):
+    key: str = Field(pattern=r'^[a-f0-9]{32}$')
+
+
+@router.post('/push-receipts')
+def acknowledge_push(data: ReceiptInput, u: User = Depends(current), s: Session = Depends(db)):
+    from api_usage import UsageEvent
+
+    usage_id = s.scalar(select(PushReceipt.usage_id).where(PushReceipt.key == data.key))
+    row = s.get(UsageEvent, usage_id) if usage_id else None
+    if not row or row.user_id != u.id or row.tenant_id != u.tenant_id:
+        raise HTTPException(404, 'Push receipt not found')
+    row.outcome = 'delivered'
+    s.commit()
+    return {'ok': True}
+
 
 class TokenIn(BaseModel):
     token: str = Field(min_length=30, max_length=4096)
@@ -107,6 +131,7 @@ def _fcm():
     return messaging
 
 def _process_job(session, job, messaging):
+    from api_usage import record
     alert = session.get(Alert, job.alert_id)
     if alert is None:
         job.status = 'done'; return
@@ -122,19 +147,26 @@ def _process_job(session, job, messaging):
             delivery=PushDelivery(alert_id=alert.id,device_id=device.id)
             session.add(delivery);session.flush()
         if delivery.status == 'sent': continue
+        md=meta(session,alert.tenant_id,'alert_meta',alert.id)
+        receipt_key = uuid.uuid4().hex
         try:
-            md=meta(session,alert.tenant_id,'alert_meta',alert.id)
             messaging.send(messaging.Message(
                 token=device.token,
                 notification=messaging.Notification(title=alert.title[:100], body=alert.body[:150]),
-                data={'destination':str(alert.destination),'property_id':str(md.get('property_id') or '')},
+                data={'alert_id':str(alert.id), 'destination':str(alert.destination),'property_id':str(md.get('property_id') or ''), 'receipt_key': receipt_key},
                 android=messaging.AndroidConfig(priority='high',
-                    notification=messaging.AndroidNotification(channel_id='staysync_alerts',sound='default'))))
+                    notification=messaging.AndroidNotification(channel_id='staysync_alerts_v2',sound='default'))))
             delivery.status='sent';job.delivered += 1
         except Exception as e:
             delivery.status='failed';job.failed += 1;any_failed=True
             logger.warning('Push delivery failed: alert=%s device=%s type=%s',alert.id,device.id,type(e).__name__)
         finally:
+            event = record('fcm', 'notification', 'accepted' if delivery.status == 'sent' else 'failed',
+                           user_id=device.user_id, property_id=md.get('property_id'),
+                           retry=delivery.attempts > 0, session=session)
+            if delivery.status == 'sent':
+                session.flush()
+                session.add(PushReceipt(key=receipt_key, usage_id=event.id))
             delivery.attempts += 1
     job.attempts += 1
     if any_failed and job.attempts < 5:
@@ -147,11 +179,16 @@ def _worker():
         try:
             messaging=_fcm()
             with SessionLocal() as s:
-                jobs=s.scalars(select(PushJob).where(PushJob.status.in_(['pending','retry']),
-                    PushJob.retry_after <= int(time.time())).order_by(PushJob.id).limit(25)).all()
-                for job in jobs:
-                    _process_job(s,job,messaging)
+                ready = (PushJob.status.in_(['pending', 'retry']), PushJob.retry_after <= int(time.time()))
+                ids = s.scalars(select(PushJob.id).where(*ready).order_by(PushJob.id).limit(25)).all()
                 s.commit()
+                for job_id in ids:
+                    # Updating the eligible row acquires the write lock before sending.
+                    claimed = s.execute(update(PushJob).where(PushJob.id == job_id, *ready)
+                                        .values(status=PushJob.status)).rowcount
+                    if claimed:
+                        _process_job(s, s.get(PushJob, job_id), messaging)
+                    s.commit()
         except Exception as e:
             logger.warning('Push worker deferred: %s',type(e).__name__)
         time.sleep(5)
@@ -166,3 +203,30 @@ def start_push_worker():
         return
     _worker_started=True
     threading.Thread(target=_worker,name='StaySyncPushWorker',daemon=True).start()
+
+
+class PushPermission(Base):
+    __tablename__ = 'staysync_push_permissions'
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id'), primary_key=True)
+    status: Mapped[str] = mapped_column(String(20))
+    updated_at: Mapped[str] = mapped_column(String(50))
+
+class PermissionInput(BaseModel):
+    status: str = Field(pattern='^(granted|denied|unknown|unconfigured)$')
+
+@router.post('/push-permission')
+def report_permission(data: PermissionInput, u: User = Depends(current), s: Session = Depends(db)):
+    row = s.get(PushPermission,u.id)
+    if row is None:
+        row = PushPermission(user_id=u.id)
+        s.add(row)
+    row.status, row.updated_at = data.status, datetime.now(timezone.utc).isoformat()
+    s.commit()
+    return {'ok':True}
+
+permission_router = APIRouter(prefix="/api/platform", tags=["Notification permissions"])
+
+@permission_router.get('/notification-permissions')
+def permission_report(admin: AdminUser = Depends(_requires_admin), s: Session = Depends(db)):
+    rows = s.execute(select(User, PushPermission).outerjoin(PushPermission, User.id == PushPermission.user_id).where(User.role.in_(['owner','resident'])).order_by(User.id.desc()).limit(500)).all()
+    return [dict(user_id=u.id, role=u.role, name=u.name, tenant_id=u.tenant_id, status=p.status if p else 'unknown', updated_at=p.updated_at if p else None) for u,p in rows]

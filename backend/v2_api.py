@@ -133,6 +133,8 @@ def resident_create(data:ResidentCreate,u:User=Depends(current),s:Session=Depend
 def resident_edit(rid:int,data:ResidentEdit,u:User=Depends(current),s:Session=Depends(db)):
  owner(u);v=tenant_get(s,User,rid,u.tenant_id)
  if v.role!='resident':raise HTTPException(404,'Resident not found')
+ from short_stay import guard_monthly
+ guard_monthly(s,u.tenant_id,data.room.strip())
  v.name=data.name.strip();v.room=data.room.strip();s.commit();return {'ok':True}
 
 @router.get('/rooms')
@@ -147,7 +149,10 @@ def room_create(data:RoomInput,u:User=Depends(current),s:Session=Depends(db)):
  r=Room(tenant_id=u.tenant_id,name=data.name.strip(),beds=data.beds);s.add(r);s.commit();return room_out(r)
 @router.put('/rooms/{rid}')
 def room_edit(rid:int,data:RoomInput,u:User=Depends(current),s:Session=Depends(db)):
- owner(u);r=tenant_get(s,Room,rid,u.tenant_id);r.name=data.name.strip();r.beds=data.beds;s.commit();return room_out(r)
+ owner(u);r=tenant_get(s,Room,rid,u.tenant_id)
+ from short_stay import guard_room_change
+ guard_room_change(s,r.id)
+ r.name=data.name.strip();r.beds=data.beds;s.commit();return room_out(r)
 
 @router.get('/facilities')
 def facilities(u:User=Depends(current),s:Session=Depends(db)):

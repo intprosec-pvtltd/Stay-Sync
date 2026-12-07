@@ -2,6 +2,7 @@
 No existing columns or data are removed. Run migrate_v3.py before upgrading.
 """
 import hashlib, json, os, secrets, uuid, re
+from email_validation import email_error
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -93,24 +94,31 @@ def safe_file(s,u,fid,purpose):
  if f.author_id!=u.id or f.purpose!=purpose:raise HTTPException(403,'This attachment cannot be used here')
 def safe_email(v):
  v=v.strip().lower()
- if '@' not in v or '.' not in v.split('@')[-1]:raise HTTPException(422,'Enter a valid email address')
+ error=email_error(v)
+ if error:raise HTTPException(422,error)
  return v
 def security_check(u,payload,authorization,session):
+ if payload.get('iat',0)<=meta(session,u.tenant_id,'deleted_account',u.id).get('deleted_at',0):raise HTTPException(401,'Sign in again.')
  key=hashlib.sha256(authorization.encode()).hexdigest()
  if doc(session,u.tenant_id,'revoked',key):raise HTTPException(401,'Session has ended. Sign in again.')
  before=meta(session,u.tenant_id,'security',u.id).get('changed_at',0)
  if payload.get('iat',0)<before:raise HTTPException(401,'Password changed. Sign in again.')
 
 def profile_out(s,u):
+ from identity_api import photo_revision
  t=s.get(Tenant,u.tenant_id);prefs=meta(s,u.tenant_id,'profile',u.id)
- return {'id':u.id,'name':u.name,'email':u.email,'role':u.role,'room':u.room,'phone':prefs.get('phone',''),'preferences':prefs,'must_change_password':bool(meta(s,u.tenant_id,'onboarding',u.id).get('must_change',False)),'tenant':{'id':t.id,'name':t.name}}
+ from phone_auth import VerifiedPhone
+ verified=s.get(VerifiedPhone,u.id)
+ return {'id':u.id,'name':u.name,'email':u.email,'role':u.role,'room':u.room,'phone':prefs.get('phone',''),'verified_login_phone':verified.phone if verified else '', 'photo_revision':photo_revision(s,u.tenant_id,'user',u.id),'preferences':prefs,'must_change_password':bool(meta(s,u.tenant_id,'onboarding',u.id).get('must_change',False)),'tenant':{'id':t.id,'name':t.name}}
 @router.get('/profile')
 def profile(u:User=Depends(current),s:Session=Depends(db)):return profile_out(s,u)
 @router.patch('/profile')
 def edit_profile(data:dict,u:User=Depends(current),s:Session=Depends(db)):
  if 'appearance' in data and data['appearance'] not in ('Light','Dark','System'):raise HTTPException(422,'Invalid appearance')
  if 'notifications' in data and (not isinstance(data['notifications'],dict) or any(not isinstance(v,bool) for v in data['notifications'].values())):raise HTTPException(422,'Notification preferences must contain boolean values')
- name=str(data.get('name',u.name)).strip();email=safe_email(str(data.get('email',u.email)))
+ name=str(data.get('name',u.name)).strip();raw_email=str(data.get('email',u.email)).strip().lower()
+ email=u.email if raw_email==u.email.lower() else safe_email(raw_email)
+ if email!=u.email and s.scalar(select(User).where(User.email==email,User.id!=u.id)):raise HTTPException(409,'Email is already registered')
  if not 2<=len(name)<=120:raise HTTPException(422,'Name must contain 2–120 characters')
  u.name=name;u.email=email
  prefs=meta(s,u.tenant_id,'profile',u.id)
@@ -142,6 +150,8 @@ class Registration(BaseModel):
  joining_code:str=''
 @router.post('/register',status_code=201)
 def register(data:Registration,s:Session=Depends(db)):
+ # Explicit migration-only escape hatch for older clients; new registrations require verified mobile.
+ if os.getenv('ALLOW_LEGACY_EMAIL_REGISTRATION','false').lower()!='true':raise HTTPException(410,'Update Stay Sync and register using a verified mobile number.')
  email=safe_email(data.email)
  if s.scalar(select(User).where(User.email==email)):raise HTTPException(409,'Email is already registered')
  if data.role!='owner':raise HTTPException(403,'Residents must be invited by their PG owner.')
@@ -174,6 +184,8 @@ def invite_resident(data:OwnerResidentInvite,u:User=Depends(current),s:Session=D
  if s.scalar(select(User).where(User.email==mail)):raise HTTPException(409,'Email is already registered')
  property_exists(s,u,data.property_id)
  if data.room.strip():
+  from short_stay import guard_monthly
+  guard_monthly(s,u.tenant_id,data.room.strip())
   if data.bed:allocation_check(s,u,data.room.strip(),data.bed,data.property_id)
   else:
    available=s.scalar(select(Room).where(Room.tenant_id==u.tenant_id,Room.name==data.room.strip()))
@@ -227,9 +239,10 @@ def recovery_digest(code):
  from main import SECRET
  return hashlib.sha256((SECRET+code).encode()).hexdigest()
 
-def send_recovery_email(email,code):
+def send_recovery_email(email,code, *, subject=None, body=None):
   """Send reset code over HTTPS on Render Free; preserve SMTP fallback for other hosts."""
   from email.message import EmailMessage
+  from api_usage import record_attributed
   sender=os.getenv('RESET_EMAIL_FROM','').strip() or os.getenv('SMTP_FROM','').strip() or os.getenv('SMTP_USER','').strip()
   key=os.getenv('RESEND_API_KEY','').strip()
   mailjet_key=os.getenv('MAILJET_API_KEY','').strip()
@@ -238,8 +251,8 @@ def send_recovery_email(email,code):
   mailjet_ready=bool(mailjet_key and mailjet_secret and mailjet_sender)
   if not (mailjet_ready or (sender and (key or os.getenv('SMTP_HOST','').strip()))):
    raise HTTPException(503,'Email recovery is not configured. Contact your PG administrator.')
-  subject='Stay Sync Manage password reset code'
-  body=(f'Your Stay Sync Manage password reset code is {code}. '
+  subject=subject or 'Stay Sync Manage password reset code'
+  body=body or (f'Your Stay Sync Manage password reset code is {code}. '
         'It expires in 15 minutes. If you did not request this, ignore this email.')
   if mailjet_ready:
    import base64, urllib.request, urllib.error
@@ -258,8 +271,10 @@ def send_recovery_email(email,code):
     messages=result.get('Messages',[])
     if not messages or any(m.get('Status')!='success' for m in messages):
      raise RuntimeError('Mailjet did not accept email message')
+    record_attributed('mailjet', 'accepted')
     return
    except Exception as exc:
+    record_attributed('mailjet', 'failed')
     # Never return provider credentials or password reset codes to the caller.
     import logging
     logging.getLogger(__name__).warning('Mailjet recovery delivery failed (%s)',
@@ -273,8 +288,10 @@ def send_recovery_email(email,code):
    try:
     with urllib.request.urlopen(request,timeout=15) as response:
      if not 200<=response.status<300:raise RuntimeError('Email provider rejected the request')
+    record_attributed('resend', 'accepted')
     return
    except Exception as exc:
+    record_attributed('resend', 'failed')
     raise HTTPException(503,'Recovery email could not be delivered. Try again later.') from exc
   import smtplib,ssl
   message=EmailMessage();message['From']=sender;message['To']=email;message['Subject']=subject
@@ -284,25 +301,36 @@ def send_recovery_email(email,code):
    with smtplib.SMTP(os.environ['SMTP_HOST'],port,timeout=15) as smtp:
     smtp.starttls(context=ssl.create_default_context())
     if os.getenv('SMTP_USER'):smtp.login(os.environ['SMTP_USER'],os.getenv('SMTP_PASSWORD',''))
-    smtp.send_message(message)
+    refused = smtp.send_message(message)
+    if refused:
+     raise RuntimeError('SMTP refused recipient')
+   record_attributed('smtp', 'accepted')
   except Exception as exc:
+   record_attributed('smtp', 'failed')
    raise HTTPException(503,'Recovery email could not be delivered. Try again later.') from exc
 
 @router.post('/forgot-password')
 def forgot(data:RecoveryRequest,s:Session=Depends(db)):
  if not ((os.getenv('MAILJET_API_KEY') and os.getenv('MAILJET_SECRET_KEY') and os.getenv('MAILJET_FROM_EMAIL')) or ((os.getenv('RESEND_API_KEY') or os.getenv('SMTP_HOST')) and (os.getenv('RESET_EMAIL_FROM') or os.getenv('SMTP_FROM') or os.getenv('SMTP_USER')))):raise HTTPException(503,'Email recovery is not configured. Contact your PG administrator.')
- email=safe_email(data.email);u=s.scalar(select(User).where(User.email==email))
+ email=data.email.strip().lower();u=s.scalar(select(User).where(User.email==email))
+ from phone_auth import VerifiedPhone
+ if u and s.get(VerifiedPhone,u.id):u=None # Verified accounts recover only via mobile OTP.
  if u:
   old=meta(s,u.tenant_id,'recovery',u.id)
   if now().timestamp()-old.get('requested_at',0)<60:raise HTTPException(429,'Wait a minute before requesting another code.')
   code=str(secrets.randbelow(1000000)).zfill(6)
   put(s,u.tenant_id,'recovery',u.id,{'digest':recovery_digest(code),'expires':(now()+timedelta(minutes=15)).timestamp(),'requested_at':now().timestamp(),'attempts':0})
-  send_recovery_email(u.email,code);commit(s)
+  from api_usage import attribution
+  with attribution('password_reset', u.id):
+   send_recovery_email(u.email,code)
+  commit(s)
  return {'ok':True,'message':'If the account exists, a reset code has been emailed.'}
 
 @router.post('/reset-password')
 def reset_password(data:ResetRequest,s:Session=Depends(db)):
- u=s.scalar(select(User).where(User.email==safe_email(data.email)))
+ u=s.scalar(select(User).where(User.email==data.email.strip().lower()))
+ from phone_auth import VerifiedPhone
+ if u and s.get(VerifiedPhone,u.id):u=None
  md=meta(s,u.tenant_id,'recovery',u.id) if u else {}
  if not u or md.get('expires',0)<now().timestamp() or md.get('attempts',0)>=5:raise HTTPException(400,'The reset code is invalid or expired.')
  if not secrets.compare_digest(md.get('digest',''),recovery_digest(data.code)):
@@ -330,13 +358,16 @@ def joining_code(property_id:int=0,u:User=Depends(current),s:Session=Depends(db)
 
 
 def property_rows(s,u):
+ from identity_api import photo_revision
  t=s.get(Tenant,u.tenant_id)
  primary={'id':0,'name':t.name,'city':'','address':'','upi':t.upi_id,'archived':False,**meta(s,u.tenant_id,'primary_property',0)}
- return [primary]+[dict(d.payload,id=int(d.key)) for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='property')).all()]
+ rows=[primary]+[dict(d.payload,id=int(d.key)) for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='property')).all()]
+ return [dict(p,photo_revision=photo_revision(s,u.tenant_id,'property',p['id'])) for p in rows]
 def user_rows(s,u,role_name):
+ from identity_api import photo_revision
  from platform_api import PlatformUserAccess
  rows=s.scalars(select(User).where(User.tenant_id==u.tenant_id,User.role==role_name)).all()
- return [dict(id=r.id,name=r.name,email=r.email,room=r.room,**meta(s,u.tenant_id,'profile',r.id),**meta(s,u.tenant_id,'resident_meta' if role_name=='resident' else 'staff_meta',r.id),is_active=(bool(s.get(PlatformUserAccess,r.id).is_active) if s.get(PlatformUserAccess,r.id) else True)) for r in rows]
+ return [dict(id=r.id,name=r.name,email=r.email,room=r.room,photo_revision=photo_revision(s,u.tenant_id,'user',r.id),**meta(s,u.tenant_id,'profile',r.id),**meta(s,u.tenant_id,'resident_meta' if role_name=='resident' else 'staff_meta',r.id),is_active=(bool(s.get(PlatformUserAccess,r.id).is_active) if s.get(PlatformUserAccess,r.id) else True)) for r in rows]
 def chat_rows(s,u,property_id=None):
  messages=s.scalars(select(ChatMessage).where(ChatMessage.tenant_id==u.tenant_id).order_by(ChatMessage.id.desc())).all();members={r.id:r for r in s.scalars(select(User).where(User.tenant_id==u.tenant_id))};names={i:r.name for i,r in members.items()};out=[]
  for m in reversed(messages):
@@ -344,7 +375,7 @@ def chat_rows(s,u,property_id=None):
   if u.id in md.get('hidden_by',[]):continue
   pid=int(md.get('property_id',0))
   if not visible_property(s,u,pid) or (property_id is not None and pid!=property_id):continue
-  out.append({'property_id':pid,'id':m.id,'author_id':m.author_id,'author':names.get(m.author_id,'Former member'),'author_phone':meta(s,u.tenant_id,'profile',m.author_id).get('phone','') if m.author_id in members else '', 'author_room':members[m.author_id].room if m.author_id in members and members[m.author_id].role=='resident' else '', 'body':'' if m.deleted else m.body,'deleted':bool(m.deleted),'created_at':iso(m.created_at),'edited':md.get('edited',False),'reply':md.get('reply',''),'attachments':[] if m.deleted else [{'id':a.id,'filename':a.filename,'content_type':a.content_type,'url':f'/api/community/attachments/{a.id}'} for a in s.scalars(select(ChatAttachment).where(ChatAttachment.message_id==m.id,ChatAttachment.tenant_id==u.tenant_id))]})
+  out.append({'property_id':pid,'id':m.id,'author_id':m.author_id,'author':names.get(m.author_id,'Former member'),'author_phone':meta(s,u.tenant_id,'profile',m.author_id).get('phone','') if m.author_id in members else '', 'author_role':members[m.author_id].role if m.author_id in members else '', 'author_room':members[m.author_id].room if m.author_id in members and members[m.author_id].role=='resident' else '', 'body':'' if m.deleted else m.body,'deleted':bool(m.deleted),'created_at':iso(m.created_at),'edited':md.get('edited',False),'reply':md.get('reply',''),'attachments':[] if m.deleted else [{'id':a.id,'filename':a.filename,'content_type':a.content_type,'url':f'/api/community/attachments/{a.id}'} for a in s.scalars(select(ChatAttachment).where(ChatAttachment.message_id==m.id,ChatAttachment.tenant_id==u.tenant_id))]})
  return out[-200:]
 
 class RoomTransferInput(BaseModel):
@@ -535,6 +566,8 @@ def allocation_check(s,u,room_name,bed,property_id,exclude=None):
  if not room_name:
   if bed:raise HTTPException(422,'Choose a room before assigning a bed')
   return
+ from short_stay import guard_monthly
+ guard_monthly(s,u.tenant_id,room_name)
  rooms=s.scalars(select(Room).where(Room.tenant_id==u.tenant_id,Room.name==room_name).with_for_update()).all()
  r=next((r for r in rooms if meta(s,u.tenant_id,'room_meta',r.id).get('property_id',0)==property_id),None)
  if not r:raise HTTPException(422,'Choose a room in the selected property')
@@ -557,7 +590,7 @@ def save_entity(kind,identifier,data,u,s,creating):
  else:owner(u)
  if kind=='resident' and creating:raise HTTPException(422,'Use owner resident invitation to generate and share temporary access.')
  try:d=SCHEMAS[kind].model_validate(data).model_dump()
- except ValidationError as err:raise HTTPException(422,str(err))
+ except ValidationError as err:raise HTTPException(422,err.errors(include_url=False,include_context=False,include_input=False))
  if 'property_id' in d:property_exists(s,u,d['property_id'])
  if kind in ('property','booking'):
   if creating:
@@ -572,6 +605,8 @@ def save_entity(kind,identifier,data,u,s,creating):
  elif kind=='room':
   r=Room(tenant_id=u.tenant_id,name=d['name'],beds=d['beds']) if creating else tenant_get(s,Room,identifier,u.tenant_id)
   if not creating:
+   from short_stay import guard_room_change
+   guard_room_change(s,r.id)
    old_property=meta(s,u.tenant_id,'room_meta',r.id).get('property_id',0)
    occupants=[p for p in user_rows(s,u,'resident') if p['room']==r.name and p.get('property_id',0)==old_property]
    if len(occupants)>d['beds'] or any(p.get('bed',0)>d['beds'] for p in occupants):raise HTTPException(409,'Move residents before reducing occupied bed capacity')
@@ -583,9 +618,14 @@ def save_entity(kind,identifier,data,u,s,creating):
  elif kind in ('resident','staff'):
   if creating and kind=='staff' and len(d['password'])<8:raise HTTPException(422,'Initial password must be at least 8 characters')
   mail=safe_email(d['email'])
-  if kind=='resident':allocation_check(s,u,d['room'],d['bed'],d['property_id'],None if creating else identifier)
   r=User(tenant_id=u.tenant_id,name=d['name'],email=mail,role=kind,password_hash=passwords.hash(d['password']) if kind=='staff' else '',room=d['room']) if creating else tenant_get(s,User,identifier,u.tenant_id)
   if not creating and r.role!=kind:raise HTTPException(404,'Person not found')
+  if kind=='resident':
+   previous=meta(s,u.tenant_id,'resident_meta',identifier)
+   allocation=(d['property_id'],d['room'],d['bed'])
+   existing=(previous.get('property_id',0),r.room,previous.get('bed',0))
+   if creating or allocation!=existing:
+    allocation_check(s,u,d['room'],d['bed'],d['property_id'],None if creating else identifier)
   r.name=d['name'];r.email=mail;r.room=d['room'];s.add(r);s.flush();identifier=r.id
   if creating and kind=='resident':issue_temporary_access(s,u,r)
   pm=meta(s,u.tenant_id,'profile',identifier);pm['phone']=d['phone'];put(s,u.tenant_id,'profile',identifier,pm)
@@ -816,10 +856,11 @@ def download(identifier:int,u:User=Depends(current),s:Session=Depends(db)):
  return FileResponse(path,media_type=f.mime,filename=f.filename)
 
 def lookup_phone(s,value):
- normalized=re.sub(r'\D','',value)
- if not normalized:return None
- matches=[s.get(User,d.key) for d in s.scalars(select(Document).where(Document.kind=='profile')) if re.sub(r'\D','',str(d.payload.get('phone','')))==normalized]
- return matches[0] if len(matches)==1 else None
+ from phone_auth import normalize_phone, binding
+ try: phone=normalize_phone(value)
+ except HTTPException: return None
+ record=binding(s,phone)
+ return s.get(User,record.user_id) if record else None
 
 @router.post('/reminders/{resident_id}')
 def rent_reminder(resident_id:int,u:User=Depends(current),s:Session=Depends(db)):

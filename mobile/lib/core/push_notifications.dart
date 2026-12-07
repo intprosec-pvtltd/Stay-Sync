@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -17,53 +19,132 @@ class StaySyncPush {
   static String? _registeredIdentity;
   static StreamSubscription<String>? _tokenChanges;
   static StreamSubscription<RemoteMessage>? _messages;
+  static StreamSubscription<RemoteMessage>? _opened;
+  static RemoteMessage? _initialMessage;
+  static bool _ready = false;
+  static bool get ready => _ready;
+  static final status = ValueNotifier<String>('unknown');
+  static final opened = ValueNotifier<String?>(null);
+  static bool _registering = false;
+
+  static Future<void> checkPermission({ApiClient? client}) async {
+    try {
+      if (Platform.isAndroid) {
+        final enabled = await _channel.invokeMethod<bool>('status');
+        status.value = enabled == true ? 'granted' : 'denied';
+      } else if (_ready) {
+        final settings = await FirebaseMessaging.instance.getNotificationSettings();
+        status.value = settings.authorizationStatus == AuthorizationStatus.authorized ? 'granted' : 'denied';
+      }
+    } catch (_) { status.value = 'unknown'; }
+    final active = client ?? _client;
+    if (active?.token != null) {
+      try { await active!.request('/v3/push-permission', method:'POST', body:{'status': _ready ? status.value : 'unconfigured'}); } catch (_) {}
+    }
+  }
+
+  static Future<void> requestPermission() async {
+    if (_ready) {
+      try { await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true); } catch (_) {}
+    }
+    await checkPermission();
+  }
+
+  static Future<void> openSettings() async {
+    try { await _channel.invokeMethod('settings'); } catch (_) {}
+  }
+
+  static void _handleOpen(RemoteMessage msg) {
+    unawaited(_acknowledge(msg));
+    opened.value = '${msg.data['destination'] ?? 'notifications'}';
+  }
+
+
+  static Future<void> _acknowledge(RemoteMessage message) async {
+    final active = _client;
+    final session = active?.token;
+    final receipt = message.data['receipt_key'];
+    if (active == null || session == null || receipt == null) return;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      if (_client != active || active.token != session) return;
+      try {
+        await active.request('/v3/push-receipts', method: 'POST', body: {'key': receipt});
+        return;
+      } on ApiException catch (error) {
+        // A foreground message may arrive before its send transaction commits.
+        if (error.statusCode != 404) return;
+        await Future<void>.delayed(const Duration(seconds: 1));
+      } catch (_) {
+        return;
+      }
+    }
+  }
 
   static Future<void> initialize() async {
     if (!configured) return;
     try {
       await Firebase.initializeApp(options:const FirebaseOptions(
         apiKey:_apiKey,appId:_appId,messagingSenderId:_senderId,projectId:_projectId));
-      await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true);
+      _ready = true;
+      await checkPermission();
+      _channel.setMethodCallHandler((call) async {
+        if (call.method == 'opened') opened.value = 'notifications';
+      });
+      _initialMessage = await FirebaseMessaging.instance.getInitialMessage();
+      _opened ??= FirebaseMessaging.onMessageOpenedApp.listen(_handleOpen);
       _messages??=FirebaseMessaging.onMessage.listen((msg) async {
+        unawaited(_acknowledge(msg));
         final notification=msg.notification;
         if(notification==null)return;
-        try { await _channel.invokeMethod('show',{'title':notification.title??'Stay Sync Manage','body':notification.body??'New PG update'}); }
+        try { await _channel.invokeMethod('show',{'title':notification.title??'Stay Sync Manage','body':notification.body??'New PG update', 'destination':'notifications'}); }
         catch (_) { /* In-app alert remains available. */ }
       });
     } catch (_) { /* Keep existing in-app notifications working without Firebase. */ }
   }
 
   static Future<void> register(ApiClient client, String identity) async {
-    if(!configured || client.token==null || identity.isEmpty)return;
+    if(client.token==null || identity.isEmpty || _registering)return;
+    if (_registeredIdentity == identity && _client == client) return;
+    _registering = true;
+    final session = client.token;
+    try {
     _client=client;
+    await checkPermission(client:client);
+    if (client.token != session || _client != client) return;
+    if (!_ready) { _registeredIdentity=identity; return; }
+    final initial = _initialMessage;
+    _initialMessage = null;
+    if (initial != null) _handleOpen(initial);
     if(_registeredIdentity==identity)return;
     try {
       // Legacy FCM token is required by the current FastAPI push-device API.
       // ignore: deprecated_member_use
       final token=await FirebaseMessaging.instance.getToken();
-      if(token==null || token.isEmpty)return;
-      await client.request('/v3/push-tokens',method:'POST',body:{'token':token,'platform':'android'});
+      if(token==null || token.isEmpty || client.token != session || _client != client)return;
+      await client.request('/v3/push-tokens',method:'POST',body:{'token':token,'platform':Platform.isIOS?'ios':'android'});
       _registeredIdentity=identity;
       // Legacy refresh stream; migrate together with server-side FID delivery.
       // ignore: deprecated_member_use
       _tokenChanges??=FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
         final active=_client;
         if(active==null || active.token==null)return;
-        try {await active.request('/v3/push-tokens',method:'POST',body:{'token':newToken,'platform':'android'});}catch(_){ }
+        try {await active.request('/v3/push-tokens',method:'POST',body:{'token':newToken,'platform':Platform.isIOS?'ios':'android'});}catch(_){ }
       });
     } catch (_) { /* Registration will be retried next signed-in refresh. */ }
+    } finally { _registering = false; }
   }
 
   static Future<void> unregister() async {
     final active=_client;
-    if(configured && active!=null && active.token!=null) {
+    if(_ready && active!=null && active.token!=null) {
       try {
         // Legacy FCM token is required by the current FastAPI push-device API.
       // ignore: deprecated_member_use
       final token=await FirebaseMessaging.instance.getToken();
-        if(token!=null)await active.request('/v3/push-tokens',method:'DELETE',body:{'token':token,'platform':'android'});
+        if(token!=null)await active.request('/v3/push-tokens',method:'DELETE',body:{'token':token,'platform':Platform.isIOS?'ios':'android'});
       } catch (_) { }
     }
+    opened.value=null;
     _registeredIdentity=null;
     _client=null;
     await _tokenChanges?.cancel();_tokenChanges=null;
