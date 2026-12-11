@@ -1,5 +1,8 @@
-import React,{useEffect,useState} from 'react';import{createRoot}from'react-dom/client';import{BarChart3,Download,Eye,EyeOff,Trash2,Upload,LayoutDashboard,Users,Wallet,Megaphone,Wrench,Settings,LogOut,RefreshCw}from'lucide-react';import './style.css';
+import React,{useEffect,useState} from 'react';import{createRoot}from'react-dom/client';import{BarChart3,Download,Eye,EyeOff,Trash2,Upload,LayoutDashboard,Users,Wallet,Megaphone,Wrench,Settings,LogOut,RefreshCw,Building2,BedDouble,CalendarDays,ClipboardList,Contact,Link2}from'lucide-react';import './style.css';
 import SupportAccess from './SupportAccess.jsx';
+import {OwnerOperations} from './OwnerOperations.jsx';
+import PasswordRecovery from './PasswordRecovery.jsx';
+import OwnerAccount from './OwnerAccount.jsx';
 const API=(import.meta.env.VITE_API_URL||'http://127.0.0.1:8000').replace(/\/$/, '');
 const currency=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'});
 const amount=value=>value==null?'—':currency.format(Number(value));
@@ -7,6 +10,7 @@ const month=()=>{const date=new Date();return `${date.getFullYear()}-${String(da
 const Attributions=({login=false})=> <div className="attribution"><span>by</span><img src={login?"/branding/intprosec_admin_signin.jpg":"/intprosec.webp"} alt="IntProSec"/></div>;
 function App(){const[token,setToken]=useState(sessionStorage.getItem('pg_token')||'');const[me,setMe]=useState(null);const[error,setError]=useState('');const[tab,setTab]=useState('Overview');const[data,setData]=useState({});const [showPassword,setShowPassword]=useState(false);
 const [signingIn,setSigningIn]=useState(false);
+const [recover,setRecover]=useState(false),[loginNotice,setLoginNotice]=useState(''),[revision,setRevision]=useState(0);
 const [period,setPeriod]=useState(month);
 const [analysis,setAnalysis]=useState(null);
 const [analysisError,setAnalysisError]=useState('');
@@ -17,9 +21,9 @@ const [savedQr,setSavedQr]=useState('');
 const [uploading,setUploading]=useState(false);
 const [paymentNotice,setPaymentNotice]=useState('');
 const [savingPayment,setSavingPayment]=useState(false);
-const[email,setEmail]=useState(''),[password,setPassword]=useState('');const[form,setForm]=useState({title:'',body:'',category:'general',reference:'',invoice_id:'',amount:''});
-async function api(path,opts={}){const res=await fetch(API+'/api'+path,{...opts,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,...opts.headers}});const json=await res.json();if(!res.ok)throw Error(typeof json.detail==='string'?json.detail:json.detail?.message||'Request failed');return json}
-async function login(e){e.preventDefault();setError('');setSigningIn(true);try{const r=await fetch(API+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});const j=await r.json();if(!r.ok)throw Error(j.detail||'Login failed');if(!['owner','manager'].includes(j.user?.role))throw Error('Sign in with an owner or manager account.');
+const[email,setEmail]=useState(''),[password,setPassword]=useState(''),[loginMode,setLoginMode]=useState('email'),[mobile,setMobile]=useState('');const[form,setForm]=useState({title:'',body:'',category:'general',reference:'',invoice_id:'',amount:''});
+async function api(path,opts={}){const res=await fetch(API+'/api'+path,{...opts,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,...opts.headers}});const json=await res.json();if(!res.ok)throw Error(typeof json.detail==='string'?json.detail:Array.isArray(json.detail)?json.detail.map(x=>x.msg).join('; '):json.detail?.message||'Request failed');return json}
+async function login(e){e.preventDefault();setError('');setSigningIn(true);try{const r=await fetch(API+(loginMode==='phone'?'/api/v3/phone/login':'/api/login'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(loginMode==='phone'?{phone:mobile.trim(),password}:{email,password})});const j=await r.json();if(!r.ok)throw Error(j.detail||'Login failed');if(!['owner','manager'].includes(j.user?.role))throw Error('Sign in with an owner or manager account.');
 sessionStorage.setItem('pg_token',j.token);setToken(j.token);setPassword('');setShowPassword(false);
 }catch(e){setError(e.message)}finally{setSigningIn(false)}}
 async function refresh(){
@@ -154,25 +158,29 @@ function logout(){
 }
 async function send(path,payload,method='POST'){setError('');try{await api(path,{method,body:JSON.stringify(payload)});await refresh();return true}catch(e){setError(e.message);return false}}
 const input=(key,placeholder,type='text')=><input type={type} placeholder={placeholder} value={form[key]||''} onChange={e=>setForm({...form,[key]:e.target.value})}/>;
+if(!token&&recover)return <div className="loginwrap"><div className="login"><img className="login-logo" src="/branding/stay_sync_logo_original.png" alt="Stay Sync Manage"/><PasswordRecovery base={API} onBack={()=>{setRecover(false);setError('')}} onSuccess={()=>{setRecover(false);setError('');setLoginNotice('Password updated. Sign in with your new password.')}}/><Attributions login/></div></div>;
 if(!token)return <div className="loginwrap"><form className="login" onSubmit={login}>
   <img className="login-logo" src="/branding/stay_sync_logo_original.png" alt="Stay Sync Manage"/>
   <h1>Owner and manager sign-in</h1>
-  <label>Email<input type="email" required autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)}/></label>
+  <div className="ops-login-modes"><button type="button" className={loginMode==='email'?'':'secondary'} onClick={()=>{setLoginMode('email');setError('')}}>Email</button><button type="button" className={loginMode==='phone'?'':'secondary'} onClick={()=>{setLoginMode('phone');setError('')}}>Verified mobile</button></div>{loginMode==='email'?<label>Email<input type="email" required autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)}/></label>:<label>Verified mobile number<input type="tel" required autoComplete="username" value={mobile} onChange={e=>setMobile(e.target.value)}/></label>}
   <label>Password<span className="password-field"><input type={showPassword?'text':'password'} required autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/><button type="button" className="password-toggle" aria-label={showPassword?'Hide password':'Show password'} onClick={()=>setShowPassword(!showPassword)}>{showPassword?<EyeOff size={18}/>:<Eye size={18}/>}</button></span></label>
   {error&&<div className="error" role="alert">{error}</div>}
+  {loginNotice&&<div className="ops-notice" role="status">{loginNotice}</div>}
+  <button type="button" className="ops-link" disabled={signingIn} onClick={()=>{setRecover(true);setPassword('');setError('');setLoginNotice('')}}>Forgot password?</button>
   <button disabled={signingIn}>{signingIn?'Signing in…':'Sign in'}</button>
   <Attributions login/>
 </form></div>;
-const nav=[['Overview',LayoutDashboard],['Residents',Users],['Announcements',Megaphone],['Complaints',Wrench],['Rent & Dues',Wallet],['Expense Analysis',BarChart3],['Settings',Settings]];
+const nav=[['Workspace',[['Overview',LayoutDashboard],['Properties',Building2],['Rooms & Beds',BedDouble],['Residents',Users]]],...(me?.role==='owner'?[['Short Stay',[['Short Stay',CalendarDays],['Bookings',ClipboardList],['Guests',Contact],['Explore Integration',Link2]]]]:[]),['Operations',[['Announcements',Megaphone],['Complaints',Wrench],['Rent & Dues',Wallet],['Expense Analysis',BarChart3]]],['Account',[['Settings',Settings]]]];
 const exportAllowed=data.policy?.features?.some(feature=>feature.key==='expense_csv'&&feature.allowed);
 const gateway=data.policy?.features?.find(feature=>feature.key==='payment_gateway');
 return <div className="layout"><aside className="owner-sidebar">
   <button className="brand" onClick={()=>setTab('Overview')} aria-label="Stay Sync Manage overview"><img src="/branding/stay_sync_manage_sidebar_purple.png" alt="Stay Sync Manage"/></button>
-  <nav aria-label="Owner dashboard">{nav.map(([name,Icon])=><button className={tab===name?'active':''} aria-current={tab===name?'page':undefined} onClick={()=>setTab(name)} key={name}><Icon size={18}/>{name}</button>)}</nav>
+  <nav aria-label="Owner dashboard">{nav.map(([group,items])=><React.Fragment key={group}><div className="ops-group">{group.toUpperCase()}</div>{items.map(([name,Icon])=><button className={tab===name?'active':''} aria-current={tab===name?'page':undefined} onClick={()=>setTab(name)} key={name}><Icon size={18}/>{name}</button>)}</React.Fragment>)}</nav>
   <div className="asideFoot"><div className="account"><span className="owner-avatar" aria-hidden="true">{(me?.name||'P')[0].toUpperCase()}</span><div><strong>{me?.name||'PG team'}</strong><small>{me?.tenant?.name}</small></div></div><button onClick={logout}><LogOut size={17}/>Sign out</button></div>
   <Attributions/>
-</aside><main><header><div><small>{me?.tenant?.name||'Owner dashboard'}</small><h1>{tab}</h1></div><button className="refresh" onClick={refresh}><RefreshCw size={16}/>Refresh</button></header>
+</aside><main><header><div><small>{me?.tenant?.name||'Owner dashboard'}</small><h1>{tab}</h1></div><button className="refresh" onClick={()=>{refresh();setRevision(v=>v+1)}}><RefreshCw size={16}/>Refresh</button></header>
 {error&&<div className="error" role="alert">{error}</div>}
+{['Properties','Rooms & Beds','Short Stay','Bookings','Guests','Explore Integration'].includes(tab)&&<OwnerOperations key={tab} tab={tab} api={api} base={API} token={token} me={me} revision={revision} setTab={setTab}/>}
 {tab==='Overview'&&<><div className="stats">{[['Residents',data.summary?.residents],['Rent billed',amount(data.summary?.billed)],['Collected',amount(data.summary?.collected)],['Outstanding',amount(data.summary?.outstanding)],['Open tickets',data.summary?.open_tickets]].map(([a,b])=><div className="stat" key={a}><span>{a}</span><strong>{b??'—'}</strong></div>)}</div><section><h2>Action Center</h2><p>{data.payments?.filter(x=>x.status==='pending').length||0} payment submissions need verification. {data.tickets?.filter(x=>x.status!=='resolved').length||0} tickets are not resolved.</p><div className="actions"><button onClick={()=>setTab('Rent & Dues')}>Review payments</button><button className="secondary" onClick={()=>setTab('Complaints')}>View complaints</button></div></section></>}
 {tab==='Residents'&&<section><h2>Resident Directory</h2><table><thead><tr><th>Name</th><th>Room</th><th>Email</th>{me?.role==='owner'&&<th>Action</th>}</tr></thead><tbody>{data.residents?.map(r=><tr key={r.id}><td>{r.name}</td><td>{r.room}</td><td>{r.email}</td>{me?.role==='owner'&&<td><button type="button" className="secondary resident-delete" onClick={()=>deleteResident(r)}><Trash2 size={15}/> Delete permanently</button></td>}</tr>)}</tbody></table></section>}
 {tab==='Announcements'&&<div className="two"><section><h2>Publish Announcement</h2>{input('title','Announcement title')}<textarea placeholder="Notice details" value={form.body} onChange={e=>setForm({...form,body:e.target.value})}/><select value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>{['general','water','electricity','wifi','maintenance','emergency'].map(c=><option key={c}>{c}</option>)}</select><button onClick={()=>send('/notices',{title:form.title,body:form.body,category:form.category})}>Publish to residents</button></section><section><h2>Published Notices</h2>{data.notices?.map(n=><article key={n.id}><b>{n.title}</b><small>{n.category} • {n.status}</small><p>{n.body}</p></article>)}</section></div>}
@@ -190,7 +198,7 @@ return <div className="layout"><aside className="owner-sidebar">
     ?<button className="secondary" disabled={!analysis||downloading} onClick={downloadExpenses}><Download size={16}/> {downloading?'Downloading…':'Download CSV'}</button>
     :data.policy&&<small>CSV export requires an active paid subscription and administrator access.</small>}</div>
 </section>}
-{tab==='Settings'&&<>{me?.role==='owner'&&<SupportAccess api={api}/>}<section className="payment-settings">
+{tab==='Settings'&&<><OwnerAccount api={api} revision={revision} onLogout={logout}/>{me?.role==='owner'&&<SupportAccess api={api}/>}<section className="payment-settings">
   <h2>Payment instructions</h2>
   {paymentNotice&&<p className="payment-notice" role="status">{paymentNotice}</p>}
   <div className="payment-settings-grid">
