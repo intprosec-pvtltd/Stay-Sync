@@ -3,6 +3,7 @@ import SupportAccess from './SupportAccess.jsx';
 import {OwnerOperations} from './OwnerOperations.jsx';
 import PasswordRecovery from './PasswordRecovery.jsx';
 import OwnerAccount from './OwnerAccount.jsx';
+import OwnerReviews,{AppRating} from './OwnerReviews.jsx';
 const API=(import.meta.env.VITE_API_URL||'http://127.0.0.1:8000').replace(/\/$/, '');
 const currency=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'});
 const amount=value=>value==null?'—':currency.format(Number(value));
@@ -170,7 +171,7 @@ if(!token)return <div className="loginwrap"><form className="login" onSubmit={lo
   <button disabled={signingIn}>{signingIn?'Signing in…':'Sign in'}</button>
   <Attributions login/>
 </form></div>;
-const nav=[['Workspace',[['Overview',LayoutDashboard],['Properties',Building2],['Rooms & Beds',BedDouble],['Residents',Users]]],...(me?.role==='owner'?[['Short Stay',[['Short Stay',CalendarDays],['Bookings',ClipboardList],['Guests',Contact],['Explore Integration',Link2]]]]:[]),['Operations',[['Announcements',Megaphone],['Complaints',Wrench],['Rent & Dues',Wallet],['Expense Analysis',BarChart3]]],['Account',[['Settings',Settings]]]];
+const nav=[['Workspace',[['Overview',LayoutDashboard],['Properties',Building2],['Rooms & Beds',BedDouble],['Residents',Users],['Reviews',ClipboardList]]],...(me?.role==='owner'?[['Short Stay',[['Short Stay',CalendarDays],['Bookings',ClipboardList],['Guests',Contact],['Explore Integration',Link2]]]]:[]),['Operations',[['Announcements',Megaphone],['Complaints',Wrench],['Rent & Dues',Wallet],['Expense Analysis',BarChart3]]],['Account',[['Settings',Settings],...(me?.role==='owner'?[['Rate app',BarChart3]]:[])]]];
 const exportAllowed=data.policy?.features?.some(feature=>feature.key==='expense_csv'&&feature.allowed);
 const gateway=data.policy?.features?.find(feature=>feature.key==='payment_gateway');
 return <div className="layout"><aside className="owner-sidebar">
@@ -198,6 +199,8 @@ return <div className="layout"><aside className="owner-sidebar">
     ?<button className="secondary" disabled={!analysis||downloading} onClick={downloadExpenses}><Download size={16}/> {downloading?'Downloading…':'Download CSV'}</button>
     :data.policy&&<small>CSV export requires an active paid subscription and administrator access.</small>}</div>
 </section>}
+{tab==='Reviews'&&<OwnerReviews api={api}/>}
+{tab==='Rate app'&&me?.role==='owner'&&<AppRating api={api}/>}
 {tab==='Settings'&&<><OwnerAccount api={api} revision={revision} onLogout={logout}/>{me?.role==='owner'&&<SupportAccess api={api}/>}<section className="payment-settings">
   <h2>Payment instructions</h2>
   {paymentNotice&&<p className="payment-notice" role="status">{paymentNotice}</p>}

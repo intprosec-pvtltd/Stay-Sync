@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {depositLimit,cancellationLimit,actionLimit,bookingActions} from '../src/owner-contract.mjs';
+const b={status:'completed',total:150000,paid:150000,deposit:100000,refunded:0};
+test('completed stay only returns collected deposit',()=>{assert.equal(depositLimit(b),100000);assert.equal(depositLimit({...b,paid:80000}),30000);assert.equal(depositLimit({...b,paid:0}),0);assert.equal(depositLimit({...b,refunded:40000}),60000);assert.equal(depositLimit({...b,refunded:100000}),0)});
+test('cancellation refund is distinct',()=>{assert.equal(depositLimit({...b,status:'cancelled'}),0);assert.equal(cancellationLimit({...b,status:'cancelled'}),150000);assert.deepEqual(bookingActions({...b,status:'cancelled'}),['cancellation_refund']);assert.equal(cancellationLimit(b),0)});
+test('server cap cannot increase deposit allowance',()=>{assert.equal(depositLimit({...b,refundable_deposit:10000}),10000);assert.equal(depositLimit({...b,refundable_deposit:200000}),100000);assert.equal(actionLimit(b,'refund'),100000)});
