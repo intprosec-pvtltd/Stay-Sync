@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');const s=read('../src/SubscriptionPayments.jsx');const shell=read('../src/main.jsx');
+test('customer subscription uses backend catalog and entitlement',()=>{assert.match(s,/data\.plans/);assert.match(s,/data\.entitlement/);assert.match(s,/rate_cents/);assert.match(s,/No billable residents/);assert.match(shell,/tab==='Subscription'&&me\?\.role==='owner'/);});
+test('tax details are not shown on the customer plan page',()=>{assert.doesNotMatch(s,/TaxBreakdown|CGST|SGST|IGST|GST \/ billing profile/);assert.match(s,/Download invoice/);assert.match(s,/profile_required/);assert.match(s,/Select state/);});
+test('quote confirmation, manual payment, and no activation based on client state',()=>{assert.match(s,/expected_amount_cents/);assert.match(s,/No automatic debit|no automatic debit/);assert.match(s,/direct-payment/);assert.match(s,/direct-order/);assert.match(s,/We are verifying your payment/);});

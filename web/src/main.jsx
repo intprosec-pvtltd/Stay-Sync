@@ -1,9 +1,13 @@
-import React,{useEffect,useState} from 'react';import{createRoot}from'react-dom/client';import{BarChart3,Download,Eye,EyeOff,Trash2,Upload,LayoutDashboard,Users,Wallet,Megaphone,Wrench,Settings,LogOut,RefreshCw,Building2,BedDouble,CalendarDays,ClipboardList,Contact,Link2}from'lucide-react';import './style.css';
+import React,{useEffect,useRef,useState} from 'react';import{createRoot}from'react-dom/client';import{BarChart3,Download,Eye,EyeOff,Trash2,Upload,LayoutDashboard,Users,Wallet,Megaphone,Wrench,LogOut,ChevronRight,Building2,BedDouble,CalendarDays,ClipboardList,Contact,Link2,HelpCircle}from'lucide-react';import './style.css';
+import {useBackgroundRefresh} from './useBackgroundRefresh.js';
 import SupportAccess from './SupportAccess.jsx';
+import HelpCenter from './HelpCenter.jsx';
 import {OwnerOperations} from './OwnerOperations.jsx';
 import PasswordRecovery from './PasswordRecovery.jsx';
 import OwnerAccount from './OwnerAccount.jsx';
+import SubscriptionPayments from './SubscriptionPayments.jsx';
 import OwnerReviews,{AppRating} from './OwnerReviews.jsx';
+import './professional-ui.css';
 const API=(import.meta.env.VITE_API_URL||'http://127.0.0.1:8000').replace(/\/$/, '');
 const currency=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'});
 const amount=value=>value==null?'—':currency.format(Number(value));
@@ -11,7 +15,9 @@ const month=()=>{const date=new Date();return `${date.getFullYear()}-${String(da
 const Attributions=({login=false})=> <div className="attribution"><span>by</span><img src={login?"/branding/intprosec_admin_signin.jpg":"/intprosec.webp"} alt="IntProSec"/></div>;
 function App(){const[token,setToken]=useState(sessionStorage.getItem('pg_token')||'');const[me,setMe]=useState(null);const[error,setError]=useState('');const[tab,setTab]=useState('Overview');const[data,setData]=useState({});const [showPassword,setShowPassword]=useState(false);
 const [signingIn,setSigningIn]=useState(false);
-const [recover,setRecover]=useState(false),[loginNotice,setLoginNotice]=useState(''),[revision,setRevision]=useState(0);
+const [loginStatus,setLoginStatus]=useState(null),[temporary,setTemporary]=useState(''),[newPassword,setNewPassword]=useState(''),[confirmPassword,setConfirmPassword]=useState('');
+const [recover,setRecover]=useState(false),[loginNotice,setLoginNotice]=useState('');
+const refreshSequence=useRef(0), writes=useRef(0);
 const [period,setPeriod]=useState(month);
 const [analysis,setAnalysis]=useState(null);
 const [analysisError,setAnalysisError]=useState('');
@@ -22,26 +28,37 @@ const [savedQr,setSavedQr]=useState('');
 const [uploading,setUploading]=useState(false);
 const [paymentNotice,setPaymentNotice]=useState('');
 const [savingPayment,setSavingPayment]=useState(false);
-const[email,setEmail]=useState(''),[password,setPassword]=useState(''),[loginMode,setLoginMode]=useState('email'),[mobile,setMobile]=useState('');const[form,setForm]=useState({title:'',body:'',category:'general',reference:'',invoice_id:'',amount:''});
+const[password,setPassword]=useState(''),[mobile,setMobile]=useState('');const[form,setForm]=useState({title:'',body:'',category:'general',reference:'',invoice_id:'',amount:''});
 async function api(path,opts={}){const res=await fetch(API+'/api'+path,{...opts,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,...opts.headers}});const json=await res.json();if(!res.ok)throw Error(typeof json.detail==='string'?json.detail:Array.isArray(json.detail)?json.detail.map(x=>x.msg).join('; '):json.detail?.message||'Request failed');return json}
-async function login(e){e.preventDefault();setError('');setSigningIn(true);try{const r=await fetch(API+(loginMode==='phone'?'/api/v3/phone/login':'/api/login'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(loginMode==='phone'?{phone:mobile.trim(),password}:{email,password})});const j=await r.json();if(!r.ok)throw Error(j.detail||'Login failed');if(!['owner','manager'].includes(j.user?.role))throw Error('Sign in with an owner or manager account.');
-sessionStorage.setItem('pg_token',j.token);setToken(j.token);setPassword('');setShowPassword(false);
+const renewedAt=useRef(0),renewing=useRef(false);
+useEffect(()=>{if(!token)return;let stopped=false;async function renew(){if(document.visibilityState!=='visible'||renewing.current||Date.now()-renewedAt.current<60000)return;renewing.current=true;renewedAt.current=Date.now();try{const r=await fetch(API+'/api/v3/session/renew',{method:'POST',headers:{Authorization:'Bearer '+token}});if(stopped||sessionStorage.getItem('pg_token')!==token)return;if(r.status===401){sessionStorage.removeItem('pg_token');setToken('');setMe(null);setLoginStatus(null);return;}if(r.ok){const j=await r.json();if(!stopped&&sessionStorage.getItem('pg_token')===token&&j.token){sessionStorage.setItem('pg_token',j.token);setToken(j.token)}}}catch{}finally{renewing.current=false}};const events=['pointerdown','keydown','visibilitychange'];events.forEach(e=>document.addEventListener(e,renew));window.addEventListener('focus',renew);renew();return()=>{stopped=true;events.forEach(e=>document.removeEventListener(e,renew));window.removeEventListener('focus',renew)}},[token]);
+async function login(e){e.preventDefault();setError('');setSigningIn(true);try{const r=await fetch(API+'/api/v3/phone/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:mobile.trim(),password})});const j=await r.json();if(!r.ok)throw Error(j.detail||'Login failed');if(!['owner','manager'].includes(j.user?.role))throw Error('Sign in with an owner or manager account.');
+sessionStorage.setItem('pg_token',j.token);setLoginStatus(null);setToken(j.token);setPassword('');setShowPassword(false);
 }catch(e){setError(e.message)}finally{setSigningIn(false)}}
-async function refresh(){
-  if(!token)return;
+async function refresh({quiet=false,signal}={}){
+  if(!token||signal?.aborted||(quiet&&writes.current))return;
+  const seq=++refreshSequence.current;
+  const valid=()=>!signal?.aborted&&seq===refreshSequence.current&&sessionStorage.getItem('pg_token')===token;
   try{
-    const profile=await api('/me');
+    const status=await api('/v3/login-status',{signal});
+    if(!valid())return;
+    if(!['owner','manager'].includes(status.role))throw Error('Sign in with an owner or manager account.');
+    setLoginStatus(status);
+    if(status.must_change_password)return;
+    const profile=await api('/me',{signal});
     if(!['owner','manager'].includes(profile.role))throw Error('Sign in with an owner or manager account.');
+    if(!valid())return;
     setMe(profile);
     const endpoints={notices:'/notices',tickets:'/tickets',invoices:'/invoices',payments:'/payments',
       summary:'/summary',residents:'/residents',bank:'/v3/property-payment?property_id=0',policy:'/owner-features'};
     const results=await Promise.all(Object.entries(endpoints).map(async ([key,path])=>{
-      try{return [key,await api(path)]}catch{return [key,null]}
+      try{return [key,await api(path,{signal})]}catch{return null}
     }));
-    setData(Object.fromEntries(results));
-  }catch(e){setError(e.message)}
+    if(valid())setData(previous=>({...previous,...Object.fromEntries(results.filter(Boolean))}));
+  }catch(e){if(valid()&&!quiet)setError(e.message)}
 }
-useEffect(()=>{refresh()},[token]);
+useEffect(()=>{const request=new AbortController();refresh({signal:request.signal});return()=>request.abort()},[token,tab]);
+useBackgroundRefresh(signal=>refresh({quiet:true,signal}),!!token,token);
 useEffect(()=>{
   if(!token||tab!=='Expense Analysis'||!period)return;
   const request=new AbortController();
@@ -50,6 +67,9 @@ useEffect(()=>{
     .then(setAnalysis).catch(e=>{if(e.name!=='AbortError')setAnalysisError(e.message)});
   return ()=>request.abort();
 },[token,tab,period]);
+useBackgroundRefresh(async signal=>{
+  try{const next=await api('/expense-analysis?'+new URLSearchParams({period}),{signal});if(!signal.aborted){setAnalysis(next);setAnalysisError('')}}catch{/* Retain last successful report. */}
+},!!token&&tab==='Expense Analysis'&&!!period,`${token}:${period}`);
 
 useEffect(()=>{
   if(!qr){setQrPreview('');return;}
@@ -78,6 +98,7 @@ useEffect(()=>{
 
 async function uploadQr(){
   if(!qr)return;
+  writes.current++;refreshSequence.current++;
   setUploading(true);setError('');setPaymentNotice('');
   try{
     const body=new FormData();
@@ -89,7 +110,7 @@ async function uploadQr(){
     setQr(null);
     setData(current=>({...current,bank:{...current.bank,qr_file_id:result.id}}));
     setPaymentNotice('Payment QR saved.');
-  }catch(e){setError(e.message)}finally{setUploading(false)}
+  }catch(e){setError(e.message)}finally{writes.current--;setUploading(false)}
 }
 
 function selectQr(event){
@@ -106,6 +127,7 @@ function selectQr(event){
 async function savePayment(event){
   event.preventDefault();
   if(!data.bank)return;
+  writes.current++;refreshSequence.current++;
   setSavingPayment(true);setError('');setPaymentNotice('');
   const fields=['upi_id','bank_holder','bank_name','ifsc'];
   const payload=Object.fromEntries(fields.map(key=>[key,form[key]??data.bank[key]??'']));
@@ -119,7 +141,7 @@ async function savePayment(event){
       return next;
     });
     setPaymentNotice('Payment instructions saved.');
-  }catch(e){setError(e.message)}finally{setSavingPayment(false)}
+  }catch(e){setError(e.message)}finally{writes.current--;setSavingPayment(false)}
 }
 
 async function downloadExpenses(){
@@ -140,6 +162,7 @@ async function downloadExpenses(){
 }
 
 async function deleteResident(resident){
+  writes.current++;refreshSequence.current++;
   setError('');
   try{
     const path='/v3/residents/'+resident.id;
@@ -150,20 +173,21 @@ async function deleteResident(resident){
     if(email.trim().toLowerCase()!==resident.email.toLowerCase())throw Error('Enter the exact resident email to confirm deletion.');
     await api(path,{method:'DELETE',body:JSON.stringify({confirm_email:email.trim()})});
     await refresh();
-  }catch(e){setError(e.message)}
+  }catch(e){setError(e.message)}finally{writes.current--}
 }
 
 function logout(){
+  refreshSequence.current++;
   sessionStorage.removeItem('pg_token');
-  setToken('');setMe(null);setData({});setForm({title:'',body:'',category:'general'});setQr(null);setPaymentNotice('');setAnalysis(null);setAnalysisError('');setError('');setTab('Overview');
+  setToken('');setLoginStatus(null);setTemporary('');setNewPassword('');setConfirmPassword('');setMe(null);setData({});setForm({title:'',body:'',category:'general'});setQr(null);setPaymentNotice('');setAnalysis(null);setAnalysisError('');setError('');setTab('Overview');
 }
-async function send(path,payload,method='POST'){setError('');try{await api(path,{method,body:JSON.stringify(payload)});await refresh();return true}catch(e){setError(e.message);return false}}
+async function send(path,payload,method='POST'){writes.current++;refreshSequence.current++;setError('');try{await api(path,{method,body:JSON.stringify(payload)});await refresh();return true}catch(e){setError(e.message);return false}finally{writes.current--}}
 const input=(key,placeholder,type='text')=><input type={type} placeholder={placeholder} value={form[key]||''} onChange={e=>setForm({...form,[key]:e.target.value})}/>;
 if(!token&&recover)return <div className="loginwrap"><div className="login"><img className="login-logo" src="/branding/stay_sync_logo_original.png" alt="Stay Sync Manage"/><PasswordRecovery base={API} onBack={()=>{setRecover(false);setError('')}} onSuccess={()=>{setRecover(false);setError('');setLoginNotice('Password updated. Sign in with your new password.')}}/><Attributions login/></div></div>;
 if(!token)return <div className="loginwrap"><form className="login" onSubmit={login}>
   <img className="login-logo" src="/branding/stay_sync_logo_original.png" alt="Stay Sync Manage"/>
   <h1>Owner and manager sign-in</h1>
-  <div className="ops-login-modes"><button type="button" className={loginMode==='email'?'':'secondary'} onClick={()=>{setLoginMode('email');setError('')}}>Email</button><button type="button" className={loginMode==='phone'?'':'secondary'} onClick={()=>{setLoginMode('phone');setError('')}}>Verified mobile</button></div>{loginMode==='email'?<label>Email<input type="email" required autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)}/></label>:<label>Verified mobile number<input type="tel" required autoComplete="username" value={mobile} onChange={e=>setMobile(e.target.value)}/></label>}
+  <label>Mobile number<input type="tel" required autoComplete="username" value={mobile} onChange={e=>setMobile(e.target.value)}/></label>
   <label>Password<span className="password-field"><input type={showPassword?'text':'password'} required autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/><button type="button" className="password-toggle" aria-label={showPassword?'Hide password':'Show password'} onClick={()=>setShowPassword(!showPassword)}>{showPassword?<EyeOff size={18}/>:<Eye size={18}/>}</button></span></label>
   {error&&<div className="error" role="alert">{error}</div>}
   {loginNotice&&<div className="ops-notice" role="status">{loginNotice}</div>}
@@ -171,18 +195,20 @@ if(!token)return <div className="loginwrap"><form className="login" onSubmit={lo
   <button disabled={signingIn}>{signingIn?'Signing in…':'Sign in'}</button>
   <Attributions login/>
 </form></div>;
-const nav=[['Workspace',[['Overview',LayoutDashboard],['Properties',Building2],['Rooms & Beds',BedDouble],['Residents',Users],['Reviews',ClipboardList]]],...(me?.role==='owner'?[['Short Stay',[['Short Stay',CalendarDays],['Bookings',ClipboardList],['Guests',Contact],['Explore Integration',Link2]]]]:[]),['Operations',[['Announcements',Megaphone],['Complaints',Wrench],['Rent & Dues',Wallet],['Expense Analysis',BarChart3]]],['Account',[['Settings',Settings],...(me?.role==='owner'?[['Rate app',BarChart3]]:[])]]];
+if(token&&!loginStatus)return <div className="loginwrap"><div className="login"><h1>Checking account</h1>{error?<p role="alert">{error}</p>:<p>Loading your workspace…</p>}<button type="button" onClick={logout}>Back to sign in</button></div></div>;
+if(token&&loginStatus?.must_change_password)return <div className="loginwrap"><form className="login" onSubmit={async e=>{e.preventDefault();if(signingIn)return;setError('');if(newPassword!==confirmPassword){setError('Passwords do not match.');return;}setSigningIn(true);try{await api('/v3/password',{method:'POST',body:JSON.stringify({current_password:temporary,new_password:newPassword})});logout();setLoginNotice('Password changed. Sign in with your mobile number and new password.')}catch(err){setError(err.message)}finally{setSigningIn(false)}}}><img className="login-logo" src="/branding/stay_sync_logo_original.png" alt="Stay Sync Manage"/><h1>Choose your password</h1><p>Change your temporary password before opening the dashboard.</p><label>Temporary password<input required type="password" autoComplete="current-password" value={temporary} onChange={e=>setTemporary(e.target.value)}/></label><label>New password<input required type="password" autoComplete="new-password" minLength={8} maxLength={128} value={newPassword} onChange={e=>setNewPassword(e.target.value)}/></label><label>Confirm new password<input required type="password" autoComplete="new-password" minLength={8} maxLength={128} value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)}/></label>{error&&<div className="error" role="alert">{error}</div>}<button disabled={signingIn}>Change password</button><button type="button" className="ops-link" onClick={logout}>Back to sign in</button><Attributions login/></form></div>;
+const nav=[['Workspace',[['Overview',LayoutDashboard],['Properties',Building2],['Rooms & Beds',BedDouble],['Residents',Users],['Reviews',ClipboardList]]],...(me?.role==='owner'?[['Short Stay',[['Short Stay',CalendarDays],['Bookings',ClipboardList],['Guests',Contact],['Explore Integration',Link2]]]]:[]),['Operations',[['Announcements',Megaphone],['Complaints',Wrench],['Rent & Dues',Wallet],['Expense Analysis',BarChart3]]],['Account',[['Help & support',HelpCircle],...(me?.role==='owner'?[['Subscription',Wallet],['Rate app',BarChart3]]:[])]]];
 const exportAllowed=data.policy?.features?.some(feature=>feature.key==='expense_csv'&&feature.allowed);
-const gateway=data.policy?.features?.find(feature=>feature.key==='payment_gateway');
-return <div className="layout"><aside className="owner-sidebar">
+
+return <div className="layout professional-owner"><aside className="owner-sidebar">
   <button className="brand" onClick={()=>setTab('Overview')} aria-label="Stay Sync Manage overview"><img src="/branding/stay_sync_manage_sidebar_purple.png" alt="Stay Sync Manage"/></button>
   <nav aria-label="Owner dashboard">{nav.map(([group,items])=><React.Fragment key={group}><div className="ops-group">{group.toUpperCase()}</div>{items.map(([name,Icon])=><button className={tab===name?'active':''} aria-current={tab===name?'page':undefined} onClick={()=>setTab(name)} key={name}><Icon size={18}/>{name}</button>)}</React.Fragment>)}</nav>
-  <div className="asideFoot"><div className="account"><span className="owner-avatar" aria-hidden="true">{(me?.name||'P')[0].toUpperCase()}</span><div><strong>{me?.name||'PG team'}</strong><small>{me?.tenant?.name}</small></div></div><button onClick={logout}><LogOut size={17}/>Sign out</button></div>
+  <div className="asideFoot"><button type="button" className={`account owner-profile-link ${tab==='Settings'?'selected':''}`} onClick={()=>setTab('Settings')} aria-label="Open account settings" aria-current={tab==='Settings'?'page':undefined} title="Account settings"><span className="owner-avatar" aria-hidden="true">{(me?.name||'P')[0].toUpperCase()}</span><div><strong>{me?.name||'PG team'}</strong><small>{me?.tenant?.name}</small></div><ChevronRight size={15} aria-hidden="true"/></button><button type="button" className="owner-signout" onClick={logout} aria-label="Sign out" title="Sign out"><LogOut size={19} aria-hidden="true"/></button></div>
   <Attributions/>
-</aside><main><header><div><small>{me?.tenant?.name||'Owner dashboard'}</small><h1>{tab}</h1></div><button className="refresh" onClick={()=>{refresh();setRevision(v=>v+1)}}><RefreshCw size={16}/>Refresh</button></header>
+</aside><main>{tab!=='Subscription'&&<header><div><small>{me?.tenant?.name||'Owner dashboard'}</small><h1>{tab}</h1></div></header>}
 {error&&<div className="error" role="alert">{error}</div>}
-{['Properties','Rooms & Beds','Short Stay','Bookings','Guests','Explore Integration'].includes(tab)&&<OwnerOperations key={tab} tab={tab} api={api} base={API} token={token} me={me} revision={revision} setTab={setTab}/>}
-{tab==='Overview'&&<><div className="stats">{[['Residents',data.summary?.residents],['Rent billed',amount(data.summary?.billed)],['Collected',amount(data.summary?.collected)],['Outstanding',amount(data.summary?.outstanding)],['Open tickets',data.summary?.open_tickets]].map(([a,b])=><div className="stat" key={a}><span>{a}</span><strong>{b??'—'}</strong></div>)}</div><section><h2>Action Center</h2><p>{data.payments?.filter(x=>x.status==='pending').length||0} payment submissions need verification. {data.tickets?.filter(x=>x.status!=='resolved').length||0} tickets are not resolved.</p><div className="actions"><button onClick={()=>setTab('Rent & Dues')}>Review payments</button><button className="secondary" onClick={()=>setTab('Complaints')}>View complaints</button></div></section></>}
+{['Properties','Rooms & Beds','Short Stay','Bookings','Guests','Explore Integration'].includes(tab)&&<OwnerOperations key={tab} tab={tab} api={api} base={API} token={token} me={me} setTab={setTab}/>}
+{tab==='Overview'&&<><div className="ui-welcome"><div><span className="ui-eyebrow">PROPERTY WORKSPACE</span><h2>Welcome, {me?.name||'PG team'}</h2></div><Building2 size={38} aria-hidden="true"/></div><div className="stats">{[['Residents',data.summary?.residents,Users],['Rent billed',data.summary?amount(data.summary.billed):'—',ClipboardList],['Collected',data.summary?amount(data.summary.collected):'—',Wallet],['Outstanding',data.summary?amount(data.summary.outstanding):'—',BarChart3],['Open tickets',data.summary?.open_tickets,Wrench]].map(([a,b,Icon])=><div className="stat" key={a}><div className="ui-stat-heading"><span>{a}</span><span className="ui-iconwell"><Icon size={19} aria-hidden="true"/></span></div><strong>{b??'—'}</strong></div>)}</div><section className="ui-action-center"><h2>Needs your attention</h2><div className="ui-task-grid"><div><span>Payments to verify</span><strong>{data.payments?data.payments.filter(x=>x.status==='pending').length:'—'}</strong></div><div><span>Unresolved maintenance tickets</span><strong>{data.tickets?data.tickets.filter(x=>x.status!=='resolved').length:'—'}</strong></div></div><div className="actions"><button onClick={()=>setTab('Rent & Dues')}>Review payments</button><button className="secondary" onClick={()=>setTab('Complaints')}>View complaints</button></div></section></>}
 {tab==='Residents'&&<section><h2>Resident Directory</h2><table><thead><tr><th>Name</th><th>Room</th><th>Email</th>{me?.role==='owner'&&<th>Action</th>}</tr></thead><tbody>{data.residents?.map(r=><tr key={r.id}><td>{r.name}</td><td>{r.room}</td><td>{r.email}</td>{me?.role==='owner'&&<td><button type="button" className="secondary resident-delete" onClick={()=>deleteResident(r)}><Trash2 size={15}/> Delete permanently</button></td>}</tr>)}</tbody></table></section>}
 {tab==='Announcements'&&<div className="two"><section><h2>Publish Announcement</h2>{input('title','Announcement title')}<textarea placeholder="Notice details" value={form.body} onChange={e=>setForm({...form,body:e.target.value})}/><select value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>{['general','water','electricity','wifi','maintenance','emergency'].map(c=><option key={c}>{c}</option>)}</select><button onClick={()=>send('/notices',{title:form.title,body:form.body,category:form.category})}>Publish to residents</button></section><section><h2>Published Notices</h2>{data.notices?.map(n=><article key={n.id}><b>{n.title}</b><small>{n.category} • {n.status}</small><p>{n.body}</p></article>)}</section></div>}
 {tab==='Complaints'&&<section><h2>Maintenance Tickets</h2><table><thead><tr><th>Ticket</th><th>Issue</th><th>Status</th><th>Action</th></tr></thead><tbody>{data.tickets?.map(t=><tr key={t.id}><td>#{t.id}</td><td><b>{t.category}</b><br/>{t.description}</td><td>{t.status}</td><td><select value={t.status} onChange={e=>send('/tickets/'+t.id,{status:e.target.value},'PATCH')}>{['submitted','assigned','in_progress','resolved','reopened'].map(s=><option key={s}>{s}</option>)}</select></td></tr>)}</tbody></table></section>}
@@ -201,7 +227,9 @@ return <div className="layout"><aside className="owner-sidebar">
 </section>}
 {tab==='Reviews'&&<OwnerReviews api={api}/>}
 {tab==='Rate app'&&me?.role==='owner'&&<AppRating api={api}/>}
-{tab==='Settings'&&<><OwnerAccount api={api} revision={revision} onLogout={logout}/>{me?.role==='owner'&&<SupportAccess api={api}/>}<section className="payment-settings">
+{tab==='Help & support'&&<><HelpCenter api={api}/>{me?.role==='owner'&&<SupportAccess api={api}/>}</>}
+{tab==='Subscription'&&me?.role==='owner'&&<SubscriptionPayments api={api}/>}
+{tab==='Settings'&&<><OwnerAccount api={api} onLogout={logout} onSaved={()=>refresh({quiet:true})}/><section className="payment-settings">
   <h2>Payment instructions</h2>
   {paymentNotice&&<p className="payment-notice" role="status">{paymentNotice}</p>}
   <div className="payment-settings-grid">
@@ -230,7 +258,7 @@ return <div className="layout"><aside className="owner-sidebar">
     </div>
   </div>
 </section>
-{gateway&&<section><h2>Payment gateway</h2><p>{!gateway.available?'Online payment processing is unavailable. Manual payment verification is available in Rent & Dues.':gateway.allowed?'Included in your subscription.':'Available with an eligible paid subscription.'}</p></section>}
+
 </>}
 </main></div>}
 createRoot(document.getElementById('root')).render(<App/>);

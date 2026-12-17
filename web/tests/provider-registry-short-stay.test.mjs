@@ -1,0 +1,10 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {bookingSummary,filterBookings,statusLabel,money} from '../../platform-admin/src/short-stay-admin.mjs';
+const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
+const rows=[{id:'ABC',property_name:'Sunrise PG',room_name:'101',status:'requested',paid:0,refunded:0},{id:'DEF',property_name:'Sunrise PG',room_name:'102',status:'checked_in',paid:200000,refunded:10000,overdue:true},{id:'XYZ',property_name:'Lake PG',room_name:'201',status:'checkout_requested',paid:50000,refunded:0},{id:'GHI',property_name:'Lake PG',room_name:'202',status:'no_show',paid:10000,refunded:10000}];
+test('short stay metrics are derived from real records and subtract refunds',()=>{assert.deepEqual(bookingSummary(rows),{total:4,requested:1,staying:2,overdue:1,net:240000});assert.equal(bookingSummary([]).net,0);assert.equal(money(240000),'₹2,400.00')});
+test('booking search and combined filters preserve all lifecycle statuses',()=>{assert.deepEqual(filterBookings(rows,{query:' sunrise ',status:'overdue'}).map(x=>x.id),['DEF']);assert.deepEqual(filterBookings(rows,{property:'Lake PG',status:'no_show'}).map(x=>x.id),['GHI']);assert.equal(filterBookings(rows).length,4);assert.equal(statusLabel('checkout_requested'),'Checkout requested');});
+test('admin short stay is read-only monitoring without global toggle',()=>{const s=read('../../platform-admin/src/ShortStay.jsx');assert.doesNotMatch(s,/Always enabled/);assert.doesNotMatch(s,/short-stay\/settings|Enable Short Stay|Disable Short Stay/);assert.match(s,/useBackgroundRefresh\(load,true/);assert.match(s,/No short-stay bookings yet/);});
+test('provider registry uses backend records and has a first-provider empty state',()=>{const s=read('../../platform-admin/src/ManagementCentre.jsx');assert.match(s,/request\('\/providers'/);assert.match(s,/No providers registered/);assert.match(s,/Add API provider/);assert.match(s,/edit===?['"]new/);const c=read('../../platform-admin/src/PlatformOperations.jsx');assert.doesNotMatch(c,/useState\('twilio'\)/);assert.match(c,/Choose a provider/);});

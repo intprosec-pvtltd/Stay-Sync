@@ -19,7 +19,7 @@ button {
 button:hover { filter: brightness(.96); }
 button:disabled { opacity: .65; cursor: wait; }
 :focus-visible { outline: 3px solid #ad64dc; outline-offset: 3px; }
-.secondary, .refresh { background: var(--surface); border-color: var(--border); color: #53236c; }
+.secondary { background: var(--surface); border-color: var(--border); color: #53236c; }
 input, select, textarea {
   padding: 11px 12px; width: 100%; max-width: 100%; border: 1px solid #dfd1e9;
   border-radius: 10px; color: #251431; background: var(--surface);
@@ -122,3 +122,11 @@ td select { max-width: 150px; }
 .payment-qr small { overflow-wrap: anywhere; }
 .payment-qr .actions { margin-top: 0; }
 .payment-notice { color: #1a654e; font-weight: 650; }
+
+/* Account settings are reached through the owner profile, not a sidebar row. */
+.owner-sidebar .asideFoot .owner-profile-link { flex: 1 1 auto; min-width: 0; width: 0; min-height: 44px; padding: 6px; gap: 7px; border-radius: 10px; }
+.owner-sidebar .owner-profile-link > div { flex: 1; min-width: 0; overflow: hidden; }
+.owner-sidebar .owner-profile-link > svg { flex: 0 0 auto; opacity: .75; }
+.owner-sidebar .asideFoot .owner-profile-link.selected { background: #ffffff24; border-color: #ffffff70; }
+.owner-sidebar .asideFoot .owner-signout { flex: 0 0 42px; width: 42px; min-height: 44px; padding: 0; justify-content: center; border-radius: 10px; }
+@media (max-width:780px) { .owner-sidebar .asideFoot .owner-profile-link { max-width: 320px; } .owner-sidebar .asideFoot { justify-content: flex-start; } }

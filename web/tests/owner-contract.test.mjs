@@ -10,11 +10,15 @@ test('invalid capacity rejected',()=>assert.throws(()=>roomPayload({name:'SS-101
 test('property archive payload preserves fields',()=>assert.deepEqual(propertyPayload({name:' QA ',city:'Bengaluru',address:'Test',upi:'',archived:true}),{name:'QA',city:'Bengaluru',address:'Test',upi:'',archived:true}));
 const booking={paid:0,refunded:0,total:10000,deposit:1000,email_status:'accepted'};
 test('pending permits decision only',()=>assert.deepEqual(bookingActions({...booking,status:'requested'}),['approve','reject','cancel']));
-test('approved permits arrival and payment',()=>assert.deepEqual(bookingActions({...booking,status:'approved'}),['check_in','cancel','no_show','payment']));
-test('checked-in permits extension',()=>assert.deepEqual(bookingActions({...booking,status:'checked_in',extension:'2026-12-15'}),['payment','check_out','approve_extension','reject_extension']));
+test('approved permits arrival and payment',()=>assert.deepEqual(bookingActions({...booking,status:'approved'}),['check_in','cancel','no_show','invite','payment']));
+test('checked-in permits extension',()=>assert.deepEqual(bookingActions({...booking,status:'checked_in',extension:'2026-12-15'}),['invite','payment','check_out','approve_extension','reject_extension']));
 test('failed invitation can retry',()=>assert.ok(bookingActions({...booking,status:'approved',email_status:'failed'}).includes('invite')));
 test('completed permits only refundable deposit',()=>{assert.deepEqual(bookingActions({...booking,status:'completed',paid:10000}),['refund']);assert.deepEqual(bookingActions({...booking,status:'completed',paid:10000,refunded:1000}),[])});
 test('cancelled never allows checkin',()=>assert.deepEqual(bookingActions({...booking,status:'cancelled'}),[]));
 test('existing navigation retained and new modules linked',()=>{const s=readFileSync(new URL('../src/main.jsx',import.meta.url),'utf8');for(const name of ['Overview','Residents','Announcements','Complaints','Rent & Dues','Expense Analysis','Settings','Properties','Rooms & Beds','Short Stay','Bookings','Guests','Explore Integration'])assert.ok(s.includes(name));assert.ok(s.includes('OwnerOperations key={tab}'));assert.ok(s.includes('/api/v3/phone/login'))});
 test('recovery uses OTP grant, not direct password change',()=>{const s=readFileSync(new URL('../src/PasswordRecovery.jsx',import.meta.url),'utf8');for(const a of ['/forgot-password','/reset/verify','/reset-password','reset_token:grant','new_password:password'])assert.ok(s.includes(a));assert.ok(!s.includes('localStorage'))});
 test('property and booking endpoints present',()=>{const s=readFileSync(new URL('../src/OwnerOperations.jsx',import.meta.url),'utf8');for(const a of ['/v3/state','/v3/entities/property','/v3/entities/room','/identity/display-photos/property/','/explore/owner/properties','/availability','/action','/messages','/activity','/ready'])assert.ok(s.includes(a));assert.ok(!s.includes('window.prompt'))});
+
+test('activated guest receives reset action, not invitation resend',()=>{const a=bookingActions({...booking,status:'approved',guest_activated:true});assert.ok(a.includes('reset_guest_access'));assert.ok(!a.includes('invite'));});
+
+test('property floor count is included when set and rejects fractions',()=>{assert.equal(propertyPayload({name:'QA',floor_count:0}).floor_count,0);assert.equal(propertyPayload({name:'QA',floor_count:'6'}).floor_count,6);assert.throws(()=>propertyPayload({name:'QA',floor_count:1.5}));assert.throws(()=>propertyPayload({name:'QA',floor_count:-1}));});

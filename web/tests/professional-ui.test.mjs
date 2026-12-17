@@ -1,0 +1,12 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
+const owner=read('../src/main.jsx');
+const admin=read('../../platform-admin/src/main.jsx');
+const ownerCss=read('../src/professional-ui.css');
+const adminCss=read('../../platform-admin/src/professional-ui.css');
+test('both dashboard entries load their final presentation stylesheet',()=>{for(const source of [owner,admin])assert.match(source,/import '\.\/professional-ui\.css'/);assert.match(owner,/professional-owner/);assert.match(admin,/professional-admin/);});
+test('owner overview shows source-derived tasks without new fetch or sample figures',()=>{assert.match(owner,/data\.payments\.filter\(x=>x\.status==='pending'\)\.length/);assert.match(owner,/data\.tickets\.filter\(x=>x\.status!=='resolved'\)\.length/);assert.match(owner,/ui-task-grid/);assert.doesNotMatch(owner,/ui-page-description/);});
+test('responsive stylesheet preserves active navigation, keyboard focus and reduced motion',()=>{assert.match(ownerCss,/nav button\.active/);assert.match(adminCss,/nav-item\.active/);for(const style of [ownerCss,adminCss]){assert.match(style,/@media\(max-width:/);assert.match(style,/prefers-reduced-motion:reduce/);}assert.match(adminCss,/focus-visible/);});
+test('support and API screens distinguish statuses without changing the single management menu',()=>{const support=read('../../platform-admin/src/PlatformOperations.jsx');const centre=read('../../platform-admin/src/ManagementCentre.jsx');assert.match(support,/status-\$\{t\.status\}/);assert.match(centre,/Non-failed attempts/);assert.match(centre,/status-\$\{r\.outcome\}/);assert.match(admin,/\['API Management',IndianRupee\]/);assert.doesNotMatch(admin,/\['API Cost & Revenue Management',/);});

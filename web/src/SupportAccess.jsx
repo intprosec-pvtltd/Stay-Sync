@@ -1,50 +1,19 @@
-import React, {useEffect, useState} from 'react';
-
-const base = '/v3/support/tickets';
-
-export default function SupportAccess({api}) {
-  const [tickets, setTickets] = useState(null);
-  const [busy, setBusy] = useState(true);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let mounted = true;
-    api(base).then(rows => { if (mounted) setTickets(rows); })
-      .catch(err => { if (mounted) setError(err.message); })
-      .finally(() => { if (mounted) setBusy(false); });
-    return () => { mounted = false; };
-  }, []);
-
-  async function load(revoke) {
-    if (revoke && !window.confirm('Revoke access for this support ticket?')) return;
-    setBusy(true);
-    setError('');
-    try {
-      if (revoke) await api(`${base}/${encodeURIComponent(revoke)}/revoke`, {method: 'POST'});
-      setTickets(await api(base));
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return <section>
-    <div className="section-heading">
-      <h2>Support access</h2>
-      <button className="secondary" onClick={() => load()} disabled={busy}>Refresh tickets</button>
-    </div>
-    {error && <div className="error" role="alert">{error}</div>}
-    {busy && <p role="status">Updating support tickets…</p>}
-    {tickets?.length === 0 && <p>No support access requests.</p>}
-    {tickets?.map(ticket => <article key={ticket.id}>
-      <strong>Ticket {ticket.id}</strong>
-      <p>{ticket.scope === 'billing' ? 'Billing status' : 'Account status'} · {ticket.status !== 'open'
-        ? ticket.status : ticket.access_active
-          ? `Authorized until ${new Date(ticket.authorized_until * 1000).toLocaleTimeString()}`
-          : ticket.authorized_until ? 'Access expired' : 'Awaiting authorization'}</p>
-      {ticket.status === 'open' && <button className="secondary" disabled={busy}
-        onClick={() => load(ticket.id)}>Revoke access</button>}
-    </article>)}
-  </section>;
+import React,{useEffect,useRef,useState} from 'react';
+import {useBackgroundRefresh} from './useBackgroundRefresh';
+const base='/v3/support/assistance';
+const when=v=>v?new Date(v*1000).toLocaleString():'—';
+export default function SupportAccess({api}){
+ const [rows,setRows]=useState([]),[legacy,setLegacy]=useState([]),[issued,setIssued]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[now,setNow]=useState(Date.now()/1000);
+ const writing=useRef(false), generation=useRef(0);
+ async function load(signal){const seq=++generation.current;try{const [next,old]=await Promise.all([api(base,{signal}),api('/v3/support/tickets',{signal})]);if(signal?.aborted||seq!==generation.current)return;setRows(next);setLegacy(old.filter(r=>r.status==='open'));setIssued(v=>v&&next.some(r=>r.id===v.id&&r.status==='pending')?v:null);setError('');}catch(e){if(!signal?.aborted&&seq===generation.current)setError(e.message)}}
+ useEffect(()=>{load();const timer=setInterval(()=>setNow(Date.now()/1000),1000);return()=>{generation.current++;clearInterval(timer)}},[]);
+ useBackgroundRefresh(signal=>{if(!writing.current)return load(signal)},true,'account-assistance',15000);
+ async function generate(e){e.preventDefault();if(writing.current)return;const form=e.currentTarget;const f=new FormData(form);writing.current=true;generation.current++;setBusy(true);setError('');try{const result=await api(base,{method:'POST',body:JSON.stringify({issue:f.get('issue'),scope:f.get('scope'),password:f.get('password'),ticket_id:f.get('ticket')||null,consent:f.get('consent')==='on'})});setIssued(result);form.reset();await load();}catch(e){setError(e.message)}finally{writing.current=false;setBusy(false)}}
+ async function revoke(id,old=false){if(writing.current||!window.confirm('End this support authorization?'))return;writing.current=true;generation.current++;setBusy(true);try{await api(`${old?'/v3/support/tickets':base}/${encodeURIComponent(id)}/revoke`,{method:'POST'});setIssued(null);await load();}catch(e){setError(e.message)}finally{writing.current=false;setBusy(false)}}
+ const codeRemaining=Math.max(0,Math.ceil((issued?.code_expires||0)-now));
+ return <section className="ss-help ss-assistance"><header><div><span className="ss-help-eyebrow">SECURE TECHNICAL SUPPORT</span><h2>Account Assistance</h2><p>Generate a single-use authorization code for an IntProSec engineer. No SMS required. You can revoke access at any time.</p></div></header>
+ {error&&<p role="alert" className="error">{error}</p>}
+ <div className="ss-help-grid"><form className="ss-help-panel" onSubmit={generate}><h3>1. Authorize assistance</h3><p className="ui-section-hint">Choose the access scope and confirm consent.</p><label>Issue<textarea name="issue" rows={3} required minLength={5} maxLength={2000}/></label><label>Related ticket (optional)<input name="ticket" maxLength={32}/></label><label>Scope<select name="scope"><option value="diagnostics">Diagnostics only</option><option value="profile_correction">Diagnostics + display name correction</option></select></label><label>Confirm your password<input name="password" type="password" required autoComplete="current-password" maxLength={256}/></label><label className="ss-consent"><input type="checkbox" name="consent" required/> I authorize this scope for up to 24 hours and may revoke access anytime.</label><button disabled={busy||rows.some(r=>r.status==='active'&&r.expires_at>now)}>Generate support code</button></form>
+ <div className="ss-help-panel"><h3>2. Share temporary code</h3>{issued&&codeRemaining>0?<><p>Share only the following with an authorized IntProSec engineer:</p><span>Login mobile: {issued.phone}</span><strong className="ss-code">{issued.code}</strong><span>Expires in {Math.floor(codeRemaining/60)}:{String(codeRemaining%60).padStart(2,'0')}</span><button onClick={()=>navigator.clipboard.writeText(issued.code).catch(()=>setError('Copy manually from the code above.'))}>Copy code</button></>:<p>No current code. Generate one to begin.</p>}<small>Codes expire in 5 minutes. Sessions last up to 24 hours. Never share your actual password or login OTP.</small></div></div>
+ <div className="ss-help-panel"><h3>Assistance history</h3>{!rows.length&&<p>No assistance requests yet.</p>}{rows.map(r=><article className="ss-help-ticket" key={r.id}><strong>{r.issue}</strong><span>{r.status} · {r.scope.replaceAll('_',' ')} · {when(r.created_at)}</span>{r.agent&&<span>Engineer: {r.agent}</span>}{r.status==='active'&&<span>Access ends {when(r.expires_at)}</span>}{r.resolution&&<p>{r.resolution}</p>}{['active','pending'].includes(r.status)&&<button className="secondary" disabled={busy} onClick={()=>revoke(r.id)}>Revoke access</button>}</article>)}{legacy.map(r=><article key={r.id}><p>Earlier authorization {r.id} · {r.issue}</p><button className="secondary" disabled={busy} onClick={()=>revoke(r.id,true)}>Revoke earlier access</button></article>)}</div></section>
 }
