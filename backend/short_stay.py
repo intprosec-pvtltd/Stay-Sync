@@ -3,13 +3,15 @@ import hashlib, hmac, os, secrets, time
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import String, Text, Float, Boolean, select, update
-from sqlalchemy.orm import Mapped, mapped_column, Session
+from sqlalchemy.orm import Mapped, mapped_column, Session, object_session
+from short_stay_capacity import free_beds, quote, extension_charge
 from main import Base, User, Tenant, current, db, role, passwords, _platform_user_enabled
 from v2_api import Room
 from v3_api import meta, property_name, property_rows, audit, alert, safe_email
 from platform_api import AdminUser, _requires_admin, _audit
+from short_stay_policy import settlement, refund_allowed, temporary_access
 
 router=APIRouter(prefix='/api/v3/short-stay',tags=['Short stay owner'])
 integration=APIRouter(prefix='/api/short-stay',tags=['Short stay integration and guest'])
@@ -23,7 +25,7 @@ def fail(code, detail): raise HTTPException(code,detail)
 class Switch(Base):
     __tablename__='short_stay_switch'
     id:Mapped[int]=mapped_column(primary_key=True)
-    enabled:Mapped[bool]=mapped_column(Boolean,default=False)
+    enabled:Mapped[bool]=mapped_column(Boolean,default=True)
 
 class Inventory(Base):
     __tablename__='short_stay_inventory'
@@ -78,6 +80,25 @@ class Booking(Base):
     failed_logins:Mapped[int]=mapped_column(default=0)
     locked_until:Mapped[float]=mapped_column(Float,default=0)
 
+class RoomSharing(Base):
+    __tablename__='short_stay_room_sharing'
+    room_id:Mapped[int]=mapped_column(primary_key=True)
+    shared:Mapped[bool]=mapped_column(Boolean,default=False)
+    dirty_beds:Mapped[int]=mapped_column(default=0)
+
+class BookingSharing(Base):
+    __tablename__='short_stay_booking_sharing'
+    booking_id:Mapped[str]=mapped_column(String(32),primary_key=True)
+    shared:Mapped[bool]=mapped_column(Boolean,default=False)
+
+class MealUpgrade(Base):
+    __tablename__='short_stay_meal_upgrades'
+    booking_id:Mapped[str]=mapped_column(String(32),primary_key=True)
+    start:Mapped[str]=mapped_column(String(10))
+    end:Mapped[str]=mapped_column(String(10))
+    amount:Mapped[int]
+    status:Mapped[str]=mapped_column(String(20),default='pending')
+
 class Night(Base):
     __tablename__='short_stay_reserved_nights'
     room_id:Mapped[int]=mapped_column(primary_key=True)
@@ -95,7 +116,8 @@ class Event(Base):
 
 class InventoryInput(BaseModel):
     enabled:bool=True
-    nightly:int=Field(gt=0,le=10000000,description='Paise per room/night')
+    shared:bool|None=None
+    nightly:int=Field(gt=0,le=10000000,description='Paise per bed/night when shared; otherwise per room/night')
     weekly:int=Field(default=0,ge=0,le=70000000)
     food_daily:int=Field(default=0,ge=0,le=10000000)
     deposit:int=Field(default=0,ge=0,le=10000000)
@@ -114,15 +136,21 @@ class RequestInput(BaseModel):
     food:bool=False
 
 class Action(BaseModel):
-    action:Literal['approve','reject','cancel','no_show','check_in','check_out','payment','refund','approve_extension','reject_extension','invite']
+    action:Literal['approve','reject','cancel','no_show','check_in','check_out','payment','refund','cancellation_refund','approve_extension','reject_extension','invite','reset_guest_access','approve_meals','reject_meals']
     amount:int=Field(default=0,ge=0,le=1000000000)
     reference:str=Field(default='',max_length=200)
     response_note:str=Field(default='',max_length=500)
 
 class Login(BaseModel):
     booking_id:str=Field(min_length=32,max_length=32)
-    secret:str=Field(min_length=12,max_length=128)
+    secret:str=Field(min_length=8,max_length=128)
     password:str=Field(default='',max_length=128)
+    mode:Literal['activate','signin']|None=None
+
+    @field_validator('booking_id', mode='before')
+    @classmethod
+    def normalize_id(cls, value):
+        return ''.join(value.split()).lower() if isinstance(value,str) else value
 
 class Extension(BaseModel):
     departure:date
@@ -132,8 +160,9 @@ class Review(BaseModel):
 
 
 def enabled(s):
-    row=s.get(Switch,1)
-    return bool(row and row.enabled)
+    # Short stay is a standard platform feature, not an administrator opt-in.
+    # Legacy switch rows are intentionally ignored; room-level availability still applies.
+    return True
 def require_enabled(s):
     if not enabled(s): fail(403,'Short stay is not enabled by the platform')
 def lock_room(s,rid):
@@ -167,17 +196,36 @@ def price(n,guests,food,nightly,weekly,food_daily,deposit):
 def span(a,d):
     return (d-a).days
 
-def available(s,i,a,d,ignore=None):
-    if i.cleaning:return False
+def room_sharing(s,rid):
+    return s.get(RoomSharing,rid)
+def shared_room(s,rid):
+    row=room_sharing(s,rid)
+    if row is not None:return bool(row.shared)
+    i=s.get(Inventory,rid)
+    # Pre-sharing inventories with open bookings must retain their agreed room-wide terms.
+    if not i or i.capacity<=1:return False
+    return not bool(s.scalar(select(Booking.id).where(Booking.room_id==rid,Booking.status.in_((*ACTIVE,'requested'))).limit(1)))
+def shared_booking(s,b):
+    row=s.get(BookingSharing,b.id);return bool(row and row.shared)
+def free_places(s,i,a,d,ignore=None):
+    if i.cleaning:return 0
+    mode=room_sharing(s,i.room_id)
+    dirty=mode.dirty_beds if mode else 0
+    rows=[]
     for b in s.scalars(select(Booking).where(Booking.room_id==i.room_id,Booking.status.in_(ACTIVE))):
         if b.id==ignore:continue
-        if b.status in ('checked_in','checkout_requested') and date.fromisoformat(b.departure)<=today():return False
-        if b.arrival<d.isoformat() and b.departure>a.isoformat():return False
-    return True
+        rows.append((date.fromisoformat(b.arrival),date.fromisoformat(b.departure),b.guests,shared_booking(s,b),b.status in ('checked_in','checkout_requested') and date.fromisoformat(b.departure)<=today()))
+    return free_beds(i.capacity,a,d,rows,dirty,today())
+def available(s,i,a,d,ignore=None,guests=1,shared=None):
+    shared=shared_room(s,i.room_id) if shared is None else shared
+    return free_places(s,i,a,d,ignore)>=(guests if shared else i.capacity)
+def quote_room(s,i,n,guests,food):
+    return quote(n,guests,food,i.nightly,i.weekly,i.food_daily,i.deposit,shared_room(s,i.room_id))
 
 def dates(i,a,d):
     if a<today() or not i.min_nights<=span(a,d)<=i.max_nights or a>today()+timedelta(days=365):fail(422,'Invalid dates or duration')
 def reserve(s,b,a,d):
+    if shared_booking(s,b):return
     for n in range(span(a,d)):
         day=(a+timedelta(days=n)).isoformat()
         if s.get(Night,(b.room_id,day)):fail(409,'Room is already reserved')
@@ -189,17 +237,23 @@ def release(s,b):
 def out(b,private=True):
     keys='id property_id room_id room_name property_name arrival departure guests food total paid refunded deposit status email_status extension checked_in checked_out rating review'.split()
     if private:keys+=['name','email','phone']
-    return {k:getattr(b,k) for k in keys}|{'balance':max(0,b.total-b.paid) if b.status not in ('completed','cancelled','no_show','rejected') else 0,'overdue':b.status in ('checked_in','checkout_requested') and b.departure<=today().isoformat()}
+    s=object_session(b);meal=s.get(MealUpgrade,b.id) if s else None
+    extra={'shared':shared_booking(s,b) if s else False,'daily_rate':b.nightly,'meal_daily':b.food_daily,'meal_upgrade':{'status':meal.status,'start':meal.start,'end':meal.end,'amount':meal.amount} if meal else None,'deposit_due':max(0,b.deposit-b.paid+b.refunded) if b.status in ACTIVE else 0}
+    if b.extension and b.status=='checked_in' and b.extension>b.departure:
+        extra['extension_amount']=extension_charge(span(date.fromisoformat(b.arrival),date.fromisoformat(b.departure)),span(date.fromisoformat(b.arrival),date.fromisoformat(b.extension)),b.guests,b.food,b.nightly,b.weekly,b.food_daily,extra['shared'],bool(meal and meal.status=='approved'))
+    if private:extra['guest_activated']=bool(b.password_hash)
+    return {k:getattr(b,k) for k in keys}|extra|{**settlement(b.status,b.total,b.paid,b.refunded,b.deposit),'overdue':b.status in ('checked_in','checkout_requested') and b.departure<=today().isoformat()}
 
 def inventory_out(i,r,p):
-    return {k:getattr(i,k) for k in ('room_id','property_id','enabled','nightly','weekly','food_daily','deposit','capacity','min_nights','max_nights','cleaning')}|{'room_name':r.name,'property_name':p}
+    s=object_session(i);mode=room_sharing(s,i.room_id)
+    return {k:getattr(i,k) for k in ('room_id','property_id','enabled','nightly','weekly','food_daily','deposit','capacity','min_nights','max_nights','cleaning')}|{'room_name':r.name,'property_name':p,'weekly':min(i.weekly or i.nightly*7,i.nightly*7),'shared':shared_room(s,i.room_id),'dirty_beds':mode.dirty_beds if mode else 0,'cleaning':bool(i.cleaning or (mode and mode.dirty_beds))}
 
 @router.get('/rooms')
 def rooms(u:User=Depends(current),s:Session=Depends(db)):
     role(u,'owner'); result=[]
     for r in s.scalars(select(Room).where(Room.tenant_id==u.tenant_id)):
         pid=int(meta(s,u.tenant_id,'room_meta',r.id).get('property_id',0)); i=s.get(Inventory,r.id)
-        result.append({'room_id':r.id,'room_name':r.name,'property_id':pid,'property_name':property_name(s,u,pid),'beds':r.beds,'monthly_occupied':occupied(s,r),'settings':inventory_out(i,r,property_name(s,u,pid)) if i else None})
+        result.append({'room_id':r.id,'room_name':r.name,'property_id':pid,'property_name':property_name(s,u,pid),'beds':r.beds,'monthly_occupied':occupied(s,r),'settings':(inventory_out(i,r,property_name(s,u,pid))|{'available_beds_today':free_places(s,i,today(),today()+timedelta(days=1)) if i.enabled and not occupied(s,r) else 0}) if i else None})
     return {'platform_enabled':enabled(s),'rooms':result}
 
 @router.put('/rooms/{rid}')
@@ -213,9 +267,17 @@ def configure(rid:int,data:InventoryInput,u:User=Depends(current),s:Session=Depe
         if data.capacity>r.beds or data.min_nights>data.max_nights:fail(422,'Invalid capacity or stay limits')
     elif i and (i.cleaning or s.scalar(select(Booking.id).where(Booking.room_id==rid,Booking.status.in_(ACTIVE)).limit(1))):fail(409,'Finish reservations and cleaning first')
     pid=int(meta(s,u.tenant_id,'room_meta',r.id).get('property_id',0))
+    mode=room_sharing(s,rid)
+    desired=data.shared if data.shared is not None else (mode.shared if mode else data.capacity>1)
+    if (desired!=bool(mode and mode.shared) or (i is not None and data.capacity!=i.capacity)) and s.scalar(select(Booking.id).where(Booking.room_id==rid,Booking.status.in_((*ACTIVE,'requested'))).limit(1)):
+        fail(409,'Finish existing requests and stays before changing booking mode or capacity')
+    if mode and mode.dirty_beds and (not data.enabled or desired!=mode.shared):fail(409,'Mark beds cleaned first')
+    if not mode:mode=RoomSharing(room_id=rid,shared=desired,dirty_beds=0);s.add(mode)
+    else:mode.shared=desired
     if not i:i=Inventory(room_id=rid,tenant_id=u.tenant_id,property_id=pid);s.add(i)
     i.property_id=pid
-    for k,v in data.model_dump().items():setattr(i,k,v)
+    for k,v in data.model_dump(exclude={'shared'}).items():setattr(i,k,v)
+    if data.enabled:i.weekly=i.nightly*7
     audit(s,u,'short_stay_inventory',{'room_id':rid,'enabled':data.enabled});s.commit()
     return inventory_out(i,r,property_name(s,u,pid))
 
@@ -223,7 +285,10 @@ def configure(rid:int,data:InventoryInput,u:User=Depends(current),s:Session=Depe
 def ready(rid:int,u:User=Depends(current),s:Session=Depends(db)):
     role(u,'owner');r=lock_room(s,rid);i=s.get(Inventory,rid)
     if not i or r.tenant_id!=u.tenant_id:fail(404,'Room not found')
-    i.cleaning=False;audit(s,u,'short_stay_room_ready',{'room_id':rid});s.commit();return {'ok':True}
+    i.cleaning=False
+    mode=room_sharing(s,rid)
+    if mode:mode.dirty_beds=0
+    audit(s,u,'short_stay_room_ready',{'room_id':rid});s.commit();return {'ok':True}
 
 def bridge(secret:str|None=Header(None,alias='X-Short-Stay-Key')):
     expected=os.getenv('SHORT_STAY_INTEGRATION_KEY','')
@@ -236,28 +301,32 @@ def discover(arrival:date,departure:date,guests:int=1,food:bool=False,s:Session=
     result=[]
     for i in s.scalars(select(Inventory).where(Inventory.enabled==True,Inventory.capacity>=guests).limit(500)):
         r=s.get(Room,i.room_id)
-        if not r or occupied(s,r) or not i.min_nights<=span(arrival,departure)<=i.max_nights or not available(s,i,arrival,departure):continue
+        if not r or occupied(s,r) or not i.min_nights<=span(arrival,departure)<=i.max_nights or not available(s,i,arrival,departure,guests=guests):continue
         owner=s.scalar(select(User).where(User.tenant_id==i.tenant_id,User.role=='owner').limit(1))
         if owner and _platform_user_enabled(s,owner.id):
             p=next((p for p in property_rows(s,owner) if p['id']==i.property_id and not p.get('archived')),None)
-            if p:result.append(inventory_out(i,r,p['name'])|{'tenant_id':i.tenant_id,'city':p.get('city',''),'address':p.get('address',''),'total':price(span(arrival,departure),guests,food,i.nightly,i.weekly,i.food_daily,i.deposit)})
+            if p:result.append(inventory_out(i,r,p['name'])|{'tenant_id':i.tenant_id,'city':p.get('city',''),'address':p.get('address',''),'available_beds':free_places(s,i,arrival,departure),'total':quote_room(s,i,span(arrival,departure),guests,food)})
     return result
 
 def create(s,data):
     require_enabled(s);r=lock_room(s,data.room_id);i=s.get(Inventory,r.id)
     if not i or not i.enabled:fail(404,'Short stay room not found')
     dates(i,data.arrival,data.departure)
-    if data.guests>i.capacity or occupied(s,r) or not available(s,i,data.arrival,data.departure):fail(409,'Room unavailable')
+    if data.guests>i.capacity or occupied(s,r) or not available(s,i,data.arrival,data.departure,guests=data.guests):fail(409,'Room unavailable')
     u=s.scalar(select(User).where(User.tenant_id==r.tenant_id,User.role=='owner').limit(1))
     if not u or not _platform_user_enabled(s,u.id):fail(409,'Owner unavailable')
-    b=Booking(id=secrets.token_hex(16),tenant_id=r.tenant_id,property_id=i.property_id,room_id=r.id,room_name=r.name,property_name=property_name(s,u,i.property_id),name=data.name.strip(),email=safe_email(data.email),phone=data.phone,arrival=data.arrival.isoformat(),departure=data.departure.isoformat(),guests=data.guests,food=data.food,nightly=i.nightly,weekly=i.weekly,food_daily=i.food_daily,deposit=i.deposit,total=price(span(data.arrival,data.departure),data.guests,data.food,i.nightly,i.weekly,i.food_daily,i.deposit))
-    s.add(b);s.flush();event(s,b,'explore','requested');alert(s,u,'Short stay request','A new short stay booking requires review.','shortStay',user_id=u.id);s.commit();return out(b)
+    mode=shared_room(s,i.room_id)
+    if room_sharing(s,i.room_id) is None:s.add(RoomSharing(room_id=i.room_id,shared=mode,dirty_beds=0))
+    b=Booking(id=secrets.token_hex(16),tenant_id=r.tenant_id,property_id=i.property_id,room_id=r.id,room_name=r.name,property_name=property_name(s,u,i.property_id),name=data.name.strip(),email=safe_email(data.email),phone=data.phone,arrival=data.arrival.isoformat(),departure=data.departure.isoformat(),guests=data.guests,food=data.food,nightly=i.nightly,weekly=i.weekly,food_daily=i.food_daily,deposit=i.deposit,total=quote_room(s,i,span(data.arrival,data.departure),data.guests,data.food))
+    s.add(b);s.add(BookingSharing(booking_id=b.id,shared=mode));s.flush();event(s,b,'explore','requested');alert(s,u,'Short stay request','A new short stay booking requires review.','shortStay',user_id=u.id);s.commit();return out(b)
 
 @integration.post('/requests',dependencies=[Depends(bridge)],status_code=201)
 def request_booking(data:RequestInput,s:Session=Depends(db)):return create(s,data)
 @router.get('/bookings')
-def bookings(u:User=Depends(current),s:Session=Depends(db)):
-    role(u,'owner');return [decision_out(s,b) for b in s.scalars(select(Booking).where(Booking.tenant_id==u.tenant_id).order_by(Booking.created.desc()).limit(500))]
+def bookings(offset:int=0,limit:int=500,u:User=Depends(current),s:Session=Depends(db)):
+    role(u,'owner')
+    if offset<0 or not 1<=limit<=500:fail(422,'Invalid history page')
+    return [decision_out(s,b) for b in s.scalars(select(Booking).where(Booking.tenant_id==u.tenant_id).order_by(Booking.created.desc(),Booking.id.desc()).offset(offset).limit(limit))]
 
 def decision_note(s,b):
     e=s.scalar(select(Event).where(Event.booking_id==b.id,Event.action.in_(['approve','reject'])).order_by(Event.id.desc()).limit(1))
@@ -279,17 +348,32 @@ def check_booking_availability(bid:str,u:User=Depends(current),s:Session=Depends
     elif occupied(s,r):reason='Room occupied by monthly resident'
     elif start<today() or start>today()+timedelta(days=365) or not i.min_nights<=span(start,end)<=i.max_nights:reason='Requested dates are outside current stay limits'
     elif b.guests>i.capacity:reason='Guest count exceeds room capacity'
-    elif not available(s,i,start,end):reason='Room reserved or not ready'
+    elif not available(s,i,start,end,guests=b.guests,shared=shared_booking(s,b)):reason='Room reserved or not ready'
     return {'available':reason=='Available for the requested dates','reason':reason,'room_id':b.room_id,'room_name':b.room_name,'arrival':b.arrival,'departure':b.departure,'guests':b.guests,'food':b.food,'total':b.total,'deposit':b.deposit}
 
-def send_invite(s,b):
-    token=secrets.token_urlsafe(32);b.invitation_hash=digest(token);b.invitation_until=time.time()+86400;b.email_status='pending';s.commit()
+def send_invite(s,b,owner_id=None,reset=False):
+    from guest_invitation import invitation_content
+    from api_usage import attribution
+    # Reacquire the room lock after the booking decision was committed.
+    lock_room(s,b.room_id);s.refresh(b)
+    if b.status not in ACTIVE or (b.password_hash and not reset) or (reset and not b.password_hash):
+        s.commit();return
+    token=secrets.token_urlsafe(32);token_hash=digest(token)
+    b.invitation_hash=token_hash;b.invitation_until=time.time()+86400
+    b.failed_logins=0;b.locked_until=0;b.email_status='pending'
+    body,html=invitation_content(b,token,decision_note(s,b) or 'Approved',reset=reset)
+    email=b.email;property_id=b.property_id;bid=b.id
+    s.commit()
     try:
         from v3_api import send_recovery_email
-        send_recovery_email(b.email,token,subject='Stay Sync Manage guest invitation',body=f'Your short stay at {b.property_name} is approved. Booking ID: {b.id}. Open Stay Sync Manage, choose Guest sign in, enter this booking ID and activation code: {token}. Set your own password. Code expires in 24 hours. Arrival {b.arrival}; departure {b.departure}. Total INR {b.total/100:.2f} (including deposit INR {b.deposit/100:.2f}). Owner response: {decision_note(s,b) or "Approved"}. Never share the code.')
-        b.email_status='accepted'
-    except Exception:b.email_status='failed';b.invitation_hash='';b.invitation_until=0
-    s.commit()
+        with attribution('short_stay_invitation',owner_id,property_id=property_id):
+            send_recovery_email(email,token,subject='Reset your guest password | Stay Sync Manage' if reset else 'Your stay is confirmed | Stay Sync Manage',body=body,html=html)
+        values={'email_status':'accepted'}
+    except Exception:
+        values={'email_status':'failed','invitation_hash':'','invitation_until':0}
+    # A concurrent resend or activation must not be overwritten by an older send.
+    s.execute(update(Booking).where(Booking.id==bid,Booking.invitation_hash==token_hash).values(**values))
+    s.commit();s.refresh(b)
 
 def send_rejection(s,b):
     # No credentials are generated for rejected requests. The decision is already
@@ -311,35 +395,56 @@ def act(bid:str,data:Action,u:User=Depends(current),s:Session=Depends(db)):
         require_enabled(s)
         if not i or not i.enabled or occupied(s,r):fail(409,'Room unavailable')
         dates(i,start,end)
-        if b.guests>i.capacity or not available(s,i,start,end):fail(409,'Room unavailable')
+        if b.guests>i.capacity or not available(s,i,start,end,guests=b.guests,shared=shared_booking(s,b)):fail(409,'Room unavailable')
         reserve(s,b,start,end);b.status='approved'
     elif a=='invite' and b.status in ACTIVE and not b.password_hash:pass
+    elif a=='reset_guest_access' and b.status in ACTIVE and b.password_hash:pass
     elif a=='reject' and b.status=='requested':b.status='rejected'
     elif a in ('cancel','no_show') and b.status in ('requested','approved'):
         if a=='no_show' and today()<start:fail(409,'Arrival date not reached')
         release(s,b);b.status='cancelled' if a=='cancel' else 'no_show';b.invitation_hash='';b.session_hash=''
     elif a=='check_in' and b.status=='approved':
-        if not start<=today()<end or i.cleaning or occupied(s,r) or not available(s,i,start,end,b.id):fail(409,'Room not ready or outside booking dates')
+        if not start<=today()<end or i.cleaning or occupied(s,r) or not available(s,i,start,end,b.id,guests=b.guests,shared=shared_booking(s,b)):fail(409,'Room not ready or outside booking dates')
+        if b.paid-b.refunded<b.deposit:fail(409,'Record the collected security deposit before check-in')
         b.status='checked_in';b.checked_in=time.time()
     elif a=='check_out' and b.status in ('checked_in','checkout_requested'):
         if b.paid-b.refunded<b.total:fail(409,'Settle outstanding charges first')
-        release(s,b);b.status='completed';b.checked_out=time.time();i.cleaning=True
+        release(s,b);b.status='completed';b.checked_out=time.time();b.session_hash='';b.session_until=0;b.invitation_hash='';b.invitation_until=0;b.extension=''
+        meal=s.get(MealUpgrade,b.id)
+        if meal and meal.status=='pending':meal.status='rejected'
+        if shared_booking(s,b):
+            mode=room_sharing(s,b.room_id);mode.dirty_beds+=b.guests
+        else:i.cleaning=True
     elif a=='payment' and b.status in ACTIVE and 0<data.amount<=b.total-b.paid+b.refunded and data.reference.strip():
-        if s.scalar(select(Event.id).where(Event.booking_id==b.id,Event.action=='payment',Event.detail==f'{data.amount} paise; {data.reference}').limit(1)):fail(409,'Payment already recorded')
+        if any(e.detail.split('; ',1)[-1].strip().casefold()==data.reference.strip().casefold() for e in s.scalars(select(Event).where(Event.booking_id==b.id,Event.action=='payment'))):fail(409,'Payment reference already recorded')
         b.paid+=data.amount
-    elif a=='refund' and b.status in ('completed','cancelled','no_show','rejected') and 0<data.amount<=b.paid-b.refunded and data.reference.strip():
-        if b.status=='completed' and b.refunded+data.amount>b.deposit:fail(409,'Refund exceeds deposit; adjustments need review')
-        if s.scalar(select(Event.id).where(Event.booking_id==b.id,Event.action=='refund',Event.detail==f'{data.amount} paise; {data.reference}').limit(1)):fail(409,'Refund already recorded')
+    elif a in ('refund','cancellation_refund'):
+        if not data.reference.strip():fail(422,'Verified refund transaction reference required')
+        if not refund_allowed(a,b.status,b.total,b.paid,b.refunded,b.deposit,data.amount,data.response_note):fail(409,'Refund exceeds refundable deposit or cancellation authorization is missing')
+        if any(e.detail.split('; ',1)[-1].split(' | reason: ',1)[0].strip().casefold()==data.reference.strip().casefold() for e in s.scalars(select(Event).where(Event.booking_id==b.id,Event.action.in_(['refund','cancellation_refund'])))):fail(409,'Refund reference already recorded')
         b.refunded+=data.amount
     elif a=='approve_extension' and b.status=='checked_in' and b.extension:
         new=date.fromisoformat(b.extension)
-        if end<today() or not end<new or span(start,new)>i.max_nights or not available(s,i,end,new,b.id):fail(409,'Extension unavailable')
-        reserve(s,b,end,new);b.departure=new.isoformat();b.total=max(b.total,price(span(start,new),b.guests,b.food,b.nightly,b.weekly,b.food_daily,b.deposit));b.extension=''
+        if end<today() or not end<new or span(start,new)>i.max_nights or not available(s,i,end,new,b.id,guests=b.guests,shared=shared_booking(s,b)):fail(409,'Extension unavailable')
+        meal=s.get(MealUpgrade,b.id)
+        if meal and meal.status=='pending':fail(409,'Resolve the pending meal request first')
+        extra=bool(meal and meal.status=='approved')
+        charge=extension_charge(span(start,end),span(start,new),b.guests,b.food,b.nightly,b.weekly,b.food_daily,shared_booking(s,b),extra)
+        reserve(s,b,end,new);b.departure=new.isoformat();b.total+=charge;b.extension=''
+        if extra:meal.end=b.departure;meal.amount+=span(end,new)*b.guests*b.food_daily
+        event(s,b,f'owner:{u.id}','extension_charge',f'{charge} paise; {end} to {new}')
+    elif a in ('approve_meals','reject_meals') and b.status=='checked_in':
+        meal=s.get(MealUpgrade,b.id)
+        if not meal or meal.status!='pending':fail(409,'No pending meal request')
+        if a=='approve_meals':
+            if meal.start!=today().isoformat() or meal.end!=b.departure or b.food:fail(409,'Meal quote expired; reject and request again')
+            b.total+=meal.amount;meal.status='approved';event(s,b,f'owner:{u.id}','meal_charge',f'{meal.amount} paise; {meal.start} to {meal.end}')
+        else:meal.status='rejected'
     elif a=='reject_extension' and b.extension:b.extension=''
     else:fail(409,'Action is not permitted in this booking state')
-    event(s,b,f'owner:{u.id}',a,f'{data.amount} paise; {data.reference}' if a in ('payment','refund') else data.response_note.strip() if a in ('approve','reject') else '')
+    event(s,b,f'owner:{u.id}',a,(f'{data.amount} paise; {data.reference.strip()}' + (' | reason: '+data.response_note.strip() if a=='cancellation_refund' else '')) if a in ('payment','refund','cancellation_refund') else data.response_note.strip() if a in ('approve','reject') else '')
     audit(s,u,'short_stay_'+a,{'booking_id':b.id});s.commit()
-    if a in ('approve','invite'):send_invite(s,b)
+    if a in ('approve','invite','reset_guest_access'):send_invite(s,b,u.id,reset=a=='reset_guest_access')
     elif a=='reject':send_rejection(s,b)
     return decision_out(s,b)
 
@@ -348,25 +453,61 @@ def login(data:Login,s:Session=Depends(db)):
     b=s.get(Booking,data.booking_id)
     if not b:fail(401,'Invalid guest credentials')
     lock_room(s,b.room_id);s.refresh(b)
-    if b.status not in (*ACTIVE,'completed'):fail(401,'Invalid guest credentials')
-    if b.locked_until>time.time():fail(429,'Too many attempts; retry in 15 minutes')
-    valid=passwords.verify(data.secret,b.password_hash) if b.password_hash else bool(b.invitation_hash and b.invitation_until>=time.time() and hmac.compare_digest(b.invitation_hash,digest(data.secret)) and len(data.password)>=12)
+    if b.status not in ACTIVE:fail(401,'Guest access is not active or credentials are invalid')
+    if b.locked_until>time.time():
+        remaining=max(1,int(b.locked_until-time.time()+0.999))
+        raise HTTPException(429,f'Too many attempts; retry in {remaining} seconds',headers={'Retry-After':str(remaining)})
+    has_password=bool(b.password_hash)
+    invite_pending=bool(b.invitation_hash and b.invitation_until>=time.time())
+    if data.mode=='activate' and has_password and not invite_pending:
+        fail(409,'This booking is already activated. Choose Sign in again and enter your guest password.')
+    if data.mode=='signin' and not has_password:
+        fail(409,'Activate your stay first using the invitation email.')
+    if not has_password and not invite_pending:
+        fail(401,'Invitation expired or unavailable. Ask your PG owner to resend it.')
+    # An emailed reset invitation does not invalidate an existing password until
+    # the guest proves possession of the fresh code and chooses a new password.
+    activate=bool(data.mode!='signin' and invite_pending and hmac.compare_digest(b.invitation_hash,digest(data.secret.strip())))
+    valid=activate or bool(data.mode!='activate' and has_password and passwords.verify(data.secret,b.password_hash))
     if not valid:
         b.failed_logins+=1
         if b.failed_logins>=5:b.locked_until=time.time()+900;b.failed_logins=0
         s.commit();fail(401,'Invalid guest credentials or expired invitation')
     b.failed_logins=0;b.locked_until=0
-    if not b.password_hash:
-        b.password_hash=passwords.hash(data.password);b.invitation_hash='';b.invitation_until=0
+    if activate:
+        from password_policy import require_strong
+        b.password_hash=passwords.hash(require_strong(data.password));b.invitation_hash='';b.invitation_until=0
+        if b.email_status=='pending':b.email_status='accepted'
     token=secrets.token_urlsafe(32);b.session_hash=digest(token);b.session_until=time.time()+86400;s.commit();return {'token':token,'booking':out(b)}
 
 def guest(s,authorization):
     if not authorization or not authorization.startswith('Bearer '):fail(401,'Guest login required')
     b=s.scalar(select(Booking).where(Booking.session_hash==digest(authorization[7:]),Booking.session_until>time.time()))
-    if not b or b.status not in (*ACTIVE,'completed'):fail(401,'Invalid guest session')
+    if not b or b.status not in ACTIVE:fail(401,'Guest session ended or expired')
     return b
 @integration.get('/guest/booking')
 def guest_booking(authorization:str|None=Header(None),s:Session=Depends(db)):return out(guest(s,authorization))
+@integration.post('/guest/upi-checkout')
+def guest_upi_checkout(authorization:str|None=Header(None),s:Session=Depends(db)):
+    b=guest(s,authorization)
+    balance=settlement(b.status,b.total,b.paid,b.refunded,b.deposit)['balance']
+    if balance<=0:fail(409,'No outstanding balance')
+    owner=s.scalar(select(User).where(User.tenant_id==b.tenant_id,User.role=='owner').order_by(User.id).limit(1))
+    if not owner:fail(409,'PG payment account unavailable')
+    from v3_api import payment_destination
+    from direct_upi import checkout
+    dest=payment_destination(s,owner,b.property_id)
+    if not dest.get('upi_id'):fail(409,'Ask your PG owner to configure a UPI ID')
+    config={'upi_id':dest['upi_id'],'payee':dest.get('bank_holder') or b.property_name,'enabled':True}
+    return checkout(config,'SSG'+secrets.token_hex(10).upper(),balance,'Stay Sync short stay')
+
+@integration.post('/guest/session/renew')
+def guest_renew(authorization:str|None=Header(None),s:Session=Depends(db)):
+    b=guest(s,authorization)
+    # Lock and revalidate the presented token against concurrent checkout or revocation.
+    s.refresh(b,with_for_update=True)
+    if b.session_hash!=digest(authorization[7:]) or b.session_until<=time.time() or b.status not in ACTIVE:fail(401,'Guest session ended or expired')
+    b.session_until=time.time()+86400;s.commit();return out(b)
 @integration.post('/guest/logout')
 def guest_logout(authorization:str|None=Header(None),s:Session=Depends(db)):
     b=guest(s,authorization);b.session_hash='';b.session_until=0;s.commit();return {'ok':True}
@@ -379,11 +520,12 @@ def guest_checkout(authorization:str|None=Header(None),s:Session=Depends(db)):
 def guest_extension(data:Extension,authorization:str|None=Header(None),s:Session=Depends(db)):
     b=guest(s,authorization);lock_room(s,b.room_id);s.refresh(b);i=s.get(Inventory,b.room_id)
     if b.status!='checked_in' or data.departure<=date.fromisoformat(b.departure) or span(date.fromisoformat(b.arrival),data.departure)>i.max_nights:fail(409,'Invalid extension')
-    b.extension=data.departure.isoformat();event(s,b,'guest','extension_requested');owner_notice(s,b,'Guest extension requested');s.commit();return out(b)
+    b.extension=data.departure.isoformat();event(s,b,'guest','extension_requested',b.extension);owner_notice(s,b,'Guest extension requested');s.commit();return out(b)
 @integration.post('/guest/review')
 def guest_review(data:Review,authorization:str|None=Header(None),s:Session=Depends(db)):
     b=guest(s,authorization)
-    if b.status!='completed':fail(409,'Complete stay first')
+    lock_room(s,b.room_id);s.refresh(b)
+    if b.status not in ('checked_in','checkout_requested'):fail(409,'Submit feedback during your stay before confirmed checkout')
     b.rating=data.rating;b.review=data.review;event(s,b,'guest','review');s.commit();return out(b)
 
 class Toggle(BaseModel):enabled:bool
@@ -392,10 +534,9 @@ def admin_list(admin:AdminUser=Depends(_requires_admin),s:Session=Depends(db)):
     return {'enabled':enabled(s),'bookings':[out(b,False)|{'tenant_id':b.tenant_id} for b in s.scalars(select(Booking).order_by(Booking.created.desc()).limit(1000))]}
 @admin_router.put('/settings')
 def toggle(data:Toggle,admin:AdminUser=Depends(_requires_admin),s:Session=Depends(db)):
-    row=s.get(Switch,1)
-    if not row:row=Switch(id=1,enabled=data.enabled);s.add(row)
-    else:row.enabled=data.enabled
-    _audit(s,admin,'short_stay_toggle',str(data.enabled));s.commit();return {'enabled':data.enabled}
+    # Retain the endpoint for older clients without allowing global disable.
+    if not data.enabled:fail(409,'Short stay is always available on the platform. Manage availability per room.')
+    return {'enabled':True}
 
 @integration.get('/requests/{bid}',dependencies=[Depends(bridge)])
 def bridge_status(bid:str,s:Session=Depends(db)):
@@ -418,33 +559,51 @@ class ServiceMessage(Base):
     created:Mapped[float]=mapped_column(Float,default=time.time)
 class Message(BaseModel):
     body:str=Field(min_length=2,max_length=2000)
-def messages(s,b):
-    return [dict(id=m.id,sender=m.sender,body=m.body,created=m.created) for m in s.scalars(select(ServiceMessage).where(ServiceMessage.booking_id==b.id).order_by(ServiceMessage.id.desc()).limit(100))][::-1]
+def messages(s,b,before=None):
+    q=select(ServiceMessage).where(ServiceMessage.booking_id==b.id)
+    if before is not None:q=q.where(ServiceMessage.id<before)
+    return [dict(id=m.id,sender=m.sender,body=m.body,created=m.created) for m in s.scalars(q.order_by(ServiceMessage.id.desc()).limit(100))][::-1]
 def active_stay(b):
-    if b.status not in ('checked_in','checkout_requested') or not b.arrival<=today().isoformat()<b.departure:fail(403,'PG services are available during the authorized stay only')
+    if not temporary_access(b.status,b.checked_in,b.checked_out,b.arrival,today().isoformat()):fail(403,'PG services are available from check-in until confirmed checkout only')
 @integration.get('/guest/services')
 def services(authorization:str|None=Header(None),s:Session=Depends(db)):
     b=guest(s,authorization);active_stay(b)
     from v3_api import Document
     from v2_api import Facility, Meal
-    meals=[]
-    if b.food:
-        meals=[{k:d.payload.get(k,'') for k in ('day','breakfast','lunch','dinner')} for d in s.scalars(select(Document).where(Document.tenant_id==b.tenant_id,Document.kind=='property_meal')) if d.payload.get('property_id',0)==b.property_id]
-        if b.property_id==0 and not meals:meals=[dict(day=m.day,breakfast=m.breakfast,lunch=m.lunch,dinner=m.dinner) for m in s.scalars(select(Meal).where(Meal.tenant_id==b.tenant_id))]
+    upgrade=s.get(MealUpgrade,b.id)
+    # Active guests may see the menu before deciding to add paid meals.
+    meals=[{k:d.payload.get(k,'') for k in ('day','breakfast','lunch','dinner')} for d in s.scalars(select(Document).where(Document.tenant_id==b.tenant_id,Document.kind=='property_meal')) if d.payload.get('property_id',0)==b.property_id]
+    if b.property_id==0 and not meals:meals=[dict(day=m.day,breakfast=m.breakfast,lunch=m.lunch,dinner=m.dinner) for m in s.scalars(select(Meal).where(Meal.tenant_id==b.tenant_id))]
     facilities=[dict(title=f.title,status=f.status,details=f.details) for f in s.scalars(select(Facility).where(Facility.tenant_id==b.tenant_id)) if meta(s,b.tenant_id,'facility_meta',f.id).get('property_id',0)==b.property_id]
-    return {'meals':meals,'facilities':facilities,'messages':messages(s,b)}
+    return {'meals':meals,'facilities':facilities,'messages':messages(s,b),'meals_included':bool(b.food or (upgrade and upgrade.status=='approved')),'meal_upgrade':out(b)['meal_upgrade'],'meal_quote':None if b.food or b.status!='checked_in' or b.food_daily<=0 or (upgrade and upgrade.status in ('pending','approved')) or today()>=date.fromisoformat(b.departure) else {'start':today().isoformat(),'end':b.departure,'amount':span(today(),date.fromisoformat(b.departure))*b.guests*b.food_daily}}
+class MealRequest(BaseModel):
+    start:date
+    end:date
+    amount:int=Field(gt=0)
+@integration.post('/guest/meals')
+def request_meals(data:MealRequest,authorization:str|None=Header(None),s:Session=Depends(db)):
+    b=guest(s,authorization);lock_room(s,b.room_id);s.refresh(b);active_stay(b)
+    if b.status!='checked_in' or b.food or b.food_daily<=0 or data.start!=today() or data.end.isoformat()!=b.departure or data.amount!=span(data.start,data.end)*b.guests*b.food_daily or data.end<=data.start:fail(409,'Meal quote changed or is unavailable')
+    meal=s.get(MealUpgrade,b.id)
+    if meal and meal.status in ('pending','approved'):fail(409,'Meal request already exists')
+    if not meal:meal=MealUpgrade(booking_id=b.id);s.add(meal)
+    meal.start=data.start.isoformat();meal.end=data.end.isoformat();meal.amount=data.amount;meal.status='pending';event(s,b,'guest','meals_requested');owner_notice(s,b,'Guest meal request');s.commit();return out(b)
 @integration.post('/guest/services')
 def guest_message(data:Message,authorization:str|None=Header(None),s:Session=Depends(db)):
     b=guest(s,authorization);lock_room(s,b.room_id);s.refresh(b);active_stay(b)
     s.add(ServiceMessage(booking_id=b.id,sender='guest',body=data.body.strip()));event(s,b,'guest','service_message');owner_notice(s,b,'New guest service request');s.commit();return {'ok':True}
 @router.get('/bookings/{bid}/messages')
-def owner_messages(bid:str,u:User=Depends(current),s:Session=Depends(db)):
+def owner_messages(bid:str,before:int|None=None,u:User=Depends(current),s:Session=Depends(db)):
     role(u,'owner');b=s.get(Booking,bid)
     if not b or b.tenant_id!=u.tenant_id:fail(404,'Booking not found')
-    return messages(s,b)
+    return messages(s,b,before)
 @router.post('/bookings/{bid}/messages')
 def owner_message(bid:str,data:Message,u:User=Depends(current),s:Session=Depends(db)):
     role(u,'owner');b=s.get(Booking,bid)
     if not b or b.tenant_id!=u.tenant_id:fail(404,'Booking not found')
     lock_room(s,b.room_id);s.refresh(b);active_stay(b)
     s.add(ServiceMessage(booking_id=b.id,sender='owner',body=data.body.strip()));event(s,b,f'owner:{u.id}','service_reply');s.commit();return {'ok':True}
+
+# Register booking-scoped community and property-review routes on existing routers.
+import guest_features
+

@@ -22,18 +22,7 @@ class ComplaintsPage extends StatefulWidget {
     return PageBody(title:app.owner?'Maintenance & complaints':app.staff?'My assigned tasks':'My complaints',
     refresh:app.refresh,
     children:[
-      Wrap(spacing:7,
-      children:[
-        for(final s in [
-          'All',
-          'submitted',
-          'in_progress',
-          'resolved'
-        ])ChoiceChip(label:Text(s.replaceAll('_',
-        ' ')),
-        selected:filter==s,
-        onSelected:(_)=>setState(()=>filter=s))
-      ]),
+      CompactFilter<String>(label:'Status',value:filter,options:const ['All','submitted','in_progress','resolved'],labelFor:(s)=>s.replaceAll('_',' '),onChanged:(v)=>setState(()=>filter=v)),
       const SizedBox(height:15),
       for(final r in rows)Surface(onTap:()=>openPage(context,
       'complaintDetail',
@@ -304,17 +293,7 @@ class ComplaintsPage extends StatefulWidget {
     refresh:app.refresh,
     children:[
       if(app.owner)propertySelector(context),
-      Wrap(spacing:7,
-      children:[
-        for(final s in [
-          'All',
-          'scheduled',
-          'outage',
-          'restored'
-        ])ChoiceChip(label:Text(s),
-        selected:filter==s,
-        onSelected:(_)=>setState(()=>filter=s))
-      ]),
+      CompactFilter<String>(label:'Status',value:filter,options:const ['All','scheduled','outage','restored'],onChanged:(v)=>setState(()=>filter=v)),
       const SizedBox(height:15),
       for(final f in rows)Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
       children:[

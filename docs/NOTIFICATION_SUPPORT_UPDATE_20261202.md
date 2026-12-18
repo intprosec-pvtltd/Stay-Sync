@@ -27,7 +27,7 @@ From mobile: `flutter pub get`, `flutter analyze`, `flutter test`.
 ## Live push prerequisites
 Set backend PUSH_ENABLED=1 and FIREBASE_SERVICE_ACCOUNT_JSON using a server secret, never package the service account. Build Android with the actual Firebase client identifiers for com.intprosec.pg_resident:
 ```powershell
-flutter build apk --debug --dart-define=API_URL=https://come-in.onrender.com --dart-define=FIREBASE_API_KEY=$env:FIREBASE_API_KEY --dart-define=FIREBASE_APP_ID=$env:FIREBASE_APP_ID --dart-define=FIREBASE_SENDER_ID=$env:FIREBASE_SENDER_ID --dart-define=FIREBASE_PROJECT_ID=$env:FIREBASE_PROJECT_ID
+flutter build apk --debug --dart-define=API_URL=https://manage-api.intprosec.com --dart-define=FIREBASE_API_KEY=$env:FIREBASE_API_KEY --dart-define=FIREBASE_APP_ID=$env:FIREBASE_APP_ID --dart-define=FIREBASE_SENDER_ID=$env:FIREBASE_SENDER_ID --dart-define=FIREBASE_PROJECT_ID=$env:FIREBASE_PROJECT_ID
 ```
 Use a staging API instead of production for initial integration. Test on both resident and owner: fresh permission grant/denial, settings return, sound and heads-up in foreground/background/normal close/locked device, DND and muted channel, token refresh/logout, tap to notification list, support reply and consent expiry/revoke. Force-stop prevents delivery until reopen. Verify worker logs and API usage without exposing secrets. Verify notification channel settings and no unexpected account data on lock screen. Source archive version is 1.0.0+4; set a versionCode higher than all Play Console uploads before release. No version change was made here.
 

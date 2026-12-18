@@ -16,6 +16,13 @@ class FeedbackInput(BaseModel):
     comment: str = Field(default='', max_length=1000)
 
 
+@router.get('/app-feedback')
+def my_feedback(user: User = Depends(current), session: Session = Depends(db)):
+    role(user, 'owner', 'resident')
+    from v3_api import meta
+    return {'feedback': meta(session,user.tenant_id,'app_feedback',user.id) or None}
+
+
 @router.put('/app-feedback')
 def save_feedback(data: FeedbackInput, user: User = Depends(current), session: Session = Depends(db)):
     role(user, 'owner', 'resident')

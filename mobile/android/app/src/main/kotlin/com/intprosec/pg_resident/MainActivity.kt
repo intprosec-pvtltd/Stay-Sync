@@ -34,6 +34,17 @@ class MainActivity : FlutterActivity() {
     }
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "staysync/upi").setMethodCallHandler { call, result ->
+            if (call.method != "open") { result.notImplemented(); return@setMethodCallHandler }
+            val uri = Uri.parse(call.argument<String>("uri") ?: "")
+            if (uri.scheme != "upi" || uri.host != "pay") { result.error("invalid", "Invalid UPI payment link", null); return@setMethodCallHandler }
+            try {
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, uri), "Pay using UPI"))
+                result.success(true)
+            } catch (_: android.content.ActivityNotFoundException) {
+                result.error("unavailable", "No compatible UPI application installed. Use QR instead.", null)
+            }
+        }
         flutterChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "staysync/notifications")
         flutterChannel!!.setMethodCallHandler { call, result ->
                 val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

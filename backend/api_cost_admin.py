@@ -4,13 +4,14 @@ import io
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, HTTPException, Request
+from fastapi import APIRouter, Depends, Path, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from api_usage import PROVIDERS, ProviderInvoice, ProviderRate, UsageEvent
+from api_usage import provider_units, ProviderConfig, ProviderInvoice, ProviderRate, UsageEvent
+import main
 from main import db
 from platform_api import AdminUser, SubscriptionInvoice, _audit, _requires_admin
 
@@ -31,7 +32,7 @@ class InvoiceInput(BaseModel):
 
 
 def _provider_row(s, model, month, provider, values):
-    if provider not in PROVIDERS:
+    if provider not in provider_units(s):
         raise HTTPException(404, 'Provider not found')
     # Both supported engines provide an atomic upsert on the monthly composite key.
     if s.get_bind().dialect.name == 'postgresql':
@@ -87,7 +88,14 @@ def calculate(s, month, subscription_store):
     rates = {r.provider: r for r in s.scalars(select(ProviderRate).where(ProviderRate.month == month))}
     invoices = {i.provider: i for i in s.scalars(select(ProviderInvoice).where(ProviderInvoice.month == month))}
     providers = {}
-    for name, unit in PROVIDERS.items():
+    # Only manually registered providers and providers with real records for this month.
+    # Keep historic usage and billing even when no registry entry exists.
+    registered = set(s.scalars(select(ProviderConfig.key)))
+    recorded = set(s.scalars(select(UsageEvent.provider).where(UsageEvent.month == month).distinct()))
+    visible = registered | recorded | set(rates) | set(invoices)
+    units = provider_units(s)
+    for name in sorted(visible):
+        unit = units.get(name, "request")
         r, i = rates.get(name), invoices.get(name)
         providers[name] = dict(provider=name, unit=unit, requests=0, accepted=0, delivered=0,
                                failed=0, retries=0, units=0, used_free_units=0,
@@ -97,10 +105,12 @@ def calculate(s, month, subscription_store):
                                estimated_micros=0, billed_micros=i.billed_micros if i else None,
                                invoice_reference=i.reference if i else None)
     groups = {}
+    operations = {}
     events = s.scalars(select(UsageEvent).where(UsageEvent.month == month)
                        .order_by(UsageEvent.occurred_at, UsageEvent.id)).yield_per(1000)
     for e in events:
-        p = providers[e.provider]
+        p = providers.get(e.provider)
+        if p is None: continue
         p['requests'] += 1
         p[e.outcome] += 1
         p['retries'] += int(e.retry)
@@ -118,6 +128,11 @@ def calculate(s, month, subscription_store):
             p['estimated_micros'] = None
         elif p['estimated_micros'] is not None:
             p['estimated_micros'] += cost
+        op = operations.setdefault((e.provider,e.operation), dict(provider=e.provider, operation=e.operation, requests=0, failed=0, units=0, estimated_micros=0))
+        op['requests'] += 1
+        op['failed'] += int(e.outcome == 'failed')
+        op['units'] += e.units if e.outcome != 'failed' else 0
+        op['estimated_micros'] = None if None in (op['estimated_micros'],cost) else op['estimated_micros'] + cost
         key = (e.provider, e.user_id, e.tenant_id, e.property_id, e.customer_status)
         group = groups.setdefault(key, dict(provider=e.provider, user_id=e.user_id,
                                           tenant_id=e.tenant_id, property_id=e.property_id,
@@ -168,34 +183,34 @@ def calculate(s, month, subscription_store):
         breakdowns[dimension] = list(entries.values())
     return dict(month=month, currency='INR', providers=list(providers.values()),
                 usage=list(groups.values()), organizations=list(organizations.values()),
-                breakdowns=breakdowns,
+                breakdowns=breakdowns, operations=list(operations.values()),
                 revenue_micros=earned, estimated_micros=estimated, billed_micros=billed,
                 estimated_margin_micros=earned-estimated if estimated is not None else None,
                 actual_margin_micros=earned-billed if billed is not None else None)
 
 
 @router.get('/months')
-def history(request: Request, admin: AdminUser = Depends(_requires_admin), s: Session = Depends(db)):
+def history(admin: AdminUser = Depends(_requires_admin), s: Session = Depends(db)):
     months = {datetime.now(timezone.utc).strftime('%Y-%m')}
     for column in (UsageEvent.month, ProviderRate.month, ProviderInvoice.month, SubscriptionInvoice.period):
         months.update(s.scalars(select(column).distinct()))
-    with request.app.state.subscription_store.connect() as ledger:
+    with main.subscription_store.connect() as ledger:
         months.update(row[0] for row in ledger.execute('SELECT DISTINCT period FROM ss_invoices'))
     return sorted(months, reverse=True)
 
 
 @router.get('/{month}')
-def report(month: Month, request: Request, admin: AdminUser = Depends(_requires_admin), s: Session = Depends(db)):
-    return calculate(s, month, request.app.state.subscription_store)
+def report(month: Month, admin: AdminUser = Depends(_requires_admin), s: Session = Depends(db)):
+    return calculate(s, month, main.subscription_store)
 
 
 @router.get('/{month}/export')
-def export(month: Month, request: Request, admin: AdminUser = Depends(_requires_admin), s: Session = Depends(db)):
-    report = calculate(s, month, request.app.state.subscription_store)
+def export(month: Month, admin: AdminUser = Depends(_requires_admin), s: Session = Depends(db)):
+    report = calculate(s, month, main.subscription_store)
     target = io.StringIO()
     writer = csv.writer(target)
     summary = {key: value for key, value in report.items() if not isinstance(value, (list, dict))}
-    sections = {'summary': [summary], **{key: report[key] for key in ('providers', 'organizations', 'usage')},
+    sections = {'summary': [summary], **{key: report[key] for key in ('providers', 'organizations', 'usage', 'operations')},
                 **report['breakdowns']}
     for section, rows in sections.items():
         writer.writerow([section])
@@ -208,3 +223,20 @@ def export(month: Month, request: Request, admin: AdminUser = Depends(_requires_
         writer.writerow([])
     return StreamingResponse(iter([target.getvalue()]), media_type='text/csv',
                              headers={'Content-Disposition': f'attachment; filename="api-costs-{month}.csv"'})
+
+
+@router.post('/{month}/copy-rates/{source_month}')
+def copy_rates(month: Month, source_month: Month, admin: AdminUser = Depends(_requires_admin), s: Session = Depends(db)):
+    if month==source_month:raise HTTPException(422,'Choose a different source month')
+    source=s.scalars(select(ProviderRate).where(ProviderRate.month==source_month)).all()
+    existing={r.provider for r in s.scalars(select(ProviderRate).where(ProviderRate.month==month))}
+    copied=0
+    for r in source:
+        if r.provider not in existing:
+            from sqlalchemy.dialects.postgresql import insert as pg_insert
+            from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+            insert=pg_insert if s.get_bind().dialect.name=='postgresql' else sqlite_insert
+            stmt=insert(ProviderRate).values(month=month,provider=r.provider,unit_micros=r.unit_micros,free_units=r.free_units,budget_micros=r.budget_micros)
+            copied+=s.execute(stmt.on_conflict_do_nothing(index_elements=['month','provider'])).rowcount
+    _audit(s,admin,'api_provider_rates_copied',f'{source_month}:{month}');s.commit()
+    return {'copied':copied}

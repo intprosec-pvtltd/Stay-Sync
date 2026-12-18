@@ -33,7 +33,7 @@ def test_booking_lifecycle_and_isolation(monkeypatch):
     other={'Authorization':'Bearer '+request('POST','/api/login',json={'email':addresses[2],'password':secret})['token']}
     key={'X-Short-Stay-Key':'x'*40};base='/api/v3/short-stay';public='/api/short-stay'
     request('PUT','/api/platform/short-stay/settings',headers=admin,json={'enabled':True})
-    config={'nightly':75000,'capacity':2,'food_daily':25000,'deposit':50000}
+    config={'nightly':75000,'capacity':2,'shared':False,'food_daily':25000,'deposit':50000}
     request('PUT',f'{base}/rooms/{rid}',404,headers=other,json=config)
     request('PUT',f'{base}/rooms/{rid}',headers=owner,json=config)
     dates={'arrival':today().isoformat(),'departure':(today()+timedelta(days=3)).isoformat()}
@@ -64,17 +64,19 @@ def test_booking_lifecycle_and_isolation(monkeypatch):
     request('POST',public+'/guest/login',401,json={'booking_id':b['id'],'secret':codes[0],'password':'GuestPass12345!'})
     request('GET','/api/v3/state',401,headers=guest)
     request('GET',public+'/guest/services',403,headers=guest)
+    request('POST',path,409,headers=owner,json={'action':'check_in'})
+    request('POST',path,headers=owner,json={'action':'payment','amount':50000,'reference':'QA deposit received'})
     request('POST',path,headers=owner,json={'action':'check_in'})
     request('GET',public+'/guest/services',headers=guest)
     request('POST',public+'/guest/services',headers=guest,json={'body':'Need clean towels'})
     request('POST',public+'/guest/checkout',headers=guest)
     request('POST',path,409,headers=owner,json={'action':'check_out'})
-    request('POST',path,headers=owner,json={'action':'payment','amount':350000,'reference':'QA cash receipt'})
+    request('POST',path,headers=owner,json={'action':'payment','amount':300000,'reference':'QA cash receipt'})
     request('POST',path,headers=owner,json={'action':'check_out'})
-    request('GET',public+'/guest/services',403,headers=guest)
-    assert request('GET',public+'/guest/booking',headers=guest)['status']=='completed'
+    request('GET',public+'/guest/services',401,headers=guest)
+    request('GET',public+'/guest/booking',401,headers=guest)
     request('POST',path,headers=owner,json={'action':'refund','amount':50000,'reference':'QA deposit refund'})
     request('POST',f'{base}/rooms/{rid}/ready',headers=owner)
     assert any(r['room_id']==rid for r in request('GET',public+'/availability',headers=key,params=dates))
-    request('POST',public+'/guest/logout',headers=guest)
+    request('POST',public+'/guest/logout',401,headers=guest)
     request('GET',public+'/guest/booking',401,headers=guest)

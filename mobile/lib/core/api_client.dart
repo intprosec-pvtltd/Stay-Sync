@@ -11,7 +11,7 @@ import 'package:http_parser/http_parser.dart';
 /// The production default is the existing hosted API; local builds must override it.
 const apiBase = String.fromEnvironment(
   'API_URL',
-  defaultValue: 'https://come-in.onrender.com',
+  defaultValue: 'https://manage-api.intprosec.com',
 );
 
 class ApiException implements Exception {

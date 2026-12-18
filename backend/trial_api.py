@@ -304,7 +304,7 @@ def resume_paid_subscription(tenant_id:int,data:ReasonIn,admin:AdminUser=Depends
 EXEMPT_PREFIXES = (
     '/api/login','/api/health','/api/trial/','/api/platform/',
     '/api/owner-subscriptions/','/api/v3/state','/api/v3/password',
-    '/api/v3/logout','/api/v3/profile','/api/v3/receipt',
+    '/api/v3/logout','/api/v3/session/renew','/api/v3/profile','/api/v3/receipt',
     '/api/v3/receipts','/api/v3/export','/api/v3/push-tokens', '/api/v3/push-receipts',
     '/api/v3/support/', '/api/v3/push-permission', '/api/reset','/api/forgot','/api/recovery','/api/v3/phone/',
 )
@@ -313,7 +313,7 @@ async def enforcement_middleware(request:Request,call_next):
     if os.getenv('TRIAL_ENFORCEMENT_ENABLED','false').lower() != 'true':
         return await call_next(request)
     path=request.url.path
-    if path in ('/api/me', '/api/v3/app-feedback', '/api/owner-features', '/api/expense-analysis', '/api/expense-analysis/export'):
+    if path in ('/api/me', '/api/v3/property-onboarding', '/api/v3/app-feedback', '/api/owner-features', '/api/expense-analysis', '/api/expense-analysis/export'):
         return await call_next(request)
     if not path.startswith('/api/') or any(path == p.rstrip('/') or path.startswith(p) for p in EXEMPT_PREFIXES):
         return await call_next(request)

@@ -1,8 +1,6 @@
-import '../../core/email_validation.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../app/controller.dart';
 import '../../core/design.dart';
 import '../../core/localization.dart';
 
@@ -89,7 +87,7 @@ class _PhoneCodePageState extends State<PhoneCodePage> {
   }
   @override
   Widget build(BuildContext context) => PageBody(title: 'Verify mobile number',
-    subtitle: 'If eligible, a six-digit SMS code will arrive at ${widget.phone}. The code expires after five minutes.',
+    subtitle: 'If eligible and SMS delivery succeeds, a six-digit code will arrive at ${widget.phone}. The code expires after five minutes.',
     children: [Surface(child: Form(key: form, child: Column(children: [
       TextFormField(controller: code, keyboardType: TextInputType.number,
         autofillHints: const [AutofillHints.oneTimeCode], maxLength: 6,
@@ -110,61 +108,3 @@ class _PhoneCodePageState extends State<PhoneCodePage> {
     ])))]);
 }
 
-/// One-time migration for existing accounts and owner-invited residents.
-/// Email is used only to prove the existing account, not as the new login.
-class ActivateMobilePage extends StatefulWidget {
-  const ActivateMobilePage({super.key});
-  @override
-  State<ActivateMobilePage> createState() => _ActivateMobilePageState();
-}
-class _ActivateMobilePageState extends State<ActivateMobilePage> {
-  final form = GlobalKey<FormState>();
-  final email = TextEditingController(), phone = TextEditingController(), password = TextEditingController();
-  bool busy = false, hidden = true;
-  String? error;
-  @override
-  void dispose() { email.dispose(); phone.dispose(); password.dispose(); super.dispose(); }
-  Future<void> _activateMobile() async {
-    if (busy || !form.currentState!.validate()) return;
-    final api = AppScope.of(context).api;
-    final number = normalizeMobile(phone.text)!;
-    final data = <String, dynamic>{'email': email.text.trim(), 'phone': number, 'password': password.text};
-    setState(() { busy = true; error = null; });
-    try {
-      Future<void> send() async { await api.request('/v3/phone/enroll/request', method: 'POST', body: data); }
-      await send();
-      if (!mounted) return;
-      final result = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => PhoneCodePage(
-        phone: number, resend: send, verify: (code) async {
-          await api.request('/v3/phone/enroll/confirm', method: 'POST', body: {...data, 'code': code});
-          return 'verified';
-        })));
-      if (mounted && result == 'verified') {
-        password.clear();
-        Navigator.of(context).pop(number);
-      }
-    } catch (e) { if (mounted) setState(() => error = '$e'); }
-    finally { if (mounted) setState(() => busy = false); }
-  }
-  @override
-  Widget build(BuildContext context) => PageBody(title: 'Activate mobile login',
-    subtitle: 'Existing owners and invited residents: verify your phone once using your original account email and password. Your account and records stay unchanged.',
-    children: [Surface(child: Form(key: form, child: Column(children: [
-      TextFormField(controller: email, keyboardType: TextInputType.emailAddress,
-        decoration: const InputDecoration(labelText: 'Existing account email'),
-        validator: emailError),
-      const SizedBox(height: 12),
-      TextFormField(controller: password, obscureText: hidden,
-        decoration: InputDecoration(labelText: 'Existing password', suffixIcon: IconButton(
-          onPressed: () => setState(() => hidden = !hidden), icon: Icon(hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined))),
-        validator: (v) => (v ?? '').isEmpty ? 'Enter your password' : null),
-      const SizedBox(height: 12),
-      TextFormField(controller: phone, keyboardType: TextInputType.phone,
-        decoration: mobileDecoration(context, phone.text, label: true),
-        onChanged: (_) => setState(() {}),
-        validator: (v) => mobileError(context, v)),
-      const SizedBox(height: 12),
-      if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-      FilledButton(onPressed: busy ? null : _activateMobile, child: Text(busy ? 'Requesting…' : 'Send SMS code')),
-    ])))]);
-}

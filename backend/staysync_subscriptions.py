@@ -18,28 +18,24 @@ from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Callable
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, Header
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import MetaData, Table, Column, Integer, String, LargeBinary, Text, select, update
 
+import direct_upi as direct
+
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_QR_BYTES = 2 * 1024 * 1024
-FIXED_RESIDENT_RATE_CENTS = 3900  # Fixed INR 39 per person: resident + owner.
-GST_BASIS_POINTS = 1800  # 18%; must match verified tax registration/place-of-supply policy.
+FIXED_RESIDENT_RATE_CENTS = 2900  # Legacy compatibility only; new quotes use resident slabs.
+GST_BASIS_POINTS = 1800
 
-def calculate_invoice(residents: int, owners: int, gst_basis_points: int = GST_BASIS_POINTS) -> dict:
-    """Integer paise arithmetic; new invoices only, immutable at issuance."""
-    if (not isinstance(residents,int) or not isinstance(owners,int)
-        or residents < 0 or owners < 1 or owners > 1000
-        or not isinstance(gst_basis_points,int) or not 0 <= gst_basis_points <= 10000):
-        raise ValueError('Invalid billable counts or GST rate')
-    subtotal = (residents + owners) * FIXED_RESIDENT_RATE_CENTS
-    gst = (subtotal * gst_basis_points + 5000) // 10000
-    return {'residents':residents,'owners':owners,'billable_users':residents+owners,
-            'subtotal_cents':subtotal,'gst_basis_points':gst_basis_points,
-            'gst_cents':gst,'amount_cents':subtotal+gst}
-
+def calculate_invoice(residents: int, owners: int=0, gst_basis_points: int=0) -> dict:
+    """Default estimate for legacy display only. Authoritative checkout uses stored settings."""
+    rate=direct.resident_rate(residents)
+    subtotal=residents*(rate or 0)
+    gst=(subtotal*gst_basis_points+5000)//10000
+    return {'residents':residents,'owners':owners,'billable_users':residents,'resident_rate_cents':rate,'custom_required':rate is None,'subtotal_cents':subtotal,'gst_basis_points':gst_basis_points,'gst_cents':gst,'amount_cents':subtotal+gst}
 
 
 def utcnow() -> str:
@@ -101,6 +97,19 @@ class BillingStore:
                     submitted_at TEXT NOT NULL, reviewed_at TEXT, reviewed_by TEXT, remarks TEXT,
                     UNIQUE(owner_id,utr)
                 );
+                CREATE TABLE IF NOT EXISTS ss_gateway_orders (
+                    id TEXT PRIMARY KEY, invoice_id TEXT NOT NULL REFERENCES ss_invoices(id),
+                    owner_id TEXT NOT NULL, gateway_id TEXT UNIQUE, amount_cents INTEGER NOT NULL,
+                    environment TEXT NOT NULL, status TEXT NOT NULL, payment_url TEXT,
+                    created_at TEXT NOT NULL, submission_id TEXT
+                );
+                CREATE INDEX IF NOT EXISTS ss_gateway_invoice ON ss_gateway_orders(invoice_id);
+                CREATE TABLE IF NOT EXISTS ss_direct_settings (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS ss_billing_profiles (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS ss_reserved_periods (owner_id TEXT NOT NULL, period TEXT NOT NULL, invoice_id TEXT NOT NULL REFERENCES ss_invoices(id), PRIMARY KEY(owner_id,period));
+                CREATE TABLE IF NOT EXISTS ss_bank_claims (id TEXT PRIMARY KEY, source TEXT NOT NULL, created_at TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS ss_tax_snapshots (id TEXT PRIMARY KEY REFERENCES ss_invoices(id), invoice_number TEXT NOT NULL UNIQUE, payload TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS ss_direct_orders (id TEXT PRIMARY KEY, invoice_id TEXT NOT NULL UNIQUE REFERENCES ss_invoices(id), owner_id TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS ss_audit (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     actor TEXT NOT NULL, action TEXT NOT NULL, subject TEXT NOT NULL,
@@ -142,27 +151,86 @@ class BillingStore:
         db.execute('INSERT INTO ss_audit(actor,action,subject,details,at) VALUES(?,?,?,?,?)',
                    (actor, action, subject, json.dumps(details), utcnow()))
 
-    def set_pricing(self, actor: str, bed_rate: object, resident_rate: object):
-        # Existing admin endpoint remains for older clients; the rate is fixed.
-        # Do not rewrite historical invoice snapshots.
-        b, r = 0, FIXED_RESIDENT_RATE_CENTS
-        if cents(resident_rate) != FIXED_RESIDENT_RATE_CENTS:
-            raise ValueError('Stay Sync Manage has one fixed plan: INR 39 per billable resident')
-        with self.lock, self.connect() as db:
-            db.execute('INSERT INTO ss_pricing VALUES(1,?,?,?,?) ON CONFLICT(singleton) DO UPDATE SET '
-                       'bed_rate_cents=excluded.bed_rate_cents,resident_rate_cents=excluded.resident_rate_cents,'
-                       'updated_at=excluded.updated_at,updated_by=excluded.updated_by',
-                       (b, r, utcnow(), actor))
-            self.audit(db, actor, 'pricing_updated', 'pricing', {'bed_rate_cents': b, 'resident_rate_cents': r})
-        return {'bed_rate': rupees(b), 'resident_rate': rupees(r)}
+    def setting(self,key,default=None,db=None):
+        if db is None:
+            with self.connect() as c:return self.setting(key,default,c)
+        row=db.execute('SELECT payload FROM ss_direct_settings WHERE id=?',(key,)).fetchone()
+        return json.loads(row['payload']) if row else default
 
+    def save_setting(self,actor,key,value):
+        with self.lock,self.connect() as db:
+            db.execute('INSERT INTO ss_direct_settings(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload',(key,json.dumps(value)))
+            self.audit(db,actor,'configuration_updated',key,value)
+        return value
+
+    def profile(self,owner,db=None):
+        if db is None:
+            with self.connect() as c:return self.profile(owner,c)
+        row=db.execute('SELECT payload FROM ss_billing_profiles WHERE id=?',(owner,)).fetchone()
+        return json.loads(row['payload']) if row else None
+
+    def save_profile(self,owner,value):
+        with self.lock,self.connect() as db:
+            db.execute('INSERT INTO ss_billing_profiles(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload',(owner,json.dumps(value)))
+            self.audit(db,owner,'billing_profile_updated',owner,{})
+        return value
+
+    def tax(self,db=None):return self.setting('tax',direct.TaxConfig().model_dump(),db)
+    def upi(self):
+        # Explicit configuration takes precedence; legacy static QR metadata is retained, not used automatically.
+        return self.setting('upi',direct.UPIConfig(upi_id='',payee='',enabled=False).model_dump())
     def pricing(self):
-        with self.connect() as db:
-            row = db.execute('SELECT * FROM ss_pricing WHERE singleton=1').fetchone()
-        # Even existing accounts with older configured rates see the single plan.
-        # Invoice rows issued in earlier months retain their stored amounts.
-        return {'bed_rate': rupees(0), 'resident_rate': rupees(FIXED_RESIDENT_RATE_CENTS),
-                'owner_rate': rupees(FIXED_RESIDENT_RATE_CENTS), 'gst_rate_percent': '18.00'}
+        return {'slabs':self.setting('slabs',direct.DEFAULT_SLABS),'bed_rate':'0.00','owner_rate':'0.00','resident_rate':'29.00','gst_rate_percent':str(self.tax()['rate_bps']/100),'tax_enabled':self.tax()['enabled'],'prices_include_tax':self.tax()['inclusive']}
+    def set_pricing(self,actor,bed_rate,resident_rate):
+        raise ValueError('Use subscription slab settings; historical fixed pricing is retired')
+    def plan_catalog(self, owner):
+        """Volume tiers share the existing feature entitlement; prices are admin controlled."""
+        names=['Starter','Growth','Business','Scale']
+        features=['Property, rooms and resident management','Rent, dues and payment tracking','Staff and daily operations','Community, announcements and complaints','Reports and expense tracking','Short-stay management where available','Support and account security']
+        plans=[];minimum=1
+        for index,slab in enumerate(self.setting('slabs',direct.DEFAULT_SLABS)):
+            plans.append({'id':names[index].lower(),'name':names[index],'min_residents':minimum,'max_residents':slab['max'],'rate_cents':slab['rate'],'features':features})
+            minimum=slab['max']+1
+        plans.append({'id':'enterprise','name':'Enterprise','min_residents':minimum,'max_residents':None,'rate_cents':self.setting('custom:'+owner,None),'features':features})
+        return plans
+
+    def quote(self,owner,residents,owners=0,db=None,strict=False,months=1):
+        if db is None:
+            with self.connect() as c:return self.quote(owner,residents,owners,c,strict,months)
+        rate=direct.resident_rate(residents,self.setting('slabs',direct.DEFAULT_SLABS,db),self.setting('custom:'+owner,None,db))
+        if months not in (1,3,12):raise ValueError('Choose monthly, quarterly or annual billing')
+        tax=self.tax(db);profile=self.profile(owner,db)
+        gross=residents*(rate or 0)*months
+        discount_bps=self.setting('discount:'+owner,0,db)
+        discount=(gross*discount_bps+5000)//10000
+        result={'residents':residents,'owners':owners,'billable_users':residents,'resident_rate_cents':rate,'custom_required':rate is None,'profile_required':bool(tax['enabled'] and not profile),'months':months,'gross_cents':gross,'discount_cents':discount}
+        if rate is None or result['profile_required']:
+            if strict:raise ValueError('Custom quotation or GST billing profile required')
+            return result|{'subtotal_cents':gross-discount,'amount_cents':None,'gst_cents':None}
+        return result|direct.tax_breakdown(gross-discount,tax,profile)
+    def snapshot(self,invoice_id,db=None):
+        if db is None:
+            with self.connect() as c:return self.snapshot(invoice_id,c)
+        row=db.execute('SELECT invoice_number,payload FROM ss_tax_snapshots WHERE id=?',(invoice_id,)).fetchone()
+        return {'invoice_number':row['invoice_number'],**json.loads(row['payload'])} if row else None
+    def checkout(self,owner,invoice_id):
+        with self.lock,self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            i=db.execute('SELECT * FROM ss_invoices WHERE id=? AND owner_id=?',(invoice_id,owner)).fetchone()
+            if not i:raise LookupError('Invoice not found')
+            if i['status']=='paid':raise ValueError('Invoice already paid')
+            if db.execute("SELECT 1 FROM ss_submissions WHERE invoice_id=? AND status='pending'",(invoice_id,)).fetchone():raise ValueError('Payment awaiting bank verification')
+            if db.execute("SELECT 1 FROM ss_gateway_orders WHERE invoice_id=? AND status IN ('creating','pending','under_review')",(invoice_id,)).fetchone():raise ValueError('Historical gateway order unresolved; administrator reconciliation required')
+            existing=db.execute('SELECT id,payload FROM ss_direct_orders WHERE invoice_id=?',(invoice_id,)).fetchone()
+            if existing:cfg=json.loads(existing['payload']);ref=existing['id']
+            else:
+                cfg=self.upi();ref='MG'+uuid.uuid4().hex[:22]
+                direct.payment_uri(cfg,ref,i['amount_cents'],'Stay Sync Manage subscription')
+                db.execute('INSERT INTO ss_direct_orders VALUES(?,?,?,?,?)',(ref,invoice_id,owner,json.dumps(cfg),utcnow()))
+                self.audit(db,owner,'direct_order_created',ref,{'invoice_id':invoice_id})
+            if not self.upi()['enabled']:raise HTTPException(503,'Corporate UPI payments are disabled')
+            if cfg['upi_id']!=self.upi()['upi_id']:raise HTTPException(409,'Receiving account changed; contact administrator before paying this historical order')
+            return direct.checkout(cfg,ref,i['amount_cents'],'Stay Sync Manage subscription')
 
     def attach_durable_qr(self, primary_engine):
         """Persist the platform QR in the authoritative app DB, not ephemeral media."""
@@ -276,29 +344,43 @@ class BillingStore:
             self.audit(db, actor, 'qr_enabled_changed', 'qr', {'enabled': enabled})
         return self.qr()
 
-    def issue_invoice(self, owner_id: str, period: str, beds: int, residents: int, legacy_guard=None, owners: int=1):
+    def issue_invoice(self, owner_id: str, period: str, beds: int, residents: int, legacy_guard=None, owners: int=1, months:int=1, expected_amount_cents=None):
         if not (isinstance(beds, int) and isinstance(residents, int)) or min(beds, residents) < 0:
             raise ValueError('Invalid bed/resident count')
         if len(period) != 7 or period[4] != '-' or not period[:4].isdigit() or not period[5:].isdigit() or not 1 <= int(period[5:]) <= 12:
             raise ValueError('Period must be YYYY-MM')
         with self.lock, self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if months not in (1,3,12):raise ValueError('Invalid billing duration')
+            periods=[f'{(int(period[:4])*12+int(period[5:])-1+j)//12:04d}-{(int(period[5:])-1+j)%12+1:02d}' for j in range(months)]
             existing = db.execute('SELECT * FROM ss_invoices WHERE owner_id=? AND period=?', (owner_id,period)).fetchone()
             if existing:
+                if expected_amount_cents is not None:
+                    snap=self.snapshot(existing['id'],db) or {}
+                    if existing['amount_cents'] != expected_amount_cents or snap.get('months',1) != months:
+                        raise ValueError('An invoice already exists. Review your billing history before continuing.')
                 return dict(existing)
-            if legacy_guard and legacy_guard(owner_id, period):
-                raise ValueError('Existing legacy invoice for this owner/month; do not double bill')
-            # New invoices always use the fixed single-plan rate, independent of
-            # legacy ss_pricing values. Beds remain capacity snapshots only.
-            breakdown = calculate_invoice(residents, owners)
+            for covered in periods:
+                if db.execute('SELECT 1 FROM ss_invoices WHERE owner_id=? AND period=?',(owner_id,covered)).fetchone() or db.execute('SELECT 1 FROM ss_reserved_periods WHERE owner_id=? AND period=?',(owner_id,covered)).fetchone():raise ValueError('Billing period already covered by an invoice')
+                if legacy_guard and legacy_guard(owner_id,covered):raise ValueError('Existing legacy invoice for this owner/month; do not double bill')
+            breakdown = self.quote(owner_id,residents,owners,db,strict=True,months=months)
+            breakdown['period_end']=periods[-1]
+            if not breakdown['amount_cents']:raise ValueError('No billable residents; no payment due')
             amount = breakdown['amount_cents']
+            if expected_amount_cents is not None and expected_amount_cents != amount:
+                raise ValueError('Price changed. Review the updated price before continuing.')
             invoice_id = uuid.uuid4().hex
             db.execute('''INSERT INTO ss_invoices(
                 id,owner_id,period,beds,residents,bed_rate_cents,resident_rate_cents,
                 amount_cents,status,created_at,owners,subtotal_cents,gst_basis_points,
                 gst_cents,billable_users) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''' ,
-                (invoice_id,owner_id,period,beds,residents,0,FIXED_RESIDENT_RATE_CENTS,
+                (invoice_id,owner_id,period,beds,residents,0,breakdown['resident_rate_cents'],
                  amount,'unpaid',utcnow(),owners,breakdown['subtotal_cents'],
                  breakdown['gst_basis_points'],breakdown['gst_cents'],breakdown['billable_users']))
+            seq=db.execute('SELECT COUNT(*) FROM ss_tax_snapshots').fetchone()[0]+1
+            number=f'M{direct.fy()}{seq:010d}'
+            for covered in periods:db.execute('INSERT INTO ss_reserved_periods VALUES(?,?,?)',(owner_id,covered,invoice_id))
+            db.execute('INSERT INTO ss_tax_snapshots VALUES(?,?,?)',(invoice_id,number,json.dumps(breakdown)))
             self.audit(db,'system','invoice_created',invoice_id,{'owner_id':owner_id,'period':period,**breakdown})
             return dict(db.execute('SELECT * FROM ss_invoices WHERE id=?',(invoice_id,)).fetchone())
 
@@ -308,29 +390,30 @@ class BillingStore:
                 rows = db.execute('SELECT * FROM ss_invoices ORDER BY period DESC,created_at DESC').fetchall()
             else:
                 rows = db.execute('SELECT * FROM ss_invoices WHERE owner_id=? ORDER BY period DESC',(owner_id,)).fetchall()
-        return [dict(x) for x in rows]
+        return [dict(x)|{'tax_snapshot':self.snapshot(x['id'])} for x in rows]
 
     def submit(self, owner_id, invoice_id, utr, data):
         utr = utr.strip().upper()
         if not 6 <= len(utr) <= 64 or not all(c.isalnum() or c in '-_/' for c in utr):
             raise ValueError('Invalid UTR/reference number')
-        if not data or len(data) > MAX_IMAGE_BYTES:
-            raise ValueError('Proof must be 1 byte to 5 MB')
-        mime = detected_image(data)
-        if not mime:
-            raise ValueError('Proof must be a PNG or JPEG')
+        if data and len(data) > MAX_IMAGE_BYTES:raise ValueError('Proof must be at most 5 MB')
+        mime = detected_image(data) if data else ''
+        if data and not mime:raise ValueError('Proof must be a PNG or JPEG')
         with self.lock, self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
             invoice = db.execute('SELECT * FROM ss_invoices WHERE id=? AND owner_id=?',(invoice_id,owner_id)).fetchone()
             if not invoice:
                 raise LookupError('Invoice not found for this owner')
             if invoice['status'] == 'paid':
                 raise ValueError('Invoice already paid')
+            if db.execute("SELECT 1 FROM ss_gateway_orders WHERE invoice_id=? AND status IN ('creating','pending','under_review')",(invoice_id,)).fetchone():
+                raise ValueError('Gateway payment pending; check its status first')
             if db.execute("SELECT 1 FROM ss_submissions WHERE invoice_id=? AND status='pending'",(invoice_id,)).fetchone():
                 raise ValueError('A payment is already awaiting review')
-            if db.execute('SELECT 1 FROM ss_submissions WHERE owner_id=? AND utr=?',(owner_id,utr)).fetchone():
+            if db.execute("SELECT 1 FROM ss_submissions WHERE UPPER(utr)=? AND status IN ('pending','approved')",(utr,)).fetchone():
                 raise ValueError('Reference already submitted')
-            name=uuid.uuid4().hex+('.png' if mime=='image/png' else '.jpg')
-            (self.media_dir/name).write_bytes(data)
+            name=uuid.uuid4().hex+('.png' if mime=='image/png' else '.jpg') if data else ''
+            if data:(self.media_dir/name).write_bytes(data)
             sid=uuid.uuid4().hex
             db.execute('INSERT INTO ss_submissions(id,invoice_id,owner_id,utr,proof_file,proof_media_type,status,submitted_at) VALUES(?,?,?,?,?,?,?,?)',
                        (sid,invoice_id,owner_id,utr,name,mime,'pending',utcnow()))
@@ -351,23 +434,34 @@ class BillingStore:
                 row=db.execute('SELECT proof_file,proof_media_type FROM ss_submissions WHERE id=?',(sid,)).fetchone()
             else:
                 row=db.execute('SELECT proof_file,proof_media_type FROM ss_submissions WHERE id=? AND owner_id=?',(sid,owner_id)).fetchone()
-        if not row:
-            raise LookupError('Proof not found')
+        if not row or not row['proof_file']:
+            raise LookupError('Payment verified through gateway; no screenshot available')
         return self.media_dir / row['proof_file'],row['proof_media_type']
+
+    def claim_reference(self,db,reference,source):
+        ref=reference.strip().upper()
+        if not 6<=len(ref)<=100 or not all(c.isalnum() or c in '-_/' for c in ref):raise ValueError('Invalid bank reference')
+        existing=db.execute('SELECT source FROM ss_bank_claims WHERE id=?',(ref,)).fetchone()
+        if existing and existing['source']!=source:raise ValueError('Bank reference already claimed by another payment')
+        if source.startswith('EX:') and db.execute("SELECT 1 FROM ss_submissions WHERE UPPER(utr)=? AND status='approved'",(ref,)).fetchone():raise ValueError('Bank reference already approved in Manage')
+        if not existing:db.execute('INSERT INTO ss_bank_claims VALUES(?,?,?)',(ref,source,utcnow()))
 
     def review(self,actor,sid,approve:bool,remarks:str,bank_verified:bool=False):
         with self.lock,self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
             submission=db.execute('SELECT * FROM ss_submissions WHERE id=?',(sid,)).fetchone()
             if not submission:
                 raise LookupError('Submission not found')
             if submission['status']!='pending':
                 raise ValueError('Submission already reviewed')
+            if approve and db.execute("SELECT 1 FROM ss_submissions WHERE UPPER(utr)=UPPER(?) AND status='approved' AND id<>?",(submission['utr'],sid)).fetchone():raise ValueError('Bank reference already approved')
             if approve and not bank_verified:
                 raise ValueError('Bank credit must be independently verified before approval')
             if approve:
                 invoice=db.execute('SELECT status FROM ss_invoices WHERE id=?',(submission['invoice_id'],)).fetchone()
                 if invoice['status']=='paid':
                     raise ValueError('Invoice already paid')
+            if approve:self.claim_reference(db,submission['utr'],'MG:'+sid)
             status='approved' if approve else 'rejected'
             db.execute("UPDATE ss_submissions SET status=?,reviewed_at=?,reviewed_by=?,remarks=?,bank_verified=?,activation_status=? WHERE id=?",
                        (status,utcnow(),actor,remarks[:500],int(approve and bank_verified),
@@ -380,7 +474,8 @@ class BillingStore:
     def approved_payment(self,sid):
         with self.connect() as db:
             row=db.execute('SELECT s.id,s.invoice_id,s.owner_id,s.status,s.bank_verified,i.period FROM ss_submissions s JOIN ss_invoices i ON i.id=s.invoice_id WHERE s.id=?',(sid,)).fetchone()
-            return dict(row) if row else None
+            if not row:return None
+            out=dict(row);snap=self.snapshot(row['invoice_id'],db) or {};out['period_end']=snap.get('period_end',out['period']);return out
 
     def mark_activation(self,sid,status,error=None):
         if status not in ('activated','pending'):raise ValueError('Invalid activation status')
@@ -395,6 +490,14 @@ class Rates(BaseModel):
     resident_rate: Decimal = Field(ge=0,le=1000000)
 
 
+class ReferenceClaim(BaseModel):
+    reference:str=Field(min_length=6,max_length=100)
+    payment_key:str=Field(pattern=r'^EX:[A-Za-z0-9:-]{1,100}$')
+
+class DirectPayment(BaseModel):
+    invoice_id:str
+    utr:str=Field(min_length=6,max_length=64)
+
 class QRState(BaseModel):
     enabled: bool
 
@@ -405,7 +508,7 @@ class Review(BaseModel):
     remarks: str = Field(default='',max_length=500)
 
 
-def create_router(store:BillingStore, principal_dependency:Callable, count_provider:Callable[[str],tuple[int,int]], legacy_guard=None, activate_payment=None, legacy_invoice_provider=None, owner_count_provider=None):
+def create_router(store:BillingStore, principal_dependency:Callable, count_provider:Callable[[str],tuple[int,int]], legacy_guard=None, activate_payment=None, legacy_invoice_provider=None, owner_count_provider=None, entitlement_provider=None):
     """principal_dependency MUST return {'id':str,'role':'platform_admin'|'owner', 'owner_id':str optional}.
     count_provider(owner_id) MUST use existing authoritative app records and exclude inactive residents.
     Both must be implemented by the host application before mounting this router.
@@ -431,11 +534,11 @@ def create_router(store:BillingStore, principal_dependency:Callable, count_provi
 
     @router.get('/admin/settings')
     def settings(p=Depends(admin)):
-        return {'pricing':store.pricing(),'qr':store.qr()}
+        return {'pricing':store.pricing(),'qr':store.qr(),'upi':direct.account_preview(store.upi()),'tax':store.tax()}
 
     @router.put('/admin/pricing')
     def pricing(body:Rates,p=Depends(admin)):
-        return store.set_pricing(p['id'],body.bed_rate,body.resident_rate)
+        raise HTTPException(409,'Fixed pricing retired; use slab settings')
 
     @router.post('/admin/qr')
     async def qr_upload(beneficiary:str=Form(...),upi_id:str=Form(...),qr:UploadFile=File(...),p=Depends(admin)):
@@ -458,31 +561,108 @@ def create_router(store:BillingStore, principal_dependency:Callable, count_provi
         except LookupError as exc:raise HTTPException(404,str(exc)) from exc
         return Response(content=data,media_type=mime,headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
 
+    @router.post('/internal/claim-reference')
+    def claim_reference(body:ReferenceClaim,x_short_stay_key:str=Header(default='')):
+        import hmac
+        key=os.getenv('SHORT_STAY_INTEGRATION_KEY','')
+        if len(key)<32 or not hmac.compare_digest(key,x_short_stay_key):raise HTTPException(403,'Integration authorization required')
+        with store.lock,store.connect() as con:
+            con.execute('BEGIN IMMEDIATE')
+            try:store.claim_reference(con,body.reference,body.payment_key)
+            except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+        return {'claimed':True}
+
+    @router.put('/admin/discount/{owner_id}')
+    def discount(owner_id:str,basis_points:int,p=Depends(admin)):
+        if not owner_id.isdigit() or not 0<=basis_points<10000:raise HTTPException(422,'Invalid discount')
+        return store.save_setting(p['id'],'discount:'+owner_id,basis_points)
+
+    @router.put('/admin/direct-upi')
+    def configure_upi(body:direct.UPIConfig,p=Depends(admin)):
+        return store.save_setting(p['id'],'upi',direct.upi_values(body))
+
+    @router.put('/admin/tax')
+    def configure_tax(body:direct.TaxConfig,p=Depends(admin)):
+        return store.save_setting(p['id'],'tax',direct.tax_values(body))
+
+    @router.put('/admin/slabs')
+    def configure_slabs(body:direct.SlabConfig,p=Depends(admin)):
+        if any(not 1<=r<=1000000 for r in body.rates):raise HTTPException(422,'Invalid paise rates')
+        return store.save_setting(p['id'],'slabs',[{'max':n,'rate':r} for n,r in zip([60,150,250,500],body.rates)])
+
+    @router.put('/admin/custom-rate/{owner_id}')
+    def custom_rate(owner_id:str,rate:int,p=Depends(admin)):
+        if not owner_id.isdigit() or not 1<=rate<=1000000:raise HTTPException(422,'Invalid owner or rate')
+        return store.save_setting(p['id'],'custom:'+owner_id,rate)
+
+    @router.post('/me/billing-profile')
+    def save_profile(body:direct.BillingProfile,p=Depends(owner)):
+        return store.save_profile(p['owner_id'],direct.profile_values(body))
+
     @router.get('/me')
     def my_subscription(p=Depends(owner)):
-        beds, residents = count_provider(p['owner_id'])
-        if not all(isinstance(x, int) and x >= 0 for x in (beds, residents)):
-            raise HTTPException(503, 'Resident count unavailable')
-        owners = owner_count_provider(p['owner_id']) if owner_count_provider else 1
-        estimate = calculate_invoice(residents, owners)
-        return {'pricing':store.pricing(),'qr':store.qr(),'billable_residents':residents,
-                'billable_owners':owners,'billable_users':estimate['billable_users'],
-                'estimate':estimate,'beds':beds,'invoices':store.invoices(p['owner_id']),
-                'legacy_invoice':legacy_invoice_provider(p['owner_id']) if legacy_invoice_provider else None,
-                'payments':store.submissions(p['owner_id'])}
+        beds,residents=count_provider(p['owner_id']);owners=owner_count_provider(p['owner_id']) if owner_count_provider else 1
+        estimate=store.quote(p['owner_id'],residents,owners)
+        current_period=datetime.now(direct.IST).strftime('%Y-%m')
+        with store.connect() as con:covered=bool(con.execute('SELECT 1 FROM ss_reserved_periods WHERE owner_id=? AND period=?',(p['owner_id'],current_period)).fetchone())
+        return {'plans':store.plan_catalog(p['owner_id']),'entitlement':entitlement_provider(p['owner_id']) if entitlement_provider else None,'pricing':store.pricing(),'qr':store.qr(),'upi':store.upi(),'billing_profile':store.profile(p['owner_id']),'billable_residents':residents,'billable_owners':owners,'billable_users':residents,'current_period':current_period,'current_covered':covered,'estimate':estimate,'beds':beds,'invoices':store.invoices(p['owner_id']),'legacy_invoice':legacy_invoice_provider(p['owner_id']) if legacy_invoice_provider else None,'payments':store.submissions(p['owner_id'])}
+
+    @router.post('/me/direct-order/{invoice_id}')
+    def create_direct_order(invoice_id:str,p=Depends(owner)):
+        try:return store.checkout(p['owner_id'],invoice_id)
+        except LookupError as exc:raise HTTPException(404,str(exc)) from exc
+        except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+
+    @router.get('/invoice/{invoice_id}/document')
+    def document(invoice_id:str,p=Depends(owner_or_admin)):
+        with store.connect() as con:
+            i=con.execute('SELECT * FROM ss_invoices WHERE id=?',(invoice_id,)).fetchone()
+            if not i or (p['role']=='owner' and i['owner_id']!=p['owner_id']):raise HTTPException(404,'Invoice not found')
+            snap=store.snapshot(invoice_id,con)
+            if not snap:raise HTTPException(409,'Historical invoice lacks tax snapshot; use existing records')
+            return direct.pdf_document(snap['invoice_number'],i['created_at'],f"Manage subscription {i['period']} through {snap.get('period_end',i['period'])} | {i['residents']} residents",snap,i['status'])
+
+    @router.get('/admin/gst-report')
+    def gst_report(p=Depends(admin)):
+        rows=[]
+        for i in store.invoices():
+            t=i['tax_snapshot']
+            if t:rows.append(t|{'date':i['created_at'],'status':i['status'],'customer_gstin':t['customer'].get('gstin',''),'place_of_supply':t['customer'].get('state','')})
+        return direct.csv_report(rows)
+
+    @router.get('/me/quote')
+    def quote(months:int=1,p=Depends(owner)):
+        if months not in (1,3,12):raise HTTPException(422,'Invalid duration')
+        beds,residents=count_provider(p['owner_id'])
+        return store.quote(p['owner_id'],residents,months=months)
+
+    @router.post('/admin/reconcile-statement')
+    def statement(body:direct.StatementInput,p=Depends(admin)):
+        with store.connect() as con:
+            rows=[dict(r) for r in con.execute("SELECT s.id,s.utr AS reference,i.amount_cents AS amount_paise,s.status FROM ss_submissions s JOIN ss_invoices i ON i.id=s.invoice_id")]
+        return direct.reconcile_statement(body.csv_text,rows)
 
     @router.post('/me/invoice/{period}')
-    def owner_invoice(period:str,p=Depends(owner)):
+    def owner_invoice(period:str,months:int=1,expected_amount_cents:int|None=None,p=Depends(owner)):
         try:
+            if period!=datetime.now(direct.IST).strftime('%Y-%m'):raise ValueError('Owner invoice must begin in the current billing month')
             beds,residents=count_provider(p['owner_id'])
             owners = owner_count_provider(p['owner_id']) if owner_count_provider else 1
-            return store.issue_invoice(p['owner_id'],period,beds,residents,legacy_guard=legacy_guard,owners=owners)
+            return store.issue_invoice(p['owner_id'],period,beds,residents,legacy_guard=legacy_guard,owners=owners,months=months,expected_amount_cents=expected_amount_cents)
         except (LookupError,ValueError,TypeError) as exc:
             raise HTTPException(400,str(exc)) from exc
 
+    @router.post('/me/direct-payment')
+    def submit_direct_payment(body:DirectPayment,p=Depends(owner)):
+        with store.connect() as db:
+            if not db.execute('SELECT 1 FROM ss_direct_orders WHERE invoice_id=? AND owner_id=?',(body.invoice_id,p['owner_id'])).fetchone():raise HTTPException(409,'Create payment order first')
+        try:return store.submit(p['owner_id'],body.invoice_id,body.utr,b'')
+        except LookupError as exc:raise HTTPException(404,str(exc)) from exc
+        except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+
     @router.post('/me/payments')
-    async def submit_payment(invoice_id:str=Form(...),utr:str=Form(...),proof:UploadFile=File(...),p=Depends(owner)):
-        data=await proof.read(MAX_IMAGE_BYTES+1)
+    async def submit_payment(invoice_id:str=Form(...),utr:str=Form(...),proof:UploadFile|None=File(None),p=Depends(owner)):
+        data=await proof.read(MAX_IMAGE_BYTES+1) if proof else b''
         try:return store.submit(p['owner_id'],invoice_id,utr,data)
         except LookupError as exc:raise HTTPException(404,str(exc)) from exc
         except ValueError as exc:raise HTTPException(400,str(exc)) from exc

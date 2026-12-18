@@ -1,4 +1,5 @@
 import '../../core/localization.dart';
+import '../../core/direct_payment_card.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -112,19 +113,7 @@ dynamic>> scopedInvoices(AppController app){
         subtitle:const Text('Your monthly rent'),
         trailing:Text(inr((app.data['accommodation'] as Map?)?['monthly_rent']??'0'),
           style:const TextStyle(fontWeight:FontWeight.w700)))),
-      Wrap(spacing:7,
-      children:[
-        for(final s in [
-          'All',
-          'Paid',
-          'Pending',
-          'Verification pending',
-          'Partial',
-          'Overdue'
-        ])ChoiceChip(label:Text(tr(context,s)),
-        selected:filter==s,
-        onSelected:(_)=>setState(()=>filter=s))
-      ]),
+      CompactFilter<String>(value:filter,options:const ['All','Paid','Pending','Verification pending','Partial','Overdue'],label:'Invoice status',labelFor:(s)=>tr(context,s),onChanged:(s)=>setState(()=>filter=s)),
       const SizedBox(height:15),
       for(final i in inv) Builder(builder:(context){
         final proof = latestInvoiceProof(i, payments);
@@ -193,15 +182,14 @@ dynamic>> scopedInvoices(AppController app){
         Text('${tr(context,'Due')} ${i['due_date']}',
         style:TextStyle(color:secondaryText(context),
         fontSize:11)),
-        if(!app.owner&&amount(i[
-          'outstanding'
-        ])>0)Padding(padding:const EdgeInsets.only(top:15),
-        child:FilledButton(onPressed:invoiceReviewStatus(i,payments)=='Verification pending'?null:()=>openPage(context,
-        'submitPayment',
-        id:i[
-          'id'
-        ]as int),
-        child:Text(tr(context,awaitingReview?'Awaiting owner verification':rejectedProof?'Resubmit correct proof':'Submit payment proof'))))
+        if(!app.owner&&amount(i['outstanding'])>0)...[
+          const SizedBox(height:15),
+          if(!awaitingReview) ...[
+            SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:()=>openPage(context,'payRent',id:i['id'] as int),icon:const Icon(Icons.account_balance_wallet_outlined),label:const Text('Pay now'))),
+            const SizedBox(height:8),
+            SizedBox(width:double.infinity,child:OutlinedButton(onPressed:()=>openPage(context,'submitPayment',id:i['id'] as int),child:Text(rejectedProof?'Resubmit payment proof':'Submit payment proof'))),
+          ] else const Text('Awaiting owner verification. Please do not pay again.'),
+        ]
       ]));
       }),
       if(inv.isEmpty)const EmptyState('No invoices in this view.'),
@@ -313,16 +301,19 @@ dynamic>> scopedInvoices(AppController app){
 } class SubmitPaymentPage extends StatefulWidget {
   const SubmitPaymentPage({
     super.key,
-    required this.invoiceId
+    required this.invoiceId,
+    this.initialAmountPaise
   });
   final int invoiceId;
+  final int? initialAmountPaise;
   @override State<SubmitPaymentPage> createState()=>_SubmitPaymentPageState();
 } class _SubmitPaymentPageState extends State<SubmitPaymentPage>{
   final form=GlobalKey<FormState>();
   final value=TextEditingController();
   Map<String,dynamic>? file;
   bool busy=false;
-  bool fullyPaid=true;
+  bool fullyPaid=true; bool initialized=false;
+  @override void didChangeDependencies(){super.didChangeDependencies();if(initialized)return;initialized=true;final selected=widget.initialAmountPaise;final balance=amount(AppScope.of(context).find('invoices',widget.invoiceId)?['outstanding']);if(selected!=null&&selected>0&&selected!=(balance*100).round()){fullyPaid=false;value.text=(selected/100).toStringAsFixed(2);}}
   @override void dispose(){value.dispose();super.dispose();}
   Future<void> attach()async{
     setState(()=>busy=true);
@@ -343,36 +334,27 @@ dynamic>> scopedInvoices(AppController app){
     final app=AppScope.of(context);
     final inv=app.find('invoices',widget.invoiceId);
     final balance=amount(inv?['outstanding']);
+    if(inv==null||balance<=0||invoiceReviewStatus(inv,app.rows('payments'))=='Verification pending')return const PageBody(title:'Submit payment proof',children:[EmptyState('No payment proof is currently required for this invoice.')]);
     final paid=fullyPaid?balance:amount(value.text);
     final remaining=(balance-paid).clamp(0, double.infinity);
-    return PageBody(title:'Submit payment',
-      subtitle:'Attach a screenshot of your payment.',
+    return PageBody(title:'Submit payment proof',
+      subtitle:'Submit proof only after completing your payment.',
       children:[
         HeroCard(label:'Invoice balance',value:inr(balance)),
         Surface(child:Form(key:form,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(tr(context,'Payment type'),style:TextStyle(fontSize:17,fontWeight:FontWeight.w800,color:Theme.of(context).colorScheme.primary)),
-          const SizedBox(height:12),
-          Row(children:[
-            Expanded(child:ChoiceChip(label:Text(tr(context,'Fully paid')),selected:fullyPaid,
-              onSelected:(_)=>setState(()=>fullyPaid=true))),
-            const SizedBox(width:10),
-            Expanded(child:ChoiceChip(label:Text(tr(context,'Partially paid')),selected:!fullyPaid,
-              onSelected:(_)=>setState(()=>fullyPaid=false))),
-          ]),
+          CompactFilter<String>(label:'Payment type',value:fullyPaid?'Fully paid':'Partially paid',options:const ['Fully paid','Partially paid'],onChanged:(v)=>setState(()=>fullyPaid=v=='Fully paid')),
           const SizedBox(height:16),
           if(!fullyPaid)...[
             TextFormField(controller:value,keyboardType:const TextInputType.numberWithOptions(decimal:true),
               onChanged:(_)=>setState((){}),
               decoration:const InputDecoration(labelText:'Amount paid (₹)',prefixIcon:Icon(Icons.currency_rupee)),
-              validator:(v){final a=amount(v);return a>0&&a<balance?null:'Enter an amount below the outstanding balance';}),
+              validator:(v){final a=amount(v);return a.isFinite&&RegExp(r'^\d+(\.\d{1,2})?$').hasMatch((v??'').trim())&&a>0&&a<balance?null:'Enter a valid amount below the outstanding balance';}),
             const SizedBox(height:12),
           ],
           Container(width:double.infinity,padding:const EdgeInsets.all(12),
             decoration:BoxDecoration(color:Theme.of(context).brightness==Brightness.dark?Theme.of(context).colorScheme.secondaryContainer:const Color(0xFFF7EEFC),borderRadius:BorderRadius.circular(14)),
             child:Text('Remaining after approval: ${inr(remaining)}',
               style:TextStyle(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w700))),
-          const SizedBox(height:15),
-          _ResidentOwnerPaymentPreview(),
           const SizedBox(height:15),
           OutlinedButton.icon(onPressed:busy?null:attach,
             icon:const Icon(Icons.attach_file),
@@ -398,6 +380,32 @@ dynamic>> scopedInvoices(AppController app){
       ]);
   }
 }
+/// Dedicated checkout: returning from a UPI app is not proof of receipt.
+class RentCheckoutPage extends StatefulWidget {
+  const RentCheckoutPage({super.key,required this.invoiceId});
+  final int invoiceId;
+  @override State<RentCheckoutPage> createState()=>_RentCheckoutPageState();
+}
+class _RentCheckoutPageState extends State<RentCheckoutPage>{
+  final partial=TextEditingController(); bool full=true;
+  @override void dispose(){partial.dispose();super.dispose();}
+  @override Widget build(BuildContext context){
+    final app=AppScope.of(context);final inv=app.find('invoices',widget.invoiceId);
+    final balance=amount(inv?['outstanding']);final paid=full?balance:amount(partial.text);
+    if(inv==null||balance<=0||invoiceReviewStatus(inv,app.rows('payments'))=='Verification pending')return const PageBody(title:'Pay rent',children:[EmptyState('No payment is currently required for this invoice.')]);
+    return PageBody(title:'Pay rent',children:[HeroCard(label:'Outstanding rent',value:inr(balance)),
+      Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        CompactFilter<String>(label:'Payment amount',value:full?'Full balance':'Partial payment',options:const ['Full balance','Partial payment'],onChanged:(v)=>setState(()=>full=v=='Full balance')),
+        if(!full)...[const SizedBox(height:12),TextField(controller:partial,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Amount (₹)'),onChanged:(_)=>setState((){}))],
+        const SizedBox(height:16),
+        if(paid.isFinite&&paid>0&&paid<=balance&&(paid*100).round()>0&&(full||RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(partial.text.trim())))DirectPaymentCard(key:ValueKey('${widget.invoiceId}-${(paid*100).round()}'),amountPaise:(paid*100).round(),actionLabel:'Show QR & UPI options',autoLoad:full,loadOrder:()=>app.api.request('/v3/invoices/${widget.invoiceId}/upi-checkout',method:'POST',body:{'amount_paise':(paid*100).round()}))
+        else const Text('Enter a valid amount up to the outstanding balance.'),
+        const _ResidentOwnerPaymentPreview(),
+        const SizedBox(height:12),const Text('After paying, return here and submit your proof. Your balance changes only after owner verification.'),
+        const SizedBox(height:12),OutlinedButton(onPressed:()=>openPage(context,'submitPayment',id:widget.invoiceId,args:paid.isFinite&&paid>0&&paid<=balance?{'amount_paise':(paid*100).round()}:{}),child:const Text('Submit payment proof'))
+      ]))]);
+  }
+}
 class _ResidentOwnerPaymentPreview extends StatelessWidget {
   const _ResidentOwnerPaymentPreview();
   @override Widget build(BuildContext context){
@@ -406,7 +414,7 @@ class _ResidentOwnerPaymentPreview extends StatelessWidget {
     final upi='${d['upi_id']??''}'.trim();
     final bank='${d['bank_name']??''}'.trim();
     final holder='${d['bank_holder']??''}'.trim();
-    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    return ExpansionTile(tilePadding:EdgeInsets.zero,childrenPadding:const EdgeInsets.only(bottom:8),title:const Text('Other payment details'),children:[Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Text('Owner payment details',style:TextStyle(fontWeight:FontWeight.w800,fontSize:16,color:Theme.of(context).colorScheme.primary)),
       const SizedBox(height:10),
       if(holder.isNotEmpty)Text(holder,style:const TextStyle(fontWeight:FontWeight.w700)),
@@ -423,7 +431,7 @@ class _ResidentOwnerPaymentPreview extends StatelessWidget {
           })),
       if(d['qr_file_id']==null)Text('No QR uploaded yet. Request payment details from your owner.',style:TextStyle(fontSize:12,color:secondaryText(context))),
       Text('Check the recipient in your UPI app before paying.',style:TextStyle(fontSize:11,color:secondaryText(context))),
-    ]);
+    ])]);
   }
 } String mimeType(String name)=>switch(name.toLowerCase().split('.').last){
   'jpg'||'jpeg'=>'image/jpeg',
@@ -833,17 +841,7 @@ int id)async{
     children:[
       propertySelector(context),
       periodSelector(context),
-      Wrap(spacing:6,
-      children:[
-        for(final name in [
-          'Overview',
-          'Payments',
-          'Occupancy',
-          'Residents'
-        ])ChoiceChip(label:Text(name),
-        selected:tab==name,
-        onSelected:(_)=>setState(()=>tab=name))
-      ]),
+      CompactFilter<String>(value:tab,options:const ['Overview','Payments','Occupancy','Residents'],label:'Report',onChanged:(v)=>setState(()=>tab=v)),
       const SizedBox(height:15),
       if(tab=='Overview')... [
         HeroCard(label:'Net cashflow',

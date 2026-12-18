@@ -1,3 +1,4 @@
+import '../../core/password_policy.dart';
 import '../../core/push_notifications.dart';
 import 'help_tickets.dart';
 import '../../core/localization.dart';
@@ -9,6 +10,7 @@ import '../../app/router.dart';
 import '../../core/design.dart';
 import '../../core/app_theme.dart';
 import 'app_feedback.dart';
+import '../management/property_reviews.dart';
 import 'legal_content.dart';
 class AccountPage extends StatelessWidget {
   const AccountPage({
@@ -31,8 +33,8 @@ class AccountPage extends StatelessWidget {
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text('${p['name']}',style:Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w800)),
               Text('${p['email']}',overflow:TextOverflow.ellipsis,style:TextStyle(color:secondaryText(context))),
-              if('${p['verified_login_phone']??''}'.isNotEmpty)
-                Text('${p['verified_login_phone']} · Verified mobile',style:TextStyle(color:secondaryText(context),fontSize:12)),
+              if('${p['login_phone']??''}'.isNotEmpty)
+                Text('${p['login_phone']} · Login mobile',style:TextStyle(color:secondaryText(context),fontSize:12)),
               const SizedBox(height:5),
               Text('View and edit profile',style:TextStyle(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w700)),
             ])),
@@ -59,15 +61,18 @@ class AccountPage extends StatelessWidget {
         ('password','Change password',Icons.lock_outline),
         ('notificationSettings','Notification preferences',Icons.notifications_none),
         ('appearance','Appearance',Icons.palette_outlined),
-        ('support','Help & support',Icons.help_outline),
-        if (const {'owner','resident'}.contains(p['role']))
-          ('supportAccess','Support access',Icons.security_outlined),
         ('legal','Terms & privacy',Icons.description_outlined)
       ])FeatureTile(title:item.$2,
       icon:item.$3,
       onTap:()=>openPage(context,
       item.$1)),
-      if (const {'owner','resident'}.contains(p['role']))
+      const SectionTitle('Support & assistance'),
+      FeatureTile(title:'Help & support',subtitle:'Raise a ticket and track the support team’s replies',icon:Icons.support_agent,onTap:()=>openPage(context,'support')),
+      if (const {'owner','resident','manager','staff'}.contains(p['role']))
+        FeatureTile(title:'Account Assistance',subtitle:'Authorize temporary technical access',icon:Icons.security_outlined,onTap:()=>openPage(context,'supportAccess')),
+      if (const {'owner','manager','resident'}.contains(p['role']))
+        FeatureTile(title:p['role']=='resident'?'Review your PG':'Property reviews',icon:Icons.reviews_outlined,onTap:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const PropertyReviewsPage()))),
+      if (const {'owner','resident','manager','staff'}.contains(p['role']))
         FeatureTile(title:'Rate Stay Sync Manage',icon:Icons.star_outline,onTap:()=>showAppFeedback(context)),
       const SizedBox(height:15),
       OutlinedButton.icon(onPressed:()async{
@@ -127,8 +132,8 @@ class AccountPage extends StatelessWidget {
       TextFormField(controller:phone,
       keyboardType:TextInputType.phone,
       decoration:const InputDecoration(labelText:'Contact phone',helperText:'Does not change your verified login number.',helperMaxLines:3)),
-      if('${AppScope.of(context).profile['verified_login_phone']??''}'.isNotEmpty)
-        Padding(padding:const EdgeInsets.only(top:8),child:Text('Verified login: ${AppScope.of(context).profile['verified_login_phone']}. Contact support to change it.',style:TextStyle(color:secondaryText(context),fontSize:12))),
+      if('${AppScope.of(context).profile['login_phone']??''}'.isNotEmpty)
+        Padding(padding:const EdgeInsets.only(top:8),child:Text('Login mobile: ${AppScope.of(context).profile['login_phone']}. Contact support to change it.',style:TextStyle(color:secondaryText(context),fontSize:12))),
       const SizedBox(height:20),
       FilledButton(onPressed:busy?null:()async{
         if(!form.currentState!.validate())return;
@@ -191,7 +196,7 @@ class AccountPage extends StatelessWidget {
           else{showConfirm=!showConfirm;}
         }),
       )),
-      validator:(v)=>row.$1==confirm?v==password.text?null:'Passwords must match':row.$1==password&&(v??'').length<8?'Use at least 8 characters':(v??'').isEmpty?'Required':null)),
+      validator:(v)=>row.$1==confirm?v==password.text?null:'Passwords must match':row.$1==password&&passwordIssue(v??'')!=null?passwordIssue(v??''):(v??'').isEmpty?'Required':null)),
       FilledButton(onPressed:busy?null:()async{
         if(!form.currentState!.validate())return;
         setState(()=>busy=true);
@@ -334,55 +339,6 @@ class _AccommodationInfo extends StatelessWidget {
     const SizedBox(height:4),
     Text(value,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w700))
   ]);
-} class JoiningCodePage extends StatefulWidget {
-  const JoiningCodePage({
-    super.key
-  });
-  @override State<JoiningCodePage> createState()=>_JoiningCodePageState();
-} class _JoiningCodePageState extends State<JoiningCodePage>{
-  String? code,
-  error;
-  int? selectedPropertyId;
-  bool loading=false;
-  @override void didChangeDependencies(){
-    super.didChangeDependencies();
-    if(code==null&&!loading&&error==null)load();
-  }Future<void> load()async{
-    loading=true;
-    try{
-      final app=AppScope.of(context);
-      final pid=selectedPropertyId??app.propertyId??0;
-      final data=await app.api.request('/v3/joining-code?property_id=$pid');
-      if(mounted&&pid==(selectedPropertyId??app.propertyId??0))setState(()=>code='${data['code']}');
-    }catch(e){
-      if(mounted)setState(()=>error='$e');
-    }finally{
-      loading=false;
-    }
-  }@override Widget build(BuildContext context)=>PageBody(title:'Resident joining code',
-  subtitle:'Share only with residents approved to join your PG.',
-  children:[
-    DropdownButtonFormField<int>(
-      isExpanded:true,
-      initialValue:selectedPropertyId??AppScope.of(context).propertyId??0,
-      decoration:const InputDecoration(labelText:'PG for joining code'),
-      items:AppScope.of(context).rows('properties').where((p)=>p['archived']!=true).map((p)=>DropdownMenuItem<int>(value:(p['id'] as num).toInt(),child:Text('${p['name']}'))).toList(),
-      onChanged:(pid){if(pid==null)return;setState((){selectedPropertyId=pid;code=null;error=null;});load();}),
-    const SizedBox(height:12),
-    const Text('This code identifies the selected PG. Residents must still be invited and approved by the owner.'),
-    if(error!=null)...[
-      Text(error!),
-      TextButton(onPressed:load,
-      child:const Text('Retry'))
-    ]else if(code==null)const Center(child:CircularProgressIndicator())else ...[
-      HeroCard(label:'Selected PG joining code',
-      value:code!),
-      FilledButton.icon(onPressed:()=>copyValue(context,
-      code!),
-      icon:const Icon(Icons.copy),
-      label:const Text('Copy joining code'))
-    ]
-  ]);
 } class HelpPage extends StatelessWidget {
   const HelpPage({
     super.key
@@ -390,14 +346,15 @@ class _AccommodationInfo extends StatelessWidget {
   @override Widget build(BuildContext context)=>PageBody(title:'Help & support',
   children:[
     const HelpTicketsPanel(),
-    OutlinedButton.icon(onPressed:()=>openPage(context,'supportAccess'),icon:const Icon(Icons.security),label:const Text('Manage support access')),
+    if(const {'owner','resident','manager','staff'}.contains(AppScope.of(context).profile['role'])) ...[const SectionTitle('Need technical access?'),FeatureTile(title:'Account Assistance',subtitle:'Generate a temporary code for an authorized support engineer',icon:Icons.security_outlined,onTap:()=>openPage(context,'supportAccess'))],
+    const SectionTitle('Frequently asked questions'),
     for(final row in [
       ('How do I pay rent?',
       'Pay your PG owner using the displayed UPI or bank details. Then upload payment proof in My rent. The owner checks the bank credit and approves it.'),
       ('How do I report an issue?',
       'Open Complaints, describe the issue and add an optional photo. You can follow updates in the request history.'),
       ('How do I recover my account?',
-      'Use Forgot password on sign-in. Use your verified mobile number and SMS code. If mobile login is not activated, contact your PG owner or administrator.'),
+      'Use Forgot password on sign-in. Use your verified mobile number and SMS code. If SMS recovery is unavailable, contact your PG owner or platform support.'),
       ('Who can see my messages?',
       'Community messages are restricted by the server to members of your PG. Delete for me hides a message from your account. Unsend is available to the sender within 15 minutes.')
     ])Surface(child:ExpansionTile(tilePadding:EdgeInsets.zero,
@@ -449,18 +406,18 @@ class _FirstLoginPasswordPageState extends State<FirstLoginPasswordPage> {
       const SizedBox(height:16),
       const Text('Create your personal password',style:TextStyle(fontSize:24,fontWeight:FontWeight.w800)),
       const SizedBox(height:8),
-      const Text('Your PG owner gave you temporary access. Change that password before using COME.in. You will sign in again afterward.'),
+      const Text('Your PG owner gave you temporary access. Change that password before using Stay Sync Manage. You will sign in again afterward.'),
       const SizedBox(height:25),
       Form(key:form,child:Column(children:[
         TextFormField(controller:initial,obscureText:!showTemporary,decoration:InputDecoration(labelText:'Temporary password',suffixIcon:IconButton(tooltip:showTemporary?'Hide temporary password':'Show temporary password',icon:Icon(showTemporary?Icons.visibility_off_outlined:Icons.visibility_outlined),onPressed:()=>setState(()=>showTemporary=!showTemporary))),validator:(v)=>(v??'').isEmpty?'Required':null),
         const SizedBox(height:15),
-        TextFormField(controller:newer,obscureText:!showNew,decoration:InputDecoration(labelText:'New password',suffixIcon:IconButton(tooltip:showNew?'Hide new password':'Show new password',icon:Icon(showNew?Icons.visibility_off_outlined:Icons.visibility_outlined),onPressed:()=>setState(()=>showNew=!showNew))),validator:(v)=>(v??'').length<8?'Use at least 8 characters':null),
+        TextFormField(controller:newer,obscureText:!showNew,decoration:InputDecoration(labelText:'New password',suffixIcon:IconButton(tooltip:showNew?'Hide new password':'Show new password',icon:Icon(showNew?Icons.visibility_off_outlined:Icons.visibility_outlined),onPressed:()=>setState(()=>showNew=!showNew))),validator:(v)=>passwordIssue(v??'')),
         const SizedBox(height:15),
         TextFormField(controller:confirm,obscureText:!showConfirm,decoration:InputDecoration(labelText:'Confirm new password',suffixIcon:IconButton(tooltip:showConfirm?'Hide confirmation':'Show confirmation',icon:Icon(showConfirm?Icons.visibility_off_outlined:Icons.visibility_outlined),onPressed:()=>setState(()=>showConfirm=!showConfirm))),validator:(v)=>v!=newer.text?'Passwords do not match':null),
       ])),
       if(error!=null)Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text(error!,style:const TextStyle(color:Colors.red))),
       const SizedBox(height:22),
       FilledButton(onPressed:busy?null:save,child:Text(busy?'Saving…':'Set password & sign in again')),
-      TextButton(onPressed:() async => AppScope.of(context).logout(),child:const Text('Sign out')),
+      TextButton(onPressed:() async => AppScope.read(context).logout(),child:const Text('Sign out')),
     ])));
 }

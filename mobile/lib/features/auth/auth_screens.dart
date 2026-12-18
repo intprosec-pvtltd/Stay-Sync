@@ -1,3 +1,4 @@
+import '../../core/password_policy.dart';
 import '../management/short_stay.dart';
 import '../../core/localization.dart';
 import 'package:flutter/material.dart';
@@ -30,7 +31,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   void dispose() { pages.dispose(); super.dispose(); }
   void next() {
     if (index == 2) {
-      AppScope.of(context).finishOnboarding();
+      AppScope.read(context).finishOnboarding();
     } else {
       pages.nextPage(duration: const Duration(milliseconds: 320), curve: Curves.easeInOut);
     }
@@ -47,7 +48,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
             SizedBox(height: 60, child: Row(children: [
               Transform.translate(offset: const Offset(-18, 0), child: const OfficialBrand(width: 124)),
               const Spacer(),
-              TextButton(onPressed: () => AppScope.of(context).finishOnboarding(),
+              TextButton(onPressed: () => AppScope.read(context).finishOnboarding(),
                 child: const Text('Skip', style: TextStyle(fontWeight: FontWeight.w700))),
             ])),
             const SizedBox(height: 15),
@@ -101,7 +102,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                 ]),
               )),
             ]),
-            TextButton(onPressed: () => AppScope.of(context).finishOnboarding(),
+            TextButton(onPressed: () => AppScope.read(context).finishOnboarding(),
               child: const Text('Already have an account? Sign in')),
             const Attribution(),
           ]),
@@ -125,7 +126,6 @@ class SignInScreen extends StatefulWidget {
   busy=false;
   String? error;
   bool _initialPhoneLoaded=false;
-  bool _showActivationAfterFailure=false;
   @override void didChangeDependencies(){
     super.didChangeDependencies();
     if (!_initialPhoneLoaded) {
@@ -144,13 +144,12 @@ class SignInScreen extends StatefulWidget {
       error=null;
     });
     try{
-      await AppScope.of(context).login(normalizeMobile(phone.text)!,
+      await AppScope.read(context).login(normalizeMobile(phone.text)!,
       password.text,
       remember);
     }catch(e){
       if(mounted)setState(() {
         error='$e';
-        _showActivationAfterFailure='$e'.contains('activate mobile login first');
       });
     }finally{
       if(mounted)setState(()=>busy=false);
@@ -159,6 +158,8 @@ class SignInScreen extends StatefulWidget {
     backgroundAsset:'assets/auth/login_background.webp',
     topSpace:260,
     builder:(context,limits,keyboardOpen){
+      final invalidMobile=tr(context,'Enter a valid mobile number');
+      final missingPassword=tr(context,'Enter your password');
       return Column(mainAxisSize:MainAxisSize.min,children:[
         const _AuthBrand(),
         const SizedBox(height:8),
@@ -176,17 +177,17 @@ class SignInScreen extends StatefulWidget {
         const SizedBox(height:12),
         Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,children:[
           _AuthField(child:TextFormField(controller:phone,keyboardType:TextInputType.phone,
-            onChanged: (_) => setState(() => _showActivationAfterFailure=false),
+            onChanged: (_) => setState(() {}),
             autofillHints:const [AutofillHints.telephoneNumber],textInputAction:TextInputAction.next,
             decoration:mobileDecoration(context, phone.text),
-            validator:(v)=>mobileError(context,v))),
+            validator:(v)=>normalizeMobile(v)==null?invalidMobile:null)),
           const SizedBox(height:10),
           _AuthField(child:TextFormField(controller:password,obscureText:hidden,
             autofillHints:const [AutofillHints.password],textInputAction:TextInputAction.done,
             decoration:InputDecoration(hintText:tr(context,'Password'),prefixIcon:const Icon(Icons.lock_outline),
               suffixIcon:IconButton(tooltip:hidden?'Show password':'Hide password',
                 onPressed:()=>setState(()=>hidden=!hidden),icon:Icon(hidden?Icons.visibility_outlined:Icons.visibility_off_outlined))),
-            validator:(v)=>v==null||v.isEmpty?tr(context,'Enter your password'):null,onFieldSubmitted:(_)=>login())),
+            validator:(v)=>v==null||v.isEmpty?missingPassword:null,onFieldSubmitted:(_)=>login())),
           const SizedBox(height:6),
           // Independent rows give every language enough horizontal room.
           // Long Tamil/Malayalam translations no longer collapse into letters.
@@ -211,22 +212,11 @@ class SignInScreen extends StatefulWidget {
         TextButton(onPressed:() async {
           final registered=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>const RegistrationScreen()));
           if(mounted && registered!=null) {
-            setState(() { phone.text=registered; error=null; _showActivationAfterFailure=false; });
+            setState(() { phone.text=registered; error=null; });
           }
         },
           child:Text(tr(context,'Create account'),textAlign:TextAlign.center,
             style:const TextStyle(color:plum,fontWeight:FontWeight.w800,fontSize:15))),
-        if (_showActivationAfterFailure || !AppScope.of(context).isKnownVerifiedMobile(normalizeMobile(phone.text)))
-        TextButton(onPressed: () async {
-          final activated = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const ActivateMobilePage()));
-          if (mounted && activated != null) {
-            await AppScope.of(context).rememberVerifiedMobile(activated);
-            if (!mounted) return;
-            setState(() { phone.text = activated; error = null; _showActivationAfterFailure=false; });
-            feedback(context, 'Mobile verified. Sign in with your existing password.');
-          }
-        }, child: Text(tr(context,'Activate mobile login'),textAlign:TextAlign.center,
-          style:const TextStyle(color:plum,fontWeight:FontWeight.w700))),
         const _AuthSocialInfo(),
         const _AuthWhiteFooter(),
       ]);
@@ -244,8 +234,7 @@ class SignInScreen extends StatefulWidget {
       'email',
       'phone',
       'password',
-      'property_name',
-      'joining_code'
+      'property_name'
     ])k:TextEditingController()
   };
   String role='owner';
@@ -266,7 +255,7 @@ class SignInScreen extends StatefulWidget {
       return;
     }setState(()=>busy=true);
     try{
-      final api = AppScope.of(context).api;
+      final api = AppScope.read(context).api;
       final phone = normalizeMobile(controls['phone']!.text)!;
       final data = <String,dynamic>{
         for(final key in ['name','email','property_name']) key:controls[key]!.text.trim(),
@@ -283,7 +272,7 @@ class SignInScreen extends StatefulWidget {
           return 'verified';
         })));
       if(mounted && result == 'verified'){
-        await AppScope.of(context).rememberVerifiedMobile(phone);
+        await AppScope.read(context).rememberVerifiedMobile(phone);
         if (!mounted) return;
         feedback(context,tr(context,'Account created. You can now sign in.'));
         Navigator.pop(context,phone);
@@ -296,7 +285,11 @@ class SignInScreen extends StatefulWidget {
   } @override Widget build(BuildContext context)=>_AuthScaffold(
   backgroundAsset:'assets/auth/signup_background.webp',
   topSpace:265,
-  builder:(context,limits,keyboardOpen)=>Column(mainAxisSize:MainAxisSize.min,children:[
+  builder:(context,limits,keyboardOpen){
+    final requiredText=tr(context,'Required');
+    final invalidMobile=tr(context,'Enter a valid mobile number');
+    final mismatch=tr(context,'Passwords do not match');
+    return Column(mainAxisSize:MainAxisSize.min,children:[
     const _AuthBrand(),
     const SizedBox(height:8),
     // No opaque card behind the registration headline: retain artwork.
@@ -307,30 +300,35 @@ class SignInScreen extends StatefulWidget {
       style:const TextStyle(fontSize:14,color:Color(0xFF84718B),fontStyle:FontStyle.italic)),
     const SizedBox(height:12),
     Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,children:[
-      for(final key in ['name','email','phone','password','property_name']) ...[
+      for(final key in ['name','email','phone','password']) ...[
         _AuthField(child:TextFormField(controller:controls[key],obscureText:key=='password'&&!showSignupPassword,
           keyboardType:key=='phone'?TextInputType.phone:key=='email'?TextInputType.emailAddress:TextInputType.text,
           textInputAction:TextInputAction.next,
           onChanged: key=='phone' ? (_) => setState(() {}) : null,
           autovalidateMode: key=='email' ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
           decoration:key=='phone' ? mobileDecoration(context, controls[key]!.text) : InputDecoration(
-            prefixIcon:Icon(key=='name'?Icons.person_outline:key=='password'?Icons.lock_outline:key=='phone'?Icons.phone_outlined:key=='property_name'?Icons.home_outlined:Icons.mail_outline),
-            hintText:tr(context,{'name':'Full Name','email':'Email','phone':'Phone Number','password':'Password','property_name':'Property Name'}[key]!),
+            prefixIcon:Icon(key=='name'?Icons.person_outline:key=='password'?Icons.lock_outline:Icons.mail_outline),
+            hintText:tr(context,{'name':'Full Name','email':'Email','phone':'Phone Number','password':'Password'}[key]!),
             suffixIcon:key=='password'?IconButton(
               tooltip:showSignupPassword?'Hide password':'Show password',
               onPressed:()=>setState(()=>showSignupPassword=!showSignupPassword),
               icon:Icon(showSignupPassword?Icons.visibility_off_outlined:Icons.visibility_outlined),
             ):null),
-          validator:(v)=>v==null||v.trim().isEmpty?tr(context,'Required'):key=='phone'&&normalizeMobile(v)==null?tr(context,'Enter a valid mobile number'):key=='password'&&v.length<8?tr(context,'Use at least 8 characters'):key=='email'?emailError(v):null)),
+          validator:(v)=>v==null||v.trim().isEmpty?requiredText:key=='phone'&&normalizeMobile(v)==null?invalidMobile:key=='password'&&passwordIssue(v)!=null?passwordIssue(v):key=='email'?emailError(v):null)),
         const SizedBox(height:10),
       ],
       _AuthField(child:TextFormField(controller:confirmPassword,obscureText:!showConfirmPassword,
-        textInputAction:TextInputAction.done,
+        textInputAction:TextInputAction.next,
         decoration:InputDecoration(hintText:tr(context,'Confirm Password'),prefixIcon:const Icon(Icons.lock_outline),
           suffixIcon:IconButton(tooltip:showConfirmPassword?'Hide confirmation':'Show confirmation',
             onPressed:()=>setState(()=>showConfirmPassword=!showConfirmPassword),
             icon:Icon(showConfirmPassword?Icons.visibility_off_outlined:Icons.visibility_outlined))),
-        validator:(v)=>v!=controls['password']!.text?tr(context,'Passwords do not match'):null)),
+        validator:(v)=>v!=controls['password']!.text?mismatch:null)),
+      const SizedBox(height:10),
+      _AuthField(child:TextFormField(controller:controls['property_name'],
+        textInputAction:TextInputAction.done,
+        decoration:InputDecoration(hintText:tr(context,'Property Name'),prefixIcon:const Icon(Icons.home_outlined)),
+        validator:(v)=>v==null||v.trim().isEmpty?requiredText:null)),
       const SizedBox(height:10),
       Padding(padding:const EdgeInsets.symmetric(vertical:8),
         child:Text(tr(context,'Registration is for PG owners. Residents receive their sign-in details from the owner.'),
@@ -355,7 +353,8 @@ class SignInScreen extends StatefulWidget {
         style:const TextStyle(color:plum,fontWeight:FontWeight.w700))),
     const SizedBox(height:10),
     const _AuthWhiteFooter(),
-  ]));
+  ]);
+  });
 } class RecoveryScreen extends StatefulWidget {
   const RecoveryScreen({super.key});
   @override State<RecoveryScreen> createState()=>_RecoveryScreenState();
@@ -368,7 +367,7 @@ class _RecoveryScreenState extends State<RecoveryScreen>{
   @override void dispose(){phone.dispose();super.dispose();}
   Future<void> recover() async {
     if(busy||!form.currentState!.validate())return;
-    final api=AppScope.of(context).api;
+    final api=AppScope.read(context).api;
     final number=normalizeMobile(phone.text)!;
     setState((){busy=true;message=null;});
     try{
@@ -391,12 +390,12 @@ class _RecoveryScreenState extends State<RecoveryScreen>{
       TextFormField(controller:phone,keyboardType:TextInputType.phone,
         decoration:mobileDecoration(context, phone.text, label:true),
         onChanged: (_) => setState(() {}),
-        validator:(v)=>mobileError(context,v)),
+        validator:(v)=>normalizeMobile(v)==null?'Enter a valid mobile number':null),
       const SizedBox(height:15),
       FilledButton(onPressed:busy?null:recover,child:Text(busy?'Requesting…':'Send SMS code')),
       if(message!=null)Padding(padding:const EdgeInsets.only(top:15),child:Text(message!)),
       const SizedBox(height:10),
-      const Text('If you have not activated mobile login yet, activate it using your existing account credentials or contact your PG administrator.'),
+      const Text('If your number is not SMS-verified for recovery, contact your PG owner or platform support for secure password assistance.'),
     ])))
   ]);
 } class DoorwayIllustration extends StatelessWidget {
@@ -447,7 +446,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>{
     Surface(child:Form(key:form,child:Column(children:[
       TextFormField(controller:password,obscureText:!showPassword,
         decoration:InputDecoration(labelText:'New password',suffixIcon:IconButton(tooltip:showPassword?'Hide password':'Show password',icon:Icon(showPassword?Icons.visibility_off_outlined:Icons.visibility_outlined),onPressed:()=>setState(()=>showPassword=!showPassword))),
-        validator:(v)=>(v??'').length<8||(v??'').length>128?'Use 8–128 characters':null),
+        validator:(v)=>passwordIssue(v??'')),
       const SizedBox(height:15),
       TextFormField(controller:confirm,obscureText:!showConfirm,
         decoration:InputDecoration(labelText:'Confirm new password',suffixIcon:IconButton(onPressed:()=>setState(()=>showConfirm=!showConfirm),icon:Icon(showConfirm?Icons.visibility_off_outlined:Icons.visibility_outlined))),
@@ -456,7 +455,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>{
       FilledButton(onPressed:busy?null:()async{
         if(!form.currentState!.validate())return;
         setState(()=>busy=true);
-        final api=AppScope.of(context).api;
+        final api=AppScope.read(context).api;
         final ok=await perform(context,()async{
           await api.request('/v3/phone/reset-password',method:'POST',body:{'phone':widget.phone,'reset_token':widget.resetToken,'new_password':password.text});
         },success:'Password reset. Sign in with your new password.');

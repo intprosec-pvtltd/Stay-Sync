@@ -93,3 +93,4 @@ dist/
 *.log
 
 /mobile/android/key.properties
+mobile/android/app/google-services.json

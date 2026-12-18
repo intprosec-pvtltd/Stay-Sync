@@ -1,4 +1,6 @@
-"""Verified mobile authentication, additive schema, no automatic trust of profile phones."""
+"""Password login by assigned mobile; SMS recovery only for independently verified numbers."""
+from password_policy import require_strong
+
 import hashlib, hmac, logging, os, re, secrets, time
 from sms_transport import SmsDeliveryError, submit_sms
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -6,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import ForeignKey, String, Float, Integer, select, update, delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column, Session
-from main import Base, User, Tenant, db, passwords, _platform_user_enabled, login, Credentials
+from main import Base, User, Tenant, db, passwords, _platform_user_enabled, issue_login
 from v3_api import meta, put, commit, safe_email
 
 router = APIRouter(prefix='/api/v3/phone', tags=['Verified mobile authentication'])
@@ -70,17 +72,18 @@ def sms_config():
 def send_sms(phone, code, *, body=None):
     from api_usage import record_attributed
     sid, token, sender, service = sms_config()
+    started=time.monotonic()
     try:
         options = {'body': body} if body else {}
         status = submit_sms(sid, token, sender, service, phone, code, **options)
     except SmsDeliveryError as exc:
-        record_attributed('twilio', 'failed')
+        record_attributed('twilio', 'failed', latency_ms=(time.monotonic()-started)*1000)
         # Only allowlisted metadata; never log phone, OTP, credentials or raw provider text.
         logging.getLogger(__name__).warning(
             'SMS provider rejected request category=%s http_status=%s provider_code=%s',
             exc.category, exc.http_status, exc.provider_code)
         raise HTTPException(503, 'SMS could not be sent. Try again later.') from None
-    record_attributed('twilio', 'delivered' if status == 'delivered' else 'accepted')
+    record_attributed('twilio', 'delivered' if status == 'delivered' else 'accepted', latency_ms=(time.monotonic()-started)*1000)
     logging.getLogger('uvicorn.error.staysync.phone_auth').info('SMS provider accepted request status=%s', status)
 
 
@@ -107,6 +110,35 @@ def throttle(s, request, phone, kind, maximum, window):
     limit(s, f'{kind}:phone:{phone}', maximum, window)
 
 def binding(s, phone): return s.scalar(select(VerifiedPhone).where(VerifiedPhone.phone==phone))
+def verified_binding(s, phone):
+    record = binding(s, phone)
+    return record if record and record.verified_at > 0 else None
+
+def assign_login_phone(s, user, raw):
+    """Administrator/owner-assigned identifier, NOT evidence of phone ownership."""
+    phone = normalize_phone(raw)
+    current = s.get(VerifiedPhone, user.id)
+    if current:
+        if current.phone != phone:
+            raise HTTPException(409, 'Login number is already assigned. Contact platform support to change it.')
+        return phone
+    if binding(s, phone):
+        raise HTTPException(409, 'Mobile number is already assigned to another account.')
+    s.add(VerifiedPhone(user_id=user.id, phone=phone, verified_at=0.0))
+    prefs = meta(s,user.tenant_id,'profile',user.id); prefs['phone'] = phone
+    put(s,user.tenant_id,'profile',user.id,prefs)
+    try: s.flush()
+    except IntegrityError:
+        s.rollback(); raise HTTPException(409, 'Mobile number is already assigned to another account.')
+    return phone
+
+def login_number(s,user):
+    row = s.get(VerifiedPhone,user.id)
+    return row.phone if row else ''
+
+def strict_phone_login():
+    return os.getenv('ALLOW_LEGACY_EMAIL_LOGIN','true').lower() != 'true'
+
 def active(s, user): return user is not None and _platform_user_enabled(s,user.id)
 def challenge_key(phone,purpose,subject=''): return digest(f'challenge:{purpose}:{phone}:{subject}')
 
@@ -144,7 +176,10 @@ def issue(s, request, phone, purpose, subject='', deliver=True, *, sender=None, 
         except HTTPException:
             s.execute(update(PhoneChallenge).where(PhoneChallenge.key==key,PhoneChallenge.nonce==nonce).values(consumed=1));s.commit()
             logging.getLogger(__name__).warning('SMS verification delivery failed purpose=%s', purpose)
-            if sender is not None:
+            # Enrollment already authenticated the existing account. Report a
+            # provider rejection here without leaking public account eligibility.
+            # Registration/reset retain their uniform anti-enumeration response.
+            if sender is not None or purpose == 'enroll':
                 raise
         else:
             logging.getLogger('uvicorn.error.staysync.phone_auth').info('SMS verification request accepted purpose=%s', purpose)
@@ -180,10 +215,6 @@ class CodeIn(PhoneIn):
 class ResetIn(PhoneIn):
     reset_token:str=Field(min_length=40,max_length=128)
     new_password:str=Field(min_length=8,max_length=128)
-class ExistingIn(PhoneLogin):
-    email:str=Field(max_length=160)
-class EnrollIn(ExistingIn):
-    code:str=Field(pattern=r'^\d{6}$')
 class RegisterIn(CodeIn):
     name:str=Field(min_length=2,max_length=120)
     email:str=Field(max_length=160)
@@ -192,38 +223,18 @@ class RegisterIn(CodeIn):
     role:str=Field(default='owner',pattern='^owner$')
     legal_version:str|None=Field(default=None,max_length=32)
 
-def existing(s,data):
-    u=s.scalar(select(User).where(User.email==data.email.strip().lower()))
-    if not active(s,u) or not passwords.verify(data.password,u.password_hash): raise HTTPException(401,'Invalid credentials')
-    if s.get(VerifiedPhone,u.id): raise HTTPException(409,'This account already has a verified mobile number. Contact support to change it.')
-    onboarding=meta(s,u.tenant_id,'onboarding',u.id)
-    if onboarding.get('must_change') and onboarding.get('expires',0)<time.time():raise HTTPException(403,'Temporary password expired. Contact your PG owner.')
-    return u
-
 @router.post('/login')
 def phone_login(data:PhoneLogin,request:Request,s:Session=Depends(db)):
     phone=normalize_phone(data.phone);throttle(s,request,phone,'login',10,300)
     b=binding(s,phone);u=s.get(User,b.user_id) if b else None
-    if not active(s,u):raise HTTPException(401,'Invalid credentials. Existing users may activate mobile login first.')
-    # Call the existing login function with the canonical email; preserves session policy.
-    return login(Credentials(email=u.email,password=data.password),s)
+    if not active(s,u):raise HTTPException(401,'Invalid mobile number or password.')
+    return issue_login(u,data.password,s)
 
+# Retire the legacy email+password enrollment flow, including for old clients.
 @router.post('/enroll/request')
-def enroll_request(data:ExistingIn,request:Request,s:Session=Depends(db)):
-    phone=normalize_phone(data.phone);throttle(s,request,phone,'enroll',10,300)
-    limit(s,'enroll:account:'+data.email.strip().lower(),10,300)
-    u=existing(s,data)
-    if binding(s,phone):raise HTTPException(409,'Mobile number is already in use.')
-    return issue(s,request,phone,'enroll',str(u.id))
-
 @router.post('/enroll/confirm')
-def enroll_confirm(data:EnrollIn,request:Request,s:Session=Depends(db)):
-    phone=normalize_phone(data.phone);throttle(s,request,phone,'verify',15,300)
-    limit(s,'enroll:account:'+data.email.strip().lower(),10,300)
-    u=existing(s,data)
-    if binding(s,phone):raise HTTPException(409,'Mobile number is already in use.')
-    consume(s,phone,'enroll',data.code,str(u.id));bind(s,u,phone);commit(s)
-    return {'ok':True}
+def retired_enrollment():
+    raise HTTPException(410,'Mobile login activation is no longer required. Contact support if your login number is not assigned.')
 
 @router.post('/register/request')
 def register_request(data:PhoneIn,request:Request,s:Session=Depends(db)):
@@ -234,13 +245,14 @@ def register_request(data:PhoneIn,request:Request,s:Session=Depends(db)):
 def register_phone(data:RegisterIn,request:Request,s:Session=Depends(db)):
     phone=normalize_phone(data.phone);throttle(s,request,phone,'verify',15,300)
     email=safe_email(data.email)
-    if binding(s,phone) or s.scalar(select(User).where(User.email==email)):raise HTTPException(409,'Account already exists. Sign in or activate mobile login.')
+    if binding(s,phone) or s.scalar(select(User).where(User.email==email)):raise HTTPException(409,'Account already exists. Sign in with your mobile number.')
     if len(data.name.strip())<2 or len(data.property_name.strip())<2:raise HTTPException(422,'Enter name and property name.')
     if os.getenv('STAYSYNC_ENV') == 'production' and data.legal_version != '2026-11-26-v1':
         raise HTTPException(422, 'Review and accept the current privacy policy and terms before registering.')
+    require_strong(data.password)
     consume(s,phone,'register',data.code)
     t=Tenant(name=data.property_name.strip(),primary_color='#3B1E3F');s.add(t);s.flush()
-    u=User(tenant_id=t.id,name=data.name.strip(),email=email,password_hash=passwords.hash(data.password),role='owner',room='');s.add(u)
+    u=User(tenant_id=t.id,name=data.name.strip(),email=email,password_hash=passwords.hash(require_strong(data.password)),role='owner',room='');s.add(u)
     try:s.flush()
     except IntegrityError:s.rollback();raise HTTPException(409,'Account already exists.')
     bind(s,u,phone)
@@ -250,7 +262,7 @@ def register_phone(data:RegisterIn,request:Request,s:Session=Depends(db)):
 
 @router.post('/forgot-password')
 def forgot_phone(data:PhoneIn,request:Request,s:Session=Depends(db)):
-    phone=normalize_phone(data.phone);b=binding(s,phone);u=s.get(User,b.user_id) if b else None
+    phone=normalize_phone(data.phone);b=verified_binding(s,phone);u=s.get(User,b.user_id) if b else None
     # Invited users must use their temporary access, not bypass onboarding.
     eligible=active(s,u) and not meta(s,u.tenant_id,'onboarding',u.id).get('must_change')
     return issue(s,request,phone,'reset',str(u.id) if eligible else '',deliver=bool(eligible))
@@ -258,7 +270,7 @@ def forgot_phone(data:PhoneIn,request:Request,s:Session=Depends(db)):
 @router.post('/reset/verify')
 def verify_reset(data:CodeIn,request:Request,s:Session=Depends(db)):
     phone=normalize_phone(data.phone);throttle(s,request,phone,'verify',15,300)
-    b=binding(s,phone);u=s.get(User,b.user_id) if b else None
+    b=verified_binding(s,phone);u=s.get(User,b.user_id) if b else None
     if not active(s,u) or meta(s,u.tenant_id,'onboarding',u.id).get('must_change'):raise HTTPException(400,'The verification code is invalid or expired.')
     consume(s,phone,'reset',data.code,str(u.id))
     now=time.time();token=secrets.token_urlsafe(32)
@@ -269,14 +281,15 @@ def verify_reset(data:CodeIn,request:Request,s:Session=Depends(db)):
 @router.post('/reset-password')
 def reset_phone(data:ResetIn,request:Request,s:Session=Depends(db)):
     phone=normalize_phone(data.phone);throttle(s,request,phone,'reset',10,300)
-    b=binding(s,phone);u=s.get(User,b.user_id) if b else None
+    b=verified_binding(s,phone);u=s.get(User,b.user_id) if b else None
     bad=HTTPException(400,'Password reset authorization is invalid or expired.')
     if not active(s,u) or meta(s,u.tenant_id,'onboarding',u.id).get('must_change'):raise bad
     # Serialize password mutations on PostgreSQL, and claim the grant atomically.
     u=s.scalar(select(User).where(User.id==u.id).with_for_update())
     key=digest('grant:'+data.reset_token);grant=s.get(PhoneResetGrant,key);now=time.time()
     if not grant or grant.user_id!=u.id or grant.consumed or grant.expires<=now or meta(s,u.tenant_id,'security',u.id).get('changed_at',0)>grant.issued:raise bad
+    require_strong(data.new_password)
     changed=s.execute(update(PhoneResetGrant).where(PhoneResetGrant.key==key,PhoneResetGrant.consumed==0,PhoneResetGrant.expires>now).values(consumed=1)).rowcount
     if not changed:raise bad
-    u.password_hash=passwords.hash(data.new_password);put(s,u.tenant_id,'security',u.id,{'changed_at':time.time()});commit(s)
+    u.password_hash=passwords.hash(require_strong(data.new_password));put(s,u.tenant_id,'security',u.id,{'changed_at':time.time()});commit(s)
     return {'ok':True}

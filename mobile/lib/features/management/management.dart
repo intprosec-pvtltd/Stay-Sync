@@ -1,4 +1,5 @@
 import '../../core/email_validation.dart';
+import '../auth/phone_verification.dart';
 import '../../core/display_photo.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -102,6 +103,8 @@ Widget propertySelector(BuildContext context){
       children:[
         Text('City · ${p['city']}'),
         const SizedBox(height:8),
+        Text(p['floor_count']==null?'Floors · Not configured':p['floor_count']==0?'Floors · Ground only':'Floors · Ground + ${p['floor_count']}'),
+        const SizedBox(height:8),
         Text('UPI · ${p['upi']}'),
         const SizedBox(height:10),
         TextButton(onPressed:()=>editEntity(context,
@@ -174,12 +177,7 @@ Widget propertySelector(BuildContext context){
     refresh:app.refresh,
     children:[
       propertySelector(context),
-      Wrap(spacing:7,
-      children:[
-        for(final f in ['All',...availableFloors])ChoiceChip(label:Text(f),
-        selected:selectedFloor==f,
-        onSelected:(_)=>setState(()=>floor=f))
-      ]),
+      CompactFilter<String>(label:'Floor',value:selectedFloor,options:['All',...availableFloors],onChanged:(v)=>setState(()=>floor=v)),
       const SizedBox(height:15),
       for(final r in rooms)Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
       children:[
@@ -727,7 +725,7 @@ class ResidentsPage extends StatefulWidget {
 }
 
 Future<void> showResidentCredentials(BuildContext context,Map<String,dynamic> credential) async {
-  final text='Stay Sync Manage resident access\nLogin: ${credential['email']}\nTemporary password: ${credential['temporary_password']}\nValid for 72 hours. Please sign in and change your password immediately. Do not forward this message.';
+  final text='Stay Sync Manage resident access\nMobile login: ${credential['phone'] ?? ''}\nTemporary password: ${credential['temporary_password']}\nValid for 72 hours. Please sign in and change your password immediately. Do not forward this message.';
   await showDialog<void>(context:context,barrierDismissible:false,builder:(dialogContext)=>AlertDialog(
     title:const Text('Resident access created'),
     content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -777,7 +775,7 @@ class _OwnerInviteResidentPageState extends State<OwnerInviteResidentPage> {
         const SizedBox(height:12),
         TextFormField(controller:email,keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:'Resident email'),autovalidateMode:AutovalidateMode.onUserInteraction,validator:emailError),
         const SizedBox(height:12),
-        TextFormField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Phone (optional)')),
+        TextFormField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Login mobile number'),validator:(v)=>mobileError(context,v)),
         const SizedBox(height:12),
         TextFormField(controller:rent,keyboardType:const TextInputType.numberWithOptions(decimal:true),
           decoration:const InputDecoration(labelText:'Monthly resident rent (₹)'),

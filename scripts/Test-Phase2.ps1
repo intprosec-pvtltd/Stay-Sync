@@ -1,4 +1,4 @@
-param([string]$ApiUrl='https://come-in.onrender.com',[switch]$BackendOnly,[switch]$MobileOnly)
+param([string]$ApiUrl='https://manage-api.intprosec.com',[switch]$BackendOnly,[switch]$MobileOnly)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 if(!$MobileOnly){
@@ -9,9 +9,10 @@ if(!$MobileOnly){
         # Test against temporary SQLite, never the production database. Restore process environment afterward.
         $scratch=Join-Path $env:TEMP ('StaySync_QA_'+[guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $scratch|Out-Null
-        $envNames=@('DATABASE_URL','SECRET_KEY','PHONE_OTP_SECRET','DEMO_SEED','PUSH_ENABLED','TRIAL_ENFORCEMENT_ENABLED','COMEIN_PRIVATE_STORAGE','COMEIN_CHAT_STORAGE','STAYSYNC_SUBSCRIPTION_DB','STAYSYNC_SUBSCRIPTION_MEDIA_DIR','ALLOW_LEGACY_EMAIL_REGISTRATION','TWILIO_ACCOUNT_SID','TWILIO_AUTH_TOKEN','TWILIO_FROM_NUMBER','TWILIO_MESSAGING_SERVICE_SID')
+        $envNames=@('STAYSYNC_ENV','DATABASE_URL','SECRET_KEY','PHONE_OTP_SECRET','DEMO_SEED','PUSH_ENABLED','TRIAL_ENFORCEMENT_ENABLED','COMEIN_PRIVATE_STORAGE','COMEIN_CHAT_STORAGE','STAYSYNC_SUBSCRIPTION_DB','STAYSYNC_SUBSCRIPTION_MEDIA_DIR','ALLOW_LEGACY_EMAIL_REGISTRATION','TWILIO_ACCOUNT_SID','TWILIO_AUTH_TOKEN','TWILIO_FROM_NUMBER','TWILIO_MESSAGING_SERVICE_SID')
         $saved=@{};foreach($name in $envNames){$saved[$name]=[Environment]::GetEnvironmentVariable($name,'Process')}
         try {
+            $env:STAYSYNC_ENV='development'
             $env:SECRET_KEY='isolated-local-qa-secret-never-use-in-production'
             $env:PHONE_OTP_SECRET='isolated-local-qa-otp-secret-never-use-in-production'
             $env:DEMO_SEED='false';$env:PUSH_ENABLED='0';$env:TRIAL_ENFORCEMENT_ENABLED='false'

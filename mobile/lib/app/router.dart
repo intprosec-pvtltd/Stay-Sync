@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'controller.dart';
 import '../core/design.dart';
-import '../core/api_client.dart';
 import '../features/subscription/owner_subscription_page.dart';
 import '../features/dashboard/dashboard.dart';
 import '../features/management/management.dart';
@@ -17,6 +16,8 @@ import '../features/community/chat.dart';
 import '../features/account/account.dart';
 import '../features/account/support_access.dart';
 import '../features/account/identity_proof.dart';
+// Short Stay is enabled by default; the backend enforces booking permissions.
+const shortStayEnabled = true;
 const ownerRoutes={
   'properties',
   'propertyDetail',
@@ -35,7 +36,6 @@ const ownerRoutes={
   'staffDetail',
   'booking',
   'shortStay',
-  'joiningCode',
   'ownerSubscription',
   'paymentMethodsEditor'
 };
@@ -58,7 +58,7 @@ Widget pageFor(String route,
   'staff'=>const StaffPage(),
   'staffDetail'=>StaffDetailPage(id:id!),
   'booking'=>const BookingsPage(),
-  'shortStay'=>const ShortStayOwnerPage(),
+  'shortStay'=>shortStayEnabled ? const ShortStayOwnerPage() : const HelpPage(),
   'entity'=>EntityForm(kind:args[
     'kind'
   ] as String,
@@ -71,7 +71,8 @@ Widget pageFor(String route,
   'rent'||'dues'=>const RentPage(),
   'payments'=>const PaymentsPage(),
   'paymentDetail'=>PaymentDetailPage(id:id!),
-  'submitPayment'=>SubmitPaymentPage(invoiceId:id!),
+  'submitPayment'=>SubmitPaymentPage(invoiceId:id!,initialAmountPaise:args['amount_paise'] as int?),
+  'payRent'=>RentCheckoutPage(invoiceId:id!),
   'receipt'=>ReceiptPage(id:id!),
   'reports'||'analytics'=>const ReportsPage(),
   'expenses'=>const ExpensesPage(),
@@ -94,7 +95,6 @@ Widget pageFor(String route,
   'appearance'=>const AppearancePage(),
   'notificationSettings'=>const NotificationPreferencesPage(),
   'accommodation'=>const AccommodationPage(),
-  'joiningCode'=>const JoiningCodePage(),
   'support'=>const HelpPage(),
   'supportAccess'=>const SupportAccessPage(),
   'legal'=>const LegalPage(),
@@ -108,7 +108,11 @@ String route,
   dynamic> args=const {
   }
 }) async {
-  final app=AppScope.of(context);
+  final app=AppScope.read(context);
+  if (route == 'shortStay' && !shortStayEnabled) {
+    feedback(context, 'Short Stay is not available in this release.');
+    return;
+  }
   if((route=='ownerSubscription'||route=='shortStay') && app.profile['role']!='owner'){
     feedback(context, 'PG owner access is required.');
     return;
@@ -123,10 +127,11 @@ String route,
     return;
   }
   final target = route=='ownerSubscription'
-      ? OwnerSubscriptionPage(apiBase:apiBase, bearerToken:app.api.token??'')
+      ? OwnerSubscriptionPage(apiBase:app.api.baseUrl, bearerToken:app.api.token??'', currentBearerToken:()=>app.api.token)
       : pageFor(route,id:id,args:args);
   await Navigator.push<void>(context,
       MaterialPageRoute(builder:(_)=>target));
+  if(route=='ownerSubscription'&&app.signedIn){try{await app.refresh();}catch(_){/* Retain the last verified entitlement until refresh succeeds. */}}
 } Future<void> editEntity(BuildContext context,
 String kind,
 {
@@ -168,13 +173,17 @@ class AppShell extends StatefulWidget {
     final destination=StaySyncPush.opened.value;
     StaySyncPush.opened.value = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && AppScope.of(context).signedIn) openPage(context,destination=='shortStay' && AppScope.of(context).profile['role']=='owner'?'shortStay':'notifications');
+      if (mounted && AppScope.read(context).signedIn) {
+        final profile=AppScope.read(context).profile;
+        final route=destination=='support'?'support':destination=='supportAccess'&&const {'owner','resident','manager','staff'}.contains(profile['role'])?'supportAccess':shortStayEnabled && destination=='shortStay' && profile['role']=='owner'?'shortStay':'notifications';
+        openPage(context,route);
+      }
     });
   }
   Future<void> _checkPermission() async {
     if (_permissionChecked || !mounted) return;
     _permissionChecked = true;
-    final app = AppScope.of(context);
+    final app = AppScope.read(context);
     if (!const {'resident','owner'}.contains(app.profile['role'])) return;
     await StaySyncPush.checkPermission(client:app.api);
     if (!mounted || !StaySyncPush.ready || StaySyncPush.status.value != 'denied') return;
@@ -245,10 +254,10 @@ class AppShell extends StatefulWidget {
     return PopScope(canPop: false, onPopInvokedWithResult: (didPop, result) { if (!didPop) _back(); },
     child: Scaffold(body:Column(children:[
       if(refreshing)const LinearProgressIndicator(),
-      if (const {'resident','owner'}.contains(app.profile['role'])) SafeArea(bottom:false,child:ValueListenableBuilder<String>(valueListenable:StaySyncPush.status,builder:(context,status,_) {
+      if (const {'resident','owner'}.contains(app.profile['role'])) ValueListenableBuilder<String>(valueListenable:StaySyncPush.status,builder:(context,status,_) {
         if (!StaySyncPush.ready || status != 'denied') return const SizedBox.shrink();
-        return MaterialBanner(content:const Text('Notifications are off. Enable them to avoid missing important updates.'),actions:[TextButton(onPressed:() async { if (_permissionDialog) return; await StaySyncPush.requestPermission(); if (StaySyncPush.status.value == 'denied') await StaySyncPush.openSettings(); },child:const Text('Enable'))]);
-      })),
+        return SafeArea(bottom:false,child:MaterialBanner(content:const Text('Notifications are off. Enable them to avoid missing important updates.'),actions:[TextButton(onPressed:() async { if (_permissionDialog) return; await StaySyncPush.requestPermission(); if (StaySyncPush.status.value == 'denied') await StaySyncPush.openSettings(); },child:const Text('Enable'))]));
+      }),
       Expanded(child:app.error!=null?Center(child:Column(mainAxisSize:MainAxisSize.min,
       children:[
         Text(app.error!),

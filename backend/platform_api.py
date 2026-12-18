@@ -4,9 +4,12 @@ Separate privilege domain from PG-owner JWTs; no demo admin passwords or public
 bootstrap route. All writes audited. Subscription invoices are accounting records,
 not gateway transactions. See README_PLATFORM_ADMIN.md before production use.
 """
+from password_policy import require_strong
+
 import os
 import re
 import sqlite3
+import hashlib, secrets, time
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -42,6 +45,14 @@ class AdminUser(Base):
     password_hash: Mapped[str] = mapped_column(String(300))
     is_active: Mapped[int] = mapped_column(Integer, default=1)
 
+
+class AdminSession(Base):
+    __tablename__='platform_admin_sessions'
+    jti:Mapped[str]=mapped_column(String(64),primary_key=True)
+    admin_id:Mapped[int]=mapped_column(ForeignKey('platform_admin_users.id',ondelete='CASCADE'),index=True)
+    password_version:Mapped[str]=mapped_column(String(64))
+    expires:Mapped[float]=mapped_column(Numeric(18,3))
+    revoked:Mapped[int]=mapped_column(Integer,default=0)
 
 class PlatformUserAccess(Base):
     """Additive access overrides; do not mutate the existing mobile User schema."""
@@ -142,7 +153,8 @@ class PlatformUserIn(BaseModel):
 class OwnerCreate(BaseModel):
     owner_name: str = Field(min_length=2, max_length=120)
     owner_email: str = Field(min_length=5, max_length=160)
-    temporary_password: str = Field(min_length=12, max_length=128)
+    owner_phone: str = Field(default='', max_length=32)
+    temporary_password: str = Field(min_length=8, max_length=128)
     business_name: str = Field(min_length=2, max_length=120)
 
 
@@ -190,6 +202,9 @@ def _requires_admin(authorization: str | None = Header(default=None), session: S
         raise HTTPException(401, 'Invalid or expired admin session')
     if not admin or not admin.is_active:
         raise HTTPException(401, 'Admin account is inactive')
+    row=session.get(AdminSession,payload.get('jti',''))
+    if not row or row.admin_id!=admin.id or row.revoked or float(row.expires)<=time.time() or row.password_version!=hashlib.sha256(admin.password_hash.encode()).hexdigest():
+        raise HTTPException(401,'Admin session ended or expired. Sign in again.')
     return admin
 
 
@@ -285,10 +300,12 @@ def _owner_out(s, t, detail=False):
     owners=s.scalars(select(User).where(User.tenant_id==t.id, User.role=='owner')).all()
     sub=_subscription(s,t.id)
     c=_owner_counts(s,t)
-    from staysync_subscriptions import calculate_invoice
-    detail_amount=calculate_invoice(c['billable_residents'],_billable_owner_count(s,t.id))
-    billed=Decimal(detail_amount['amount_cents']) / 100
-    out={'id':t.id,'business_name':t.name,'owners':[{'id':u.id,'name':u.name,'email':u.email} for u in owners], 'pg_count':c['pg_count'], 'total_beds':c['total_beds'], 'total_residents':c['total_residents'], 'billable_residents':c['billable_residents'], 'billable_owners':_billable_owner_count(s,t.id), 'occupancy_percent':c['occupancy_percent'], 'unassigned_rooms':c['unassigned_rooms'],'unassigned_residents':c['unassigned_residents'], 'subscription':{'status':sub.status,'price_per_resident':_minor(STAYSYNC_FIXED_RESIDENT_RATE),'trial_until':sub.trial_until,'billing_notes':sub.billing_notes,'estimated_monthly':_minor(billed),'currency':'INR'}}
+    from main import subscription_store
+    detail_amount=subscription_store.quote(str(t.id),c['billable_residents'],_billable_owner_count(s,t.id))
+    billed=Decimal(detail_amount['amount_cents'] or 0) / 100
+    from trial_api import state as entitlement_state
+    entitlement=entitlement_state(s,t.id)
+    out={'id':t.id,'business_name':t.name,'owners':[{'id':u.id,'name':u.name,'email':u.email} for u in owners], 'pg_count':c['pg_count'], 'total_beds':c['total_beds'], 'total_residents':c['total_residents'], 'billable_residents':c['billable_residents'], 'billable_owners':_billable_owner_count(s,t.id), 'occupancy_percent':c['occupancy_percent'], 'unassigned_rooms':c['unassigned_rooms'],'unassigned_residents':c['unassigned_residents'], 'subscription':{'status':sub.status,'effective_status':entitlement['status'],'paid_until':entitlement['paid_until'],'trial_expires_at':entitlement['expires_at'],'price_per_resident':_minor(Decimal(detail_amount['resident_rate_cents'] or 0)/100),'quote_available':detail_amount['amount_cents'] is not None,'trial_until':sub.trial_until,'billing_notes':sub.billing_notes,'estimated_monthly':_minor(billed),'currency':'INR'}}
     if detail:
         out.update({'properties':c['properties'],'rooms':c['rooms'],'residents':c['residents']})
     return out
@@ -302,9 +319,26 @@ def platform_login(data:LoginIn, s:Session=Depends(db)):
     if not admin or not admin.is_active or not passwords.verify(data.password, admin.password_hash):
         raise HTTPException(401, 'Invalid administrator credentials')
     secret = _admin_secret()
-    token=jwt.encode({'sub':str(admin.id),'scope':'platform_admin','aud':'comein-platform-admin','exp':utcnow()+timedelta(hours=2)},secret,algorithm='HS256')
-    return {'access_token':token,'token_type':'bearer','expires_in':7200,'admin':{'name':admin.name,'email':admin.email}}
+    jti=secrets.token_hex(32);expires=time.time()+86400
+    s.add(AdminSession(jti=jti,admin_id=admin.id,password_version=hashlib.sha256(admin.password_hash.encode()).hexdigest(),expires=expires,revoked=0));s.commit()
+    token=jwt.encode({'sub':str(admin.id),'scope':'platform_admin','aud':'comein-platform-admin','jti':jti,'exp':int(expires)},secret,algorithm='HS256')
+    return {'access_token':token,'token_type':'bearer','expires_in':86400,'admin':{'name':admin.name,'email':admin.email}}
 
+
+@router.post('/auth/session/renew')
+def admin_renew(authorization:str=Header(...),admin:AdminUser=Depends(_requires_admin),s:Session=Depends(db)):
+    payload=jwt.decode(authorization[7:],_admin_secret(),algorithms=['HS256'],audience='comein-platform-admin')
+    row=s.get(AdminSession,payload['jti'],with_for_update=True)
+    if not row or row.revoked or float(row.expires)<=time.time():raise HTTPException(401,'Admin session expired')
+    row.expires=time.time()+86400;payload['exp']=int(row.expires);s.commit()
+    return {'access_token':jwt.encode(payload,_admin_secret(),algorithm='HS256'),'expires_in':86400}
+
+@router.post('/auth/logout')
+def admin_logout(authorization:str=Header(...),admin:AdminUser=Depends(_requires_admin),s:Session=Depends(db)):
+    payload=jwt.decode(authorization[7:],_admin_secret(),algorithms=['HS256'],audience='comein-platform-admin')
+    row=s.get(AdminSession,payload['jti'],with_for_update=True)
+    if row:row.revoked=1;s.commit()
+    return {'ok':True}
 
 @router.get('/auth/me')
 def platform_me(admin:AdminUser=Depends(_requires_admin)):
@@ -350,14 +384,16 @@ def update_admin_password(data: AdminPasswordIn, admin: AdminUser = Depends(_req
     admin.password_hash = passwords.hash(data.new_password)
     _audit(s, admin, 'change_admin_password', f'admin:{admin.id}')
     s.commit()
-    # Existing JWTs remain valid until expiry; explicit sign-out is requested in UI.
+    # Password-version validation invalidates prior administrator sessions.
     return {'ok': True, 'message': 'Password changed. Please sign in again.'}
 
 
 def _user_out(s, u):
     access = s.get(PlatformUserAccess, u.id)
     tenant = s.get(Tenant, u.tenant_id)
-    return {'id': u.id, 'tenant_id': u.tenant_id, 'tenant_name': tenant.name if tenant else '',
+    from phone_auth import VerifiedPhone
+    login_phone=s.get(VerifiedPhone,u.id)
+    return {'login_phone_assigned':bool(login_phone),'login_phone_sms_verified':bool(login_phone and login_phone.verified_at>0),'id': u.id, 'tenant_id': u.tenant_id, 'tenant_name': tenant.name if tenant else '',
             'name': u.name, 'email': u.email, 'role': u.role, 'room': u.room,
             'is_active': bool(access.is_active) if access else True,
             'monthly_rent': (str(v3_meta(s,u.tenant_id,'resident_meta',u.id).get('monthly_rent','0')) if V3_AVAILABLE and u.role=='resident' else None)}
@@ -424,7 +460,12 @@ def platform_overview(admin:AdminUser=Depends(_requires_admin),s:Session=Depends
     tenants=s.scalars(select(Tenant).order_by(Tenant.id)).all()
     items=[_owner_out(s,t) for t in tenants]
     invoices=s.scalars(select(SubscriptionInvoice)).all()
-    return {'owners':len(tenants),'pgs':sum(t['pg_count'] for t in items),'beds':sum(t['total_beds'] for t in items),'registered_residents':sum(t['total_residents'] for t in items),'billable_residents':sum(t['billable_residents'] for t in items),'estimated_monthly_revenue':_minor(sum((Decimal(t['subscription']['estimated_monthly']) for t in items),Decimal('0'))),'invoiced_total':_minor(sum((_invoice_total(i) for i in invoices if i.status not in ('void',)),Decimal('0'))),'confirmed_collected':_minor(sum((_invoice_total(i) for i in invoices if i.status=='paid'),Decimal('0'))),'outstanding':_minor(sum((_invoice_total(i) for i in invoices if i.status=='issued'),Decimal('0'))),'owner_rows':items}
+    from main import subscription_store
+    legacy={(str(i.tenant_id),i.period) for i in invoices if i.status!='void'}
+    new=[i for i in subscription_store.invoices() if (i['owner_id'],i['period']) not in legacy]
+    collected=Decimal(sum(i['amount_cents'] for i in new if i['status']=='paid'))/100
+    invoiced=Decimal(sum(i['amount_cents'] for i in new))/100
+    return {'owners':len(tenants),'pgs':sum(t['pg_count'] for t in items),'beds':sum(t['total_beds'] for t in items),'registered_residents':sum(t['total_residents'] for t in items),'billable_residents':sum(t['billable_residents'] for t in items),'estimated_monthly_revenue':_minor(sum((Decimal(t['subscription']['estimated_monthly']) for t in items),Decimal('0'))),'invoiced_total':_minor(sum((_invoice_total(i) for i in invoices if i.status not in ('void',)),Decimal('0'))+invoiced),'confirmed_collected':_minor(sum((_invoice_total(i) for i in invoices if i.status=='paid'),Decimal('0'))+collected),'outstanding':_minor(sum((_invoice_total(i) for i in invoices if i.status=='issued'),Decimal('0'))+invoiced-collected),'owner_rows':items}
 
 
 @router.get('/owners')
@@ -441,8 +482,11 @@ def create_owner(data:OwnerCreate, admin:AdminUser=Depends(_requires_admin),s:Se
         raise HTTPException(409, 'Email already registered')
     t=Tenant(name=data.business_name.strip(),primary_color='#A879DB')
     s.add(t);s.flush()
-    new_owner=User(tenant_id=t.id,name=data.owner_name.strip(),email=email,password_hash=passwords.hash(data.temporary_password),role='owner',room='')
+    new_owner=User(tenant_id=t.id,name=data.owner_name.strip(),email=email,password_hash=passwords.hash(require_strong(data.temporary_password)),role='owner',room='')
     s.add(new_owner);s.flush()
+    from phone_auth import assign_login_phone, strict_phone_login
+    if data.owner_phone.strip():assign_login_phone(s,new_owner,data.owner_phone)
+    elif strict_phone_login():raise HTTPException(422,'Owner mobile number is required.')
     if V3_AVAILABLE:
         # COME.in V14+ recognizes this flag in its first-login password-change flow.
         v3_put(s,t.id,'onboarding',new_owner.id,{'must_change':True, 'expires':(utcnow()+timedelta(hours=72)).timestamp()})
@@ -529,14 +573,13 @@ def update_subscription(tenant_id:int,data:SubscriptionIn,admin:AdminUser=Depend
     _tenant(s,tenant_id)
     if data.trial_until and not re.fullmatch(r'\d{4}-\d{2}-\d{2}',data.trial_until):raise HTTPException(422,'Trial date must be YYYY-MM-DD')
     row=_subscription(s,tenant_id)
-    if data.price_per_resident != STAYSYNC_FIXED_RESIDENT_RATE:
-        raise HTTPException(422,'Only the INR 39 per billable person plan is available')
+    # Price is centrally managed through the direct subscription ledger; legacy field is ignored.
     if data.status == 'active' and os.getenv('TRIAL_ENFORCEMENT_ENABLED','false').lower() == 'true':
         from subscription_phase3 import active_paid_until
         until = active_paid_until(s, tenant_id)
         if not until or until < datetime.now(timezone.utc).date().isoformat():
             raise HTTPException(409, 'Verified subscription payment required before activating access')
-    row.price_per_resident=STAYSYNC_FIXED_RESIDENT_RATE;row.status=data.status;row.trial_until=data.trial_until;row.billing_notes=data.billing_notes
+    row.status=data.status;row.trial_until=data.trial_until;row.billing_notes=data.billing_notes
     _audit(s,admin,'update_subscription',f'tenant:{tenant_id}')
     s.commit();return _owner_out(s,_tenant(s,tenant_id))['subscription']
 
@@ -544,37 +587,17 @@ def update_subscription(tenant_id:int,data:SubscriptionIn,admin:AdminUser=Depend
 @router.post('/owners/{tenant_id}/invoices', status_code=201)
 def create_invoice(tenant_id:int,data:InvoicePeriodIn,admin:AdminUser=Depends(_requires_admin),s:Session=Depends(db)):
     tenant=_tenant(s,tenant_id)
-    # Phase 3: one invoice per PG and month across the two ledgers.
-    # Do not bypass this guard when the QR billing database is missing/inaccessible.
-    from pathlib import Path as _Path
-    ss_db=_Path(os.getenv('STAYSYNC_SUBSCRIPTION_DB','./staysync_subscriptions.db'))
-    if not ss_db.is_file():
-        raise HTTPException(503,'QR billing ledger unavailable; legacy invoice issuance paused')
-    try:
-        with sqlite3.connect(str(ss_db),timeout=20) as ss_conn:
-            already=ss_conn.execute('SELECT 1 FROM ss_invoices WHERE owner_id=? AND period=?',
-                                    (str(tenant_id),data.period)).fetchone()
-    except sqlite3.Error as exc:
-        raise HTTPException(503,'QR billing ledger unavailable; cannot guarantee unique invoice') from exc
-    if already:
-        raise HTTPException(409,'QR subscription invoice already exists for owner/month')
-    if s.scalar(select(SubscriptionInvoice).where(SubscriptionInvoice.tenant_id==tenant_id,SubscriptionInvoice.period==data.period)):
-        raise HTTPException(409,'Invoice already exists for this owner and month')
+    from main import subscription_store
+    from subscription_phase3 import legacy_invoice_exists
+    from direct_upi import IST
+    if data.period > datetime.now(IST).strftime("%Y-%m"):raise HTTPException(422,"Future invoice issuance is not supported")
     sub=_subscription(s,tenant_id)
-    if sub.status in ('trial','paused','cancelled'):
-        raise HTTPException(409,'Activate subscription to generate a billable invoice')
-    from staysync_subscriptions import calculate_invoice
-    cnt=_owner_counts(s,tenant)['billable_residents']
-    owners=_billable_owner_count(s,tenant_id)
-    amounts=calculate_invoice(cnt,owners)
-    subtotal=Decimal(amounts['subtotal_cents']) / 100
-    gst=Decimal(amounts['gst_cents']) / 100
-    total=Decimal(amounts['amount_cents']) / 100
-    i=SubscriptionInvoice(tenant_id=tenant_id,period=data.period,billable_residents=cnt,
-      billable_owners=owners,unit_rate=STAYSYNC_FIXED_RESIDENT_RATE,subtotal=subtotal,
-      gst_rate_bps=amounts['gst_basis_points'],gst_amount=gst,total_amount=total,status='draft')
-    s.add(i);s.flush();_audit(s,admin,'create_invoice',f'invoice:{i.id}');s.commit()
-    return _invoice_out(i)
+    if sub.status in ('paused','cancelled'):raise HTTPException(409,'Subscription is paused or cancelled')
+    counts=_owner_counts(s,tenant)
+    try:
+        if any(i['period']==data.period for i in subscription_store.invoices(str(tenant_id))):raise ValueError('Invoice already exists')
+        return subscription_store.issue_invoice(str(tenant_id),data.period,counts['total_beds'],counts['billable_residents'],legacy_guard=legacy_invoice_exists,owners=_billable_owner_count(s,tenant_id))
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
 
 
 def _invoice_out(i):
@@ -612,7 +635,7 @@ def audit(admin:AdminUser=Depends(_requires_admin),s:Session=Depends(db)):
 
 def install_schema():
     # Creates only new tables. Existing tenant/room/resident schemas are untouched.
-    Base.metadata.create_all(engine, tables=[AdminUser.__table__,PGProperty.__table__,RoomAssignment.__table__,ResidentAssignment.__table__,Subscription.__table__,SubscriptionInvoice.__table__,ResidentBillingOverride.__table__,AdminAudit.__table__,PlatformUserAccess.__table__])
+    Base.metadata.create_all(engine, tables=[AdminUser.__table__,AdminSession.__table__,PGProperty.__table__,RoomAssignment.__table__,ResidentAssignment.__table__,Subscription.__table__,SubscriptionInvoice.__table__,ResidentBillingOverride.__table__,AdminAudit.__table__,PlatformUserAccess.__table__])
     # Online additive migration. Do not recalculate or backfill historical bills.
     from sqlalchemy import inspect as _inspect, text as _text
     existing={x['name'] for x in _inspect(engine).get_columns('platform_subscription_invoices')}

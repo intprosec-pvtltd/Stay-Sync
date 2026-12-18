@@ -37,7 +37,7 @@ Color communitySenderColor(Object? id, Brightness brightness) {
 }
 
 String? communityRoleLabel(Object? role) => switch (role) {
-  'owner' => 'Owner', 'manager' => 'Manager', 'staff' => 'Staff', _ => null,
+  'owner' => 'Owner', 'manager' => 'Manager', 'staff' => 'Staff', 'short_stay_guest'=>'Short Stay guest', _ => null,
 };
 
 class ChatPage extends StatefulWidget {
@@ -305,6 +305,7 @@ class ChatPage extends StatefulWidget {
         onTap:()=>Navigator.pop(c,
         'unsend'))
       ],
+      if(m['author_role']=='short_stay_guest'&&app!.owner&&m['deleted']!=true)ListTile(leading:const Icon(Icons.shield_outlined),title:const Text('Moderate guest message'),onTap:()=>Navigator.pop(c,'unsend')),
       ListTile(leading:const Icon(Icons.delete_outline),
       title:const Text('Delete for me'),
       onTap:()=>Navigator.pop(c,
@@ -351,6 +352,10 @@ class ChatPage extends StatefulWidget {
       children:[
         if(a.owner)DropdownButton<int>(
           isDense:true,
+          isExpanded:true,
+          dropdownColor:Theme.of(context).appBarTheme.backgroundColor,
+          style:TextStyle(color:Theme.of(context).appBarTheme.foregroundColor,fontSize:15,fontWeight:FontWeight.w700),
+          iconEnabledColor:Theme.of(context).appBarTheme.foregroundColor,
           value:a.rows('properties').any((p)=>p['id']==communityPropertyId)?communityPropertyId:0,
           underline:const SizedBox.shrink(),
           items:a.rows('properties').where((p)=>p['archived']!=true).map((p)=>DropdownMenuItem<int>(value:p['id'] as int,child:Text('${p['name']}',overflow:TextOverflow.ellipsis))).toList(),
@@ -360,7 +365,7 @@ class ChatPage extends StatefulWidget {
         fontWeight:FontWeight.w800)),
         Text('Private community',
         style:TextStyle(fontSize:10,
-        color:secondaryText(context)))
+        color:Theme.of(context).appBarTheme.foregroundColor))
       ]))
     ]),
     actions:[
@@ -369,6 +374,8 @@ class ChatPage extends StatefulWidget {
         onPressed:()=>openPage(context,'notifications'),
         icon:Badge(
           isLabelVisible:a.rows('notifications').any((n)=>n['read']!=true),
+          backgroundColor:lavender,
+          textColor:plum,
           child:const Icon(Icons.notifications_none_outlined),
         ),
       ),

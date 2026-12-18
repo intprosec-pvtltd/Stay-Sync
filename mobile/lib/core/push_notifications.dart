@@ -81,10 +81,14 @@ class StaySyncPush {
   }
 
   static Future<void> initialize() async {
-    if (!configured) return;
     try {
-      await Firebase.initializeApp(options:const FirebaseOptions(
-        apiKey:_apiKey,appId:_appId,messagingSenderId:_senderId,projectId:_projectId));
+      if (Firebase.apps.isEmpty) {
+        if (configured) {
+          await Firebase.initializeApp(options:const FirebaseOptions(apiKey:_apiKey,appId:_appId,messagingSenderId:_senderId,projectId:_projectId));
+        } else {
+          await Firebase.initializeApp();
+        }
+      }
       _ready = true;
       await checkPermission();
       _channel.setMethodCallHandler((call) async {
@@ -99,7 +103,7 @@ class StaySyncPush {
         try { await _channel.invokeMethod('show',{'title':notification.title??'Stay Sync Manage','body':notification.body??'New PG update', 'destination':'notifications'}); }
         catch (_) { /* In-app alert remains available. */ }
       });
-    } catch (_) { /* Keep existing in-app notifications working without Firebase. */ }
+    } catch (_) { _ready = false; status.value = 'unconfigured'; debugPrint('Stay Sync push: Firebase initialization unavailable. Check client configuration.'); }
   }
 
   static Future<void> register(ApiClient client, String identity) async {
@@ -111,11 +115,10 @@ class StaySyncPush {
     _client=client;
     await checkPermission(client:client);
     if (client.token != session || _client != client) return;
-    if (!_ready) { _registeredIdentity=identity; return; }
+    if (!_ready) return;
     final initial = _initialMessage;
     _initialMessage = null;
     if (initial != null) _handleOpen(initial);
-    if(_registeredIdentity==identity)return;
     try {
       // Legacy FCM token is required by the current FastAPI push-device API.
       // ignore: deprecated_member_use
@@ -130,7 +133,7 @@ class StaySyncPush {
         if(active==null || active.token==null)return;
         try {await active.request('/v3/push-tokens',method:'POST',body:{'token':newToken,'platform':Platform.isIOS?'ios':'android'});}catch(_){ }
       });
-    } catch (_) { /* Registration will be retried next signed-in refresh. */ }
+    } catch (_) { debugPrint('Stay Sync push: device registration failed; retry on next active refresh.'); }
     } finally { _registering = false; }
   }
 

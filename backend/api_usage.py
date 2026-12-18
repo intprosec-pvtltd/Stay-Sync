@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, String
+from sqlalchemy import BigInteger, String, Float, ForeignKey, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from main import Base, SessionLocal
@@ -12,7 +12,7 @@ from main import Base, SessionLocal
 logger = logging.getLogger(__name__)
 PROVIDERS = {'twilio': 'sms', 'fcm': 'push', 'mailjet': 'email', 'resend': 'email',
              'smtp': 'email', 'google_maps': 'request', 'payment_gateway': 'transaction',
-             'digilocker': 'verification'}
+             'digilocker': 'verification', '2factor': 'sms', 'aws_ses': 'email', 'cashfree_secure_id': 'verification'}
 
 
 class UsageEvent(Base):
@@ -29,6 +29,29 @@ class UsageEvent(Base):
     tenant_id: Mapped[int | None]
     property_id: Mapped[int | None]
     customer_status: Mapped[str] = mapped_column(String(24))
+
+
+class ProviderConfig(Base):
+    __tablename__ = 'platform_api_provider_config'
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    category: Mapped[str] = mapped_column(String(40))
+    unit: Mapped[str] = mapped_column(String(30))
+    website: Mapped[str] = mapped_column(String(250), default='')
+    environment: Mapped[str] = mapped_column(String(16), default='production')
+    credential_ref: Mapped[str] = mapped_column(String(100), default='')
+    quota: Mapped[int | None] = mapped_column(BigInteger)
+    archived: Mapped[bool] = mapped_column(default=False)
+    description: Mapped[str] = mapped_column(String(500), default='')
+
+class UsageTiming(Base):
+    __tablename__ = 'platform_api_usage_timing'
+    usage_id: Mapped[int] = mapped_column(ForeignKey('platform_api_usage.id', ondelete='CASCADE'), primary_key=True)
+    latency_ms: Mapped[float] = mapped_column(Float)
+
+
+def provider_units(s):
+    return {**PROVIDERS, **{r.key:r.unit for r in s.scalars(select(ProviderConfig))}}
 
 
 class ProviderRate(Base):
@@ -49,20 +72,22 @@ class ProviderInvoice(Base):
 
 
 def record(provider, operation, outcome, *, user_id=None, property_id=None,
-           units=1, retry=False, session=None):
+           units=1, retry=False, session=None, latency_ms=None):
     """Record a provider attempt, excluding payloads, phone numbers and device tokens."""
-    if provider not in PROVIDERS or outcome not in {'accepted', 'delivered', 'failed'} or units < 1:
+    if outcome not in {'accepted', 'delivered', 'failed'} or units < 1:
         raise ValueError('Invalid provider usage')
     if session is not None:
-        return _add(session, provider, operation, outcome, user_id, property_id, units, retry)
+        return _add(session, provider, operation, outcome, user_id, property_id, units, retry, latency_ms)
     try:
         with SessionLocal.begin() as own:
-            _add(own, provider, operation, outcome, user_id, property_id, units, retry)
+            _add(own, provider, operation, outcome, user_id, property_id, units, retry, latency_ms)
     except Exception:
         logger.exception('Could not persist usage for provider=%s', provider)
 
 
-def _add(s, provider, operation, outcome, user_id, property_id, units, retry):
+def _add(s, provider, operation, outcome, user_id, property_id, units, retry, latency_ms):
+    if provider not in PROVIDERS and not s.get(ProviderConfig,provider):
+        raise ValueError('Unknown provider')
     from main import User
     from trial_api import state
     from v3_api import doc, meta
@@ -82,21 +107,24 @@ def _add(s, provider, operation, outcome, user_id, property_id, units, retry):
                      retry=retry, user_id=user.id if user else None, tenant_id=tenant_id,
                      property_id=property_id if user else None, customer_status=status)
     s.add(event)
+    if latency_ms is not None:
+        s.flush()
+        s.add(UsageTiming(usage_id=event.id,latency_ms=max(0,float(latency_ms))))
     return event
 
 
-_attribution = ContextVar('provider_attribution', default=('verification', None))
+_attribution = ContextVar('provider_attribution', default=('verification', None, None))
 
 
 @contextmanager
-def attribution(operation, user_id):
-    token = _attribution.set((operation, user_id))
+def attribution(operation, user_id, *, property_id=None):
+    token = _attribution.set((operation, user_id, property_id))
     try:
         yield
     finally:
         _attribution.reset(token)
 
 
-def record_attributed(provider, outcome):
-    operation, user_id = _attribution.get()
-    record(provider, operation, outcome, user_id=user_id)
+def record_attributed(provider, outcome, *, latency_ms=None):
+    operation, user_id, property_id = _attribution.get()
+    record(provider, operation, outcome, user_id=user_id, property_id=property_id, latency_ms=latency_ms)

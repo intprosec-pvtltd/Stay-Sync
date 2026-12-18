@@ -14,3 +14,6 @@ Pillow>=11.0,<13
 
 # Optional; required only when PUSH_ENABLED=1.
 firebase-admin>=6.5,<8
+
+qrcode[pil]>=8,<9
+reportlab>=4,<5

@@ -50,13 +50,17 @@ def activate_verified_payment(payment, admin_id):
     period=payment['period']
     if not isinstance(period,str) or not __import__('re').fullmatch(r'\d{4}-(0[1-9]|1[0-2])',period):
         raise ValueError('Invalid billing period')
-    paid_until=date(int(period[:4]),int(period[5:]),monthrange(int(period[:4]),int(period[5:]))[1]).isoformat()
+    end=payment.get('period_end',period)
+    if not __import__('re').fullmatch(r'\d{4}-(0[1-9]|1[0-2])',end) or end<period:raise ValueError('Invalid billing end')
+    start_index=int(period[:4])*12+int(period[5:])-1;end_index=int(end[:4])*12+int(end[5:])-1
+    if end_index-start_index not in (0,2,11):raise ValueError('Invalid subscription term')
+    paid_until=date(int(end[:4]),int(end[5:]),monthrange(int(end[:4]),int(end[5:]))[1]).isoformat()
     with SessionLocal() as s:
         existing=s.get(VerifiedSubscriptionActivation,payment['id'])
         if existing:
             return {'status':'activated','paid_until':existing.paid_until,'already_applied':True}
-        if legacy_invoice_exists(owner_id,period):
-            raise ValueError('Legacy invoice exists for same owner and period; reconciliation required')
+        for index in range(start_index,end_index+1):
+            if legacy_invoice_exists(owner_id,f'{index//12:04d}-{index%12+1:02d}'):raise ValueError('Legacy invoice exists within billing term; reconciliation required')
         _tenant(s,owner_id)
         other=s.scalar(select(VerifiedSubscriptionActivation).where(
             VerifiedSubscriptionActivation.tenant_id==owner_id,

@@ -126,8 +126,11 @@ def _fcm():
     try:
         firebase_admin.get_app()
     except ValueError:
-        raw=os.environ['FIREBASE_SERVICE_ACCOUNT_JSON']
-        firebase_admin.initialize_app(credentials.Certificate(json.loads(raw)))
+        raw=os.getenv('FIREBASE_SERVICE_ACCOUNT_JSON','')
+        if raw:
+            firebase_admin.initialize_app(credentials.Certificate(json.loads(raw)))
+        else:
+            firebase_admin.initialize_app(credentials.ApplicationDefault())
     return messaging
 
 def _process_job(session, job, messaging):
@@ -149,6 +152,7 @@ def _process_job(session, job, messaging):
         if delivery.status == 'sent': continue
         md=meta(session,alert.tenant_id,'alert_meta',alert.id)
         receipt_key = uuid.uuid4().hex
+        started=time.monotonic()
         try:
             messaging.send(messaging.Message(
                 token=device.token,
@@ -163,7 +167,7 @@ def _process_job(session, job, messaging):
         finally:
             event = record('fcm', 'notification', 'accepted' if delivery.status == 'sent' else 'failed',
                            user_id=device.user_id, property_id=md.get('property_id'),
-                           retry=delivery.attempts > 0, session=session)
+                           retry=delivery.attempts > 0, session=session, latency_ms=(time.monotonic()-started)*1000)
             if delivery.status == 'sent':
                 session.flush()
                 session.add(PushReceipt(key=receipt_key, usage_id=event.id))
@@ -198,7 +202,7 @@ _worker_started = False
 def start_push_worker():
     global _worker_started
     if _worker_started: return
-    if os.environ.get('PUSH_ENABLED') != '1' or not os.environ.get('FIREBASE_SERVICE_ACCOUNT_JSON'):
+    if os.environ.get('PUSH_ENABLED') != '1' or not (os.environ.get('FIREBASE_SERVICE_ACCOUNT_JSON') or os.environ.get('GOOGLE_APPLICATION_CREDENTIALS')):
         logger.info('Push delivery disabled until Firebase credentials are configured')
         return
     _worker_started=True

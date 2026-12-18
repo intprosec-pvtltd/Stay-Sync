@@ -191,7 +191,7 @@ def test_multi_pg_content_isolation_and_complaint_alerts():
     p2=create('property',{'name':'South House'},h)
     def invite(name,pid):
         mail=f'{name.lower().replace(chr(32), chr(45))}-{uuid.uuid4().hex}@test.pg'
-        r=req('POST','/v3/residents/invite',h,{'name':name,'email':mail,'phone':'9876543210','property_id':pid},201)
+        r=req('POST','/v3/residents/invite',h,{'name':name,'email':mail,'phone':'+12025550121' if pid==p1 else '+12025550122','property_id':pid},201)
         temp = r['temporary_password']
         first_session = login(mail, temp)
         req('POST', '/v3/password', first_session, {
@@ -235,13 +235,13 @@ def test_single_plan_rate_and_preserved_historical_invoice(tmp_path):
     from staysync_subscriptions import BillingStore
     store=BillingStore(str(tmp_path/'subscriptions.db'),str(tmp_path/'payment_files'))
     invoice=store.issue_invoice('owner-1','2026-11',beds=100,residents=2)
-    assert invoice['amount_cents']==13806
+    assert invoice['amount_cents']==5800
     assert invoice['bed_rate_cents']==0
     with pytest.raises(ValueError):
         store.set_pricing('admin',0,29)
-    assert store.set_pricing('admin',0,39)['resident_rate']=='39.00'
+    assert store.pricing()['slabs'][0]['rate']==2900
     # A snapshot of a previously issued bill cannot change when pricing changes.
     with store.connect() as db:
         db.execute('UPDATE ss_invoices SET amount_cents=5800 WHERE id=?',(invoice['id'],))
     assert store.issue_invoice('owner-1','2026-11',beds=100,residents=2)['amount_cents']==5800
-    assert store.issue_invoice('owner-1','2026-12',beds=100,residents=3)['amount_cents']==18408
+    assert store.issue_invoice('owner-1','2026-12',beds=100,residents=3)['amount_cents']==8700

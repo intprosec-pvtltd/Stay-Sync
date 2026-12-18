@@ -23,6 +23,11 @@ class _FeedbackReminderState extends State<FeedbackReminder> with WidgetsBinding
   bool _showing = false;
   String get _key => 'app_feedback.v1.${widget.account}';
 
+  ModalRoute<dynamic>? _route;
+  @override void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+  }
   @override
   void initState() {
     super.initState();
@@ -77,7 +82,7 @@ class _FeedbackReminderState extends State<FeedbackReminder> with WidgetsBinding
     _checkpoint();
     final prefs = _preferences!;
     if (!mounted || _showing || prefs.getBool('$_key.done') == true ||
-        ModalRoute.of(context)?.isCurrent != true) return;
+        _route?.isCurrent != true) return;
     final next = prefs.getInt('$_key.next');
     if (next == null ? _seconds < 600 : DateTime.now().millisecondsSinceEpoch < next) return;
     _showing = true;
@@ -101,7 +106,7 @@ class _FeedbackReminderState extends State<FeedbackReminder> with WidgetsBinding
 String feedbackAccount(AppController app) => '${app.profile['tenant']?['id'] ?? ''}.${app.profile['id']}';
 
 Future<void> showAppFeedback(BuildContext context) async {
-  final app = AppScope.of(context);
+  final app = AppScope.read(context);
   final account = feedbackAccount(app);
   var rating = 0;
   var comment = '';

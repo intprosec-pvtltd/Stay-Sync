@@ -1,4 +1,5 @@
 import '../../core/email_validation.dart';
+import '../auth/phone_verification.dart';
 import 'package:flutter/material.dart';
 import '../../app/controller.dart';
 import '../../core/design.dart';
@@ -34,6 +35,7 @@ class FieldSpec {
     FieldSpec('address',
     'Address',
     lines:2),
+    FieldSpec('floor_count','Floors above ground (0–100)',number:true),
     FieldSpec('upi',
     'UPI ID',
     required:false)
@@ -41,10 +43,8 @@ class FieldSpec {
   'room'=>const [
     FieldSpec('name',
     'Room number'),
-    // Free-text floor accepts Ground, Floor 4, Floor 10, Basement, etc.
-    // Filters in Rooms & beds will appear from actual saved room records.
     FieldSpec('floor',
-    'Floor (e.g. Ground, Floor 4)',
+    'Floor',
     defaultValue:'Ground'),
     FieldSpec('beds',
     'Bed capacity',
@@ -56,9 +56,9 @@ class FieldSpec {
     'Full name'),
     const FieldSpec('email',
     'Email'),
-    const FieldSpec('phone',
+    FieldSpec('phone',
     'Phone',
-    required:false),
+    required:kind=='staff'&&!editing),
     if(!editing)const FieldSpec('password',
     'Initial password',
     secret:true),
@@ -342,6 +342,21 @@ class EntityForm extends StatefulWidget {
     ]);
   }
 
+  Widget _floorField(AppController app){
+    final pg=app.find('properties',property);final count=(pg?['floor_count'] as num?)?.toInt();
+    final selected=controls['floor']!.text;
+    final legacy=widget.id!=null&&property==(widget.initial['property_id']??0)&&selected==widget.initial['floor'];
+    final options=<String>[if(count!=null)...['Ground',for(var i=1;i<=count;i++)'Floor $i']];
+    if(legacy&&selected.isNotEmpty&&!options.contains(selected))options.add(selected);
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      DropdownButtonFormField<String>(key:ValueKey('floor-$property-$count'),initialValue:options.contains(selected)?selected:null,isExpanded:true,
+        decoration:const InputDecoration(labelText:'Floor *'),items:options.map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),
+        onChanged:busy||options.isEmpty?null:(v)=>setState(()=>controls['floor']!.text=v??''),
+        validator:(v)=>v==null?'Set the property floor count and select a floor.':null),
+      if(count==null)const Padding(padding:EdgeInsets.only(top:8),child:Text('Set floors above ground in the property details before adding rooms.')),
+    ]);
+  }
+
   @override Widget build(BuildContext context){
     final app=AppScope.of(context);
     final properties=app.rows('properties').where((p)=>p[
@@ -373,12 +388,13 @@ class EntityForm extends StatefulWidget {
               controls['room']!.clear();
               controls['bed']!.text='0';
             }
+            if(widget.kind=='room'&&property!=v)controls['floor']!.text='Ground';
             property=v??-1;
           })),
           const SizedBox(height:16)
         ],
         for(final f in fields.where((f)=>widget.kind!='resident'||!{'room','bed'}.contains(f.key)))Padding(padding:const EdgeInsets.only(bottom:16),
-        child:f.options!=null?DropdownButtonFormField<String>(isExpanded:true,
+        child:widget.kind=='room'&&f.key=='floor'? _floorField(app):f.options!=null?DropdownButtonFormField<String>(isExpanded:true,
         initialValue:controls[
           f.key
         ]!.text,
@@ -404,9 +420,11 @@ class EntityForm extends StatefulWidget {
           }
           if(f.number&&num.tryParse(value)?.isFinite!=true)return 'Enter a number';
           if(f.key=='monthly_rent'&&(num.tryParse(value)??-1)<0)return 'Monthly rent cannot be negative';
+          if(f.key=='floor_count'&&(int.tryParse(value)==null||int.parse(value)<0||int.parse(value)>100))return 'Use a whole number from 0–100';
           if(f.key=='beds'&&((int.tryParse(value)??0)<1||(int.tryParse(value)??0)>100))return 'Use a whole number from 1–100';
           if(f.secret&&value.length<8)return 'Use at least 8 characters';
           if(f.key=='email')return emailError(value);
+          if(f.key=='phone'&&widget.kind=='staff'&&widget.id==null)return mobileError(context,value);
           return null;
         })),
         if(widget.kind=='resident') _residentAllocation(app),

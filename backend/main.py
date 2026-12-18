@@ -135,7 +135,7 @@ def current(request:Request,authorization:Optional[str]=Header(None),session:Ses
  if 'security_check' in globals():security_check(user,payload,authorization,session)
  if 'meta' in globals():
   onboarding=meta(session,user.tenant_id,'onboarding',user.id)
-  if onboarding.get('must_change') and request.url.path not in ('/api/v3/state','/api/v3/password','/api/v3/logout'):
+  if onboarding.get('must_change') and request.url.path not in ('/api/v3/state','/api/v3/password','/api/v3/logout','/api/v3/login-status'):
    raise HTTPException(403,'Change your temporary password before using the app.')
  return user
 def role(u,*roles):
@@ -150,14 +150,17 @@ def invoice_out(i):return dict(id=i.id,resident_id=i.resident_id,period=i.period
 def health():return {'status':'ok','version':'0.1.0'}
 @app.post('/api/login')
 def login(data:Credentials,session:Session=Depends(db)):
+ from phone_auth import strict_phone_login
+ if strict_phone_login():raise HTTPException(410,'Sign in using your mobile number and password.')
  u=session.scalar(select(User).where(User.email==data.email.strip().lower()))
- # Verified phone login is available only on /api/v3/phone/login (rate limited).
- if not u or not passwords.verify(data.password,u.password_hash):raise HTTPException(401,'Invalid credentials')
+ return issue_login(u,data.password,session)
+def issue_login(u,password,session):
+ if not u or not passwords.verify(password,u.password_hash):raise HTTPException(401,'Invalid credentials')
  if not _platform_user_enabled(session,u.id):raise HTTPException(403,'Account disabled by platform administrator')
  if 'meta' in globals():
   onboard=meta(session,u.tenant_id,'onboarding',u.id)
   if onboard.get('must_change') and onboard.get('expires',0)<datetime.now(timezone.utc).timestamp():raise HTTPException(403,'Temporary password expired. Request new access from your PG owner.')
- token=jwt.encode({'sub':str(u.id),'tenant':u.tenant_id,'iat':datetime.now(timezone.utc).timestamp(),'jti':os.urandom(16).hex(),'exp':datetime.now(timezone.utc)+timedelta(hours=8)},SECRET,algorithm='HS256')
+ token=jwt.encode({'sub':str(u.id),'tenant':u.tenant_id,'iat':datetime.now(timezone.utc).timestamp(),'jti':os.urandom(16).hex(),'exp':datetime.now(timezone.utc)+timedelta(hours=24)},SECRET,algorithm='HS256')
  return {'token':token,'user':{'id':u.id,'name':u.name,'role':u.role,'room':u.room},'tenant_id':u.tenant_id}
 @app.get('/api/me')
 def me(u:User=Depends(current),session:Session=Depends(db)):
@@ -308,7 +311,8 @@ def start_staysync_trial_reminders():
 
 # STAYSYNC_PHASE2_SUBSCRIPTION_MOUNT
 from subscription_integration import mount_subscription_router
-app.state.subscription_store = mount_subscription_router()
+subscription_store = mount_subscription_router()
+app.state.subscription_store = subscription_store
 
 from feature_control import router as feature_control_router
 app.include_router(feature_control_router)
@@ -325,11 +329,28 @@ from customer_support import router as support_router, customer_router
 app.include_router(api_cost_router)
 app.include_router(support_router)
 app.include_router(customer_router)
+from account_assistance import customer as assistance_customer, admin as assistance_admin, start_expiry_worker
+app.include_router(assistance_customer)
+app.include_router(assistance_admin)
+from api_monitoring import router as api_monitoring_router
+app.include_router(api_monitoring_router)
+from help_extensions import customer as help_customer, admin as help_admin
+app.include_router(help_customer)
+app.include_router(help_admin)
 Base.metadata.create_all(engine)
+
+@app.on_event('startup')
+def start_staysync_assistance_expiry():
+    start_expiry_worker()
 
 # Additive short stay module (disabled until platform admin opts in).
 from short_stay import router as short_stay_router, integration as short_stay_integration, admin_router as short_stay_admin
 app.include_router(short_stay_router)
 app.include_router(short_stay_integration)
 app.include_router(short_stay_admin)
+Base.metadata.create_all(engine)
+
+# Restore the property-link API expected by Explore and the existing owner dashboard.
+from explore_bridge import router as explore_bridge_router
+app.include_router(explore_bridge_router)
 Base.metadata.create_all(engine)

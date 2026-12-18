@@ -1,3 +1,4 @@
+import '../../core/managed_dialog.dart';
 import '../../core/localization.dart';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
@@ -102,7 +103,7 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
     if (mime.isEmpty) return;
     setState(() => uploading = true);
     try {
-      await AppScope.of(context).api.upload(
+      await AppScope.read(context).api.upload(
         '/identity/proofs', selected.name, selected.bytes!, mime);
       if (!mounted) return;
       await refresh();
@@ -123,7 +124,7 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
 
   Future<void> view(Map<String, dynamic> proof) async {
     try {
-      final bytes = await AppScope.of(context).api
+      final bytes = await AppScope.read(context).api
           .download('/identity/proofs/${proof['id']}/file');
       if (!mounted) return;
       if ('${proof['mime']}'.startsWith('image/')) {
@@ -157,7 +158,7 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
     if (loading || latest?['id'] != proof['id'] || proof['status'] != 'pending') return;
     final noteController = TextEditingController();
     try {
-      final accepted = await showDialog<bool>(context: context,
+      final accepted = await showManagedDialog<bool>(context: context,
         builder: (ctx) => AlertDialog(
           title: Text(decision == 'approved' ? 'Approve document?' : 'Reject document?'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -183,7 +184,7 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
           ],
         ));
       if (accepted != true || !mounted) return;
-      await AppScope.of(context).api.request(
+      await AppScope.read(context).api.request(
         '/identity/proofs/${proof['id']}/review', method: 'POST',
         body: {'decision': decision, 'note': noteController.text.trim()});
       await refresh();
@@ -289,7 +290,7 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
     }
     setState(()=>portraitLoading=true);
     try{
-      await AppScope.of(context).api.upload('/identity/portrait',selected.name,
+      await AppScope.read(context).api.upload('/identity/portrait',selected.name,
         selected.bytes!,selected.extension?.toLowerCase()=='png'?'image/png':'image/jpeg');
       await refresh();
       if(mounted)await AppScope.of(context).refresh();
@@ -330,7 +331,7 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
   Future<void> viewPortrait() async {
     if(portrait==null)return;
     try{
-      final bytes=await AppScope.of(context).api.download('/identity/portrait/${portrait!['id']}/file');
+      final bytes=await AppScope.read(context).api.download('/identity/portrait/${portrait!['id']}/file');
       if(!mounted)return;
       await _previewImage(bytes, 'Resident photograph');
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Cannot open photograph.')));}
@@ -345,7 +346,7 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
         FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirm'))]));
     if(confirmed!=true||!mounted)return;
     try{
-      await AppScope.of(context).api.request('/identity/portrait/${portrait!['id']}/review',
+      await AppScope.read(context).api.request('/identity/portrait/${portrait!['id']}/review',
         method:'POST',body:{'decision':decision,'note':''});
       await refresh();
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Unable to review photograph.')));}

@@ -25,7 +25,7 @@ void main() {
     app.data={};
     expect(app.effectiveThemeMode,ThemeMode.light);
   });
-  testWidgets('known mobile hides activation; another number shows it', (tester) async {
+  testWidgets('activation is never shown for known or new mobile numbers', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final app=AppController(client:ApiClient(baseUrl:'http://qa.example'));
     addTearDown(app.dispose);
@@ -37,10 +37,30 @@ void main() {
     expect(find.text('Activate mobile login'),findsNothing);
     await tester.enterText(find.byType(TextFormField).first,'9876543211');
     await tester.pump();
-    expect(find.text('Activate mobile login'),findsOneWidget);
+    expect(find.text('Activate mobile login'),findsNothing);
     await tester.enterText(find.byType(TextFormField).first,'9876543210');
     await tester.pump();
     expect(find.text('Activate mobile login'),findsNothing);
+  });
+  testWidgets('registration fields follow owner signup order', (tester) async {
+    final app=AppController();
+    addTearDown(app.dispose);
+    tester.view.physicalSize=const Size(420,850);
+    tester.view.devicePixelRatio=1;
+    addTearDown(() { tester.view.resetPhysicalSize(); tester.view.resetDevicePixelRatio(); });
+    await tester.pumpWidget(AppScope(controller:app,child:const MaterialApp(home:RegistrationScreen())));
+    final fields=tester.widgetList<TextField>(find.byType(TextField)).toList();
+    expect(fields.map((field)=>field.decoration?.hintText).toList(), [
+      'Full Name','Email','Mobile number','Password','Confirm Password','Property Name',
+    ]);
+    expect(fields.map((field)=>field.textInputAction).toList(), [
+      TextInputAction.next,TextInputAction.next,TextInputAction.next,
+      TextInputAction.next,TextInputAction.next,TextInputAction.done,
+    ]);
+    expect(fields[3].obscureText,isTrue);
+    expect(fields[4].obscureText,isTrue);
+    expect(fields[5].obscureText,isFalse);
+    expect(tester.takeException(),isNull);
   });
   test('verified hints persist separately per backend', () async {
     SharedPreferences.setMockInitialValues({});

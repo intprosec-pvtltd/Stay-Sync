@@ -65,21 +65,23 @@ class Attribution extends StatelessWidget {
   actions;
   final Future<void> Function()? refresh;
   @override Widget build(BuildContext context){
-    final list=ListView(padding:const EdgeInsets.fromLTRB(20,
-    8,
-    20,
+    final dark=Theme.of(context).brightness==Brightness.dark;
+    final list=ListView(padding:const EdgeInsets.fromLTRB(18,
+    14,
+    18,
     30),
     physics:const AlwaysScrollableScrollPhysics(),
     children:[
       if(subtitle!=null)Padding(padding:const EdgeInsets.only(bottom:18),
       child:Text(tr(context,subtitle!),
       style:TextStyle(color:secondaryText(context),
-      fontSize:12))),
+      fontSize:14,height:1.45))),
       ...children
     ]);
-    return Scaffold(appBar:AppBar(toolbarHeight: title.isEmpty && Theme.of(context).brightness == Brightness.dark ? 48 : null, title:Text(tr(context,title),
+    return Scaffold(backgroundColor:dark?Theme.of(context).scaffoldBackgroundColor:workspaceBackground,appBar:AppBar(toolbarHeight: title.isEmpty ? 48 : null, title:Text(tr(context,title),
+    maxLines:1,overflow:TextOverflow.ellipsis,
     style:const TextStyle(fontWeight:FontWeight.w800,
-    fontSize:21)),
+    fontSize:22)),
     actions:[
       ...actions,
       if (title != 'Notifications')
@@ -91,6 +93,8 @@ class Attribution extends StatelessWidget {
             onPressed:()=>openPage(bellContext,'notifications'),
             icon:Badge(
               isLabelVisible:unread>0,
+              backgroundColor:lavender,
+              textColor:plum,
               label:Text(unread>99?'99+':'$unread'),
               child:const Icon(Icons.notifications_none_outlined),
             ),
@@ -113,7 +117,7 @@ class Attribution extends StatelessWidget {
   final VoidCallback? onTap;
   @override Widget build(BuildContext context)=>Card(margin:const EdgeInsets.only(bottom:12),
   child:InkWell(onTap:onTap,
-  borderRadius:BorderRadius.circular(22),
+  borderRadius:BorderRadius.circular(16),
   child:Padding(padding:padding,
   child:child)));
 } class SectionTitle extends StatelessWidget {
@@ -130,8 +134,8 @@ class Attribution extends StatelessWidget {
   bottom:10),
   child:Row(children:[
     Expanded(child:Text(tr(context,text),
-    style:const TextStyle(fontSize:16,
-    fontWeight:FontWeight.w800))),
+    style:const TextStyle(fontSize:17,
+    fontWeight:FontWeight.w700))),
     if(action!=null)TextButton(onPressed:action,
     child:Text(tr(context,label)))
   ]));
@@ -147,12 +151,19 @@ class Attribution extends StatelessWidget {
       'approved',
       'resolved',
       'restored',
-      'normal'
+      'normal',
+      'closed',
+      'completed',
+      'active',
+      'success'
     ].contains(status.toLowerCase());
     final red=[
       'rejected',
       'overdue',
-      'submitted'
+      'submitted',
+      'failed',
+      'revoked',
+      'expired'
     ].contains(status.toLowerCase());
     final dark=Theme.of(context).brightness==Brightness.dark;
     final color=dark?(good?const Color(0xFF82E0BE):red?const Color(0xFFFFB4BB):const Color(0xFFFFCB99)):(good?successGreen:red?const Color(0xFFB94D64):const Color(0xFFAE7148));
@@ -162,8 +173,8 @@ class Attribution extends StatelessWidget {
     borderRadius:BorderRadius.circular(8)),
     child:Text(tr(context,status.replaceAll('_',
     ' ')),
-    style:TextStyle(fontSize:10,
-    fontWeight:FontWeight.w800,
+    style:TextStyle(fontSize:12,
+    fontWeight:FontWeight.w700,
     color:color)));
   }
 } class HeroCard extends StatelessWidget {
@@ -182,10 +193,10 @@ class Attribution extends StatelessWidget {
   @override Widget build(BuildContext context)=>Container(margin:const EdgeInsets.symmetric(vertical:12),
   width:double.infinity,
   padding:const EdgeInsets.all(23),
-  decoration:BoxDecoration(borderRadius:BorderRadius.circular(25),
+  decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),
   gradient:const LinearGradient(colors:[
     plum,
-    Color(0xFF8C5A9B)
+    Color(0xFF58366C)
   ],
   begin:Alignment.topLeft,
   end:Alignment.bottomRight)),
@@ -226,16 +237,16 @@ class Attribution extends StatelessWidget {
     decoration:BoxDecoration(color:lavender.withValues(alpha:.17),
     borderRadius:BorderRadius.circular(13)),
     child:Icon(icon,
-    color:lavender,
+    color:Theme.of(context).colorScheme.primary,
     size:22)),
     const SizedBox(width:13),
     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
     children:[
       Text(tr(context,title),
       style:const TextStyle(fontWeight:FontWeight.w800,
-      fontSize:13)),
+      fontSize:15)),
       if(subtitle.isNotEmpty)Text(tr(context,subtitle),
-      style:TextStyle(fontSize:11,
+      style:TextStyle(fontSize:13,height:1.4,
       color:secondaryText(context)))
     ])),
     const Icon(Icons.chevron_right,
@@ -370,4 +381,40 @@ String value) async {
   await Clipboard.setData(ClipboardData(text:value));
   if(context.mounted)feedback(context,
   'Copied');
+}
+
+/// Consistent introduction for task-oriented support screens. No network state.
+class WorkspaceIntro extends StatelessWidget {
+  const WorkspaceIntro({super.key, required this.icon, required this.title,
+    required this.description, this.child});
+  final IconData icon;
+  final String title, description;
+  final Widget? child;
+  @override
+  Widget build(BuildContext context) {
+    final theme=Theme.of(context);
+    final colors=theme.colorScheme;
+    return Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Container(width:46,height:46,decoration:BoxDecoration(color:colors.primary.withValues(alpha:.10),borderRadius:BorderRadius.circular(12)),child:Icon(icon,color:colors.primary,size:24)),
+        const SizedBox(width:12),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(title,style:theme.textTheme.titleLarge),const SizedBox(height:5),
+          Text(description,style:theme.textTheme.bodyMedium?.copyWith(color:secondaryText(context)))
+        ])),
+      ]),
+      if(child!=null)...[const SizedBox(height:18),child!]
+    ]));
+  }
+}
+
+/// A compact, accessible filter which does not wrap across the screen.
+class CompactFilter<T> extends StatelessWidget {
+  const CompactFilter({super.key,required this.value,required this.options,required this.onChanged,this.label='Filter',this.labelFor});
+  final T value; final List<T> options; final ValueChanged<T> onChanged; final String label; final String Function(T)? labelFor;
+  @override Widget build(BuildContext context)=>DropdownButtonFormField<T>(
+    key:ValueKey('$label-$value'),initialValue:value,isExpanded:true,
+    decoration:InputDecoration(labelText:label,prefixIcon:const Icon(Icons.filter_list_rounded),isDense:true),
+    items:options.map((v)=>DropdownMenuItem<T>(value:v,child:Text(labelFor?.call(v)??v.toString(),overflow:TextOverflow.ellipsis))).toList(),
+    onChanged:(v){if(v!=null)onChanged(v);});
 }

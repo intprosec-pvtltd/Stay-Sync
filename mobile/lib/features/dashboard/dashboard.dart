@@ -4,6 +4,7 @@ import '../../app/controller.dart';
 import '../../app/router.dart';
 import '../../core/design.dart';
 import '../../core/app_theme.dart';
+import '../management/property_reviews.dart';
 String comeinGreeting(DateTime now) {
   final hour = now.hour;
   if (hour < 12) return 'Good morning';
@@ -57,6 +58,21 @@ class _DashboardState extends State<Dashboard> {
     ],
     children:[
       const OfficialBrand(width:155),
+      Text(app.owner?'${tr(context,'YOUR PORTFOLIO')} · ${app.period}':app.staff?tr(context,'YOUR ASSIGNED WORK'):tr(context,'WELCOME HOME'),
+      style:TextStyle(color:secondaryText(context),
+      fontSize:12,
+      letterSpacing:1.0,
+      fontWeight:FontWeight.w800)),
+      const SizedBox(height:7),
+      Text('${tr(context,comeinGreeting(DateTime.now()))}, ${'${app.profile['name']}'.split(' ').first}.',
+      style:const TextStyle(fontSize:27,
+      fontWeight:FontWeight.w900)),
+      const SizedBox(height:7),
+      if(!app.owner)Text('${app.profile['tenant']?['name']} · ${app.profile['room']??'Room not assigned'}',
+      style:TextStyle(fontSize:14,
+      color:secondaryText(context))),
+      const SizedBox(height:14),
+      if(const {'owner','manager','resident'}.contains(app.profile['role']))FeatureTile(title:app.profile['role']=='resident'?'Review your PG':'Property reviews',subtitle:'Accommodation feedback',icon:Icons.reviews_outlined,onTap:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const PropertyReviewsPage()))),
       const SizedBox(height:22),
       if(app.profile['role']=='owner') Padding(
         padding:const EdgeInsets.only(bottom:14),
@@ -67,19 +83,6 @@ class _DashboardState extends State<Dashboard> {
           onTap:()=>openPage(context,'ownerSubscription'),
         ),
       ),
-      Text(app.owner?'${tr(context,'YOUR PORTFOLIO')} · ${app.period}':app.staff?tr(context,'YOUR ASSIGNED WORK'):tr(context,'WELCOME HOME'),
-      style:TextStyle(color:secondaryText(context),
-      fontSize:10,
-      letterSpacing:1.4,
-      fontWeight:FontWeight.w800)),
-      const SizedBox(height:7),
-      Text('${tr(context,comeinGreeting(DateTime.now()))}, ${'${app.profile['name']}'.split(' ').first}.',
-      style:const TextStyle(fontSize:27,
-      fontWeight:FontWeight.w900)),
-      const SizedBox(height:7),
-      Text(app.owner?'A good day starts with everything in place.':'${app.profile['tenant']?['name']} · ${app.profile['room']??'Room not assigned'}',
-      style:TextStyle(fontSize:12,
-      color:secondaryText(context))),
       if(!app.owner && !app.staff) Padding(
         padding: const EdgeInsets.only(top: 12),
         child: FeatureTile(
@@ -124,7 +127,7 @@ class _DashboardState extends State<Dashboard> {
       'complaints'),
       child:const Text('View assigned tasks')))else HeroCard(label:app.owner?'Rent collected':'Your rent balance',
       value:app.owner && !showRent ? '₹ •••••' : inr(app.owner?collected:billed-collected),
-      detail:app.owner?'${billed==0?0:(collected/billed*100).round()}% collected · ${inr(billed-collected)} outstanding':tr(context,inv.isEmpty?'No invoices yet':'Pay directly to your PG owner'),
+      detail:app.owner?'${billed==0?0:(collected/billed*100).round()}% collected · ${showRent?inr(billed-collected):'₹ •••••'} outstanding':tr(context,inv.isEmpty?'No invoices yet':'Pay directly to your PG owner'),
       trailing:app.owner?IconButton(tooltip:showRent?'Hide financial amounts':'Show financial amounts',
         onPressed:()=>setState(()=>showRent=!showRent),
         icon:Icon(showRent?Icons.visibility_off_outlined:Icons.visibility_outlined,color:Colors.white)):null,
@@ -156,7 +159,7 @@ class _DashboardState extends State<Dashboard> {
       children:[
         _metric(context,
         'Rent pending',
-        inr(billed-collected),
+        showRent?inr(billed-collected):'₹ •••••',
         Icons.schedule,
         'dues'),
         _metric(context,
@@ -200,13 +203,13 @@ class _DashboardState extends State<Dashboard> {
   String label,
   String value,
   IconData icon,
-  String route)=>SizedBox(width:(MediaQuery.sizeOf(context).width-52)/2,
+  String route)=>SizedBox(width:MediaQuery.sizeOf(context).width<350 || MediaQuery.textScalerOf(context).scale(14)>19 ? MediaQuery.sizeOf(context).width-36 : (MediaQuery.sizeOf(context).width-48)/2,
   child:Surface(onTap:()=>openPage(context,
   route),
   child:Column(crossAxisAlignment:CrossAxisAlignment.start,
   children:[
     Icon(icon,
-    color:lavender),
+    color:Theme.of(context).colorScheme.primary),
     const SizedBox(height:14),
     Text(value,
     style:const TextStyle(fontWeight:FontWeight.w900,
@@ -214,7 +217,7 @@ class _DashboardState extends State<Dashboard> {
     const SizedBox(height:4),
     Text(tr(context,label),
     style:TextStyle(color:secondaryText(context),
-    fontSize:11))
+    fontSize:13))
   ])));
 } class FeatureMenu extends StatelessWidget {
   const FeatureMenu({
@@ -249,19 +252,16 @@ class _DashboardState extends State<Dashboard> {
       ('staff',
       'Team & staff',
       Icons.badge_outlined),
-      if(app.profile['role']=='owner')('shortStay','Short Stay Requests',Icons.calendar_month_outlined),
+      if(shortStayEnabled && app.profile['role']=='owner')('shortStay','Short Stay Requests',Icons.calendar_month_outlined),
       ('booking',
       'Bookings & allocation',
       Icons.book_online_outlined),
-      ('joiningCode',
-      'Resident joining code',
-      Icons.key_outlined),
       ('paymentMethods',
       'UPI & bank details',
       Icons.account_balance_outlined),
       if(app.profile['role']=='owner')(
       'ownerSubscription',
-      'My subscription · ₹39',
+      'My subscription',
       Icons.receipt_long_outlined)
     ]:<(String,
     String,
@@ -293,30 +293,24 @@ class _DashboardState extends State<Dashboard> {
       'Profile & settings',
       Icons.settings_outlined)
     ]);
-    return PageBody(title:app.owner?'Manage your PG':'My PG Life',
-    subtitle:'Everything you need, in one place.',
-    children:[
-      Wrap(spacing:12,
-      runSpacing:0,
-      children:[
-        for(final e in entries)SizedBox(width:(MediaQuery.sizeOf(context).width-52)/2,
-        child:Surface(onTap:()=>openPage(context,
-        e.$1),
-        child:Column(crossAxisAlignment:CrossAxisAlignment.start,
-        children:[
-          Icon(e.$3,
-          color:lavender,
-          size:27),
-          const SizedBox(height:14),
-          Text(tr(context,e.$2),
-          style:const TextStyle(fontWeight:FontWeight.w800,
-          fontSize:13)),
-          const SizedBox(height:8),
-          Text(tr(context,'Open →'),
-          style:TextStyle(color:secondaryText(context),
-          fontSize:11))
-        ])))
-      ])
-    ]);
+    return Scaffold(
+      backgroundColor:Theme.of(context).brightness==Brightness.dark?Theme.of(context).scaffoldBackgroundColor:workspaceBackground,
+      body:SafeArea(bottom:false,child:LayoutBuilder(builder:(context,constraints){
+        final columns=constraints.maxWidth>=700?3:2;
+        final width=(constraints.maxWidth-36-(columns-1)*12)/columns;
+        return ListView(padding:const EdgeInsets.fromLTRB(18,18,18,24),children:[
+          Text(tr(context,app.owner?'Manage your PG':'My PG Life'),style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800)),
+          const SizedBox(height:16),
+          Wrap(spacing:12,runSpacing:0,children:[
+            for(final e in entries)SizedBox(width:width,child:Surface(onTap:()=>openPage(context,e.$1),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Icon(e.$3,color:Theme.of(context).colorScheme.primary,size:27),
+              const SizedBox(height:14),
+              Text(tr(context,e.$2),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:13)),
+              const SizedBox(height:8),
+              Text(tr(context,'Open →'),style:TextStyle(color:secondaryText(context),fontSize:11))
+            ])))
+          ])
+        ]);
+      })));
   }
 }

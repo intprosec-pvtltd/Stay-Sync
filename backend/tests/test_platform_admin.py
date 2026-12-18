@@ -27,7 +27,7 @@ def test_platform_admin_isolated_and_billing(tmp_path, monkeypatch):
     assert c.post('/api/platform/auth/login',json={'email':'admin@test.local','password':'bad'}).status_code==401
     token=c.post('/api/platform/auth/login',json={'email':'admin@test.local','password':'different-very-secure-password'}).json()['access_token']
     auth={'Authorization':'Bearer '+token}
-    r=c.post('/api/platform/owners',headers=auth,json={'business_name':'My PG Group','owner_name':'Owner Example','owner_email':'owner@example.test','temporary_password':'long-temporary-password'})
+    r=c.post('/api/platform/owners',headers=auth,json={'business_name':'My PG Group','owner_name':'Owner Example','owner_email':'owner@example.test','temporary_password':'Long-temporary-Password9!'})
     assert r.status_code==201,r.text
     tid=r.json()['id']
     p1=c.post(f'/api/platform/owners/{tid}/properties',headers=auth,json={'name':'North Campus PG','address':'North street'})
@@ -56,17 +56,15 @@ def test_platform_admin_isolated_and_billing(tmp_path, monkeypatch):
     assert properties_by_id[p1.json()['id']]['residents']==1
     assert properties_by_id[p2.json()['id']]['beds']==3
     assert properties_by_id[p2.json()['id']]['residents']==0
-    assert detail['subscription']['estimated_monthly']=='92.04'
-    assert c.post(f'/api/platform/owners/{tid}/invoices',headers=auth,json={'period':'2026-11'}).status_code==409  # trial
-    assert c.put(f'/api/platform/owners/{tid}/subscription',headers=auth,json={'price_per_resident':'39.00','status':'active','trial_until':'','billing_notes':'launch offer'}).status_code==200
+    assert detail['subscription']['estimated_monthly']=='29.00'
+    assert c.put(f'/api/platform/owners/{tid}/subscription',headers=auth,json={'price_per_resident':'29.00','status':'active','trial_until':'','billing_notes':'launch offer'}).status_code==200
+    active=c.get(f'/api/platform/owners/{tid}',headers=auth).json()['subscription']
+    assert active['effective_status']=='paid' and 'paid_until' in active
     i=c.post(f'/api/platform/owners/{tid}/invoices',headers=auth,json={'period':'2026-11'})
     assert i.status_code==201,i.text
-    assert i.json()['subtotal']=='78.00' and i.json()['gst_amount']=='14.04' and i.json()['total']=='92.04' and i.json()['billable_residents']==1
+    assert i.json()['amount_cents']==2900 and i.json()['residents']==1
     assert c.post(f'/api/platform/owners/{tid}/invoices',headers=auth,json={'period':'2026-11'}).status_code==409
-    assert c.post(f'/api/platform/invoices/{i.json()["id"]}/issue',headers=auth).status_code==200
-    paid=c.post(f'/api/platform/invoices/{i.json()["id"]}/confirm-manual-payment',headers=auth,json={'payment_reference':'VERIFIED-UTR-0001'})
-    assert paid.status_code==200 and paid.json()['status']=='paid'
-    assert c.get('/api/platform/overview',headers=auth).json()['confirmed_collected']=='92.04'
+    assert c.get('/api/platform/overview',headers=auth).json()['invoiced_total']=='29.00'
     # Newly created temporary credentials must have a future expiry.
     from v3_api import meta as v3_meta
     from datetime import datetime, timezone
@@ -76,7 +74,7 @@ def test_platform_admin_isolated_and_billing(tmp_path, monkeypatch):
         assert onboarding['must_change'] is True
         assert onboarding['expires'] > datetime.now(timezone.utc).timestamp()
     # Existing PG owner token cannot call platform admin endpoints.
-    owner_login=c.post('/api/login',json={'email':'owner@example.test','password':'long-temporary-password'})
+    owner_login=c.post('/api/login',json={'email':'owner@example.test','password':'Long-temporary-Password9!'})
     assert owner_login.status_code==200, owner_login.text
     ot=owner_login.json()['token']
     assert c.get('/api/platform/overview',headers={'Authorization':'Bearer '+ot}).status_code==401

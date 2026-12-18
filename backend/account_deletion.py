@@ -40,7 +40,7 @@ def review(session: Session, target: User):
                 column = element.parent
                 condition = column == target.id
                 if table.name == Alert.__tablename__ and column.name == 'user_id':
-                    condition = condition & (table.c.destination != 'supportAccess')
+                    condition = condition & (~table.c.destination.in_(['supportAccess','support']))
                 count = session.scalar(select(func.count()).select_from(table).where(condition)) or 0
                 if count:
                     if table.name in _SAFE_ROWS:
@@ -91,7 +91,7 @@ def erase(session, user, confirm_email, actor=None):
     devices = session.scalars(select(PushDevice).where(PushDevice.user_id == user.id)).all()
     for device in devices:
         session.execute(delete(PushDelivery).where(PushDelivery.device_id == device.id))
-    support_alerts = select(Alert.id).where(Alert.user_id == user.id, Alert.destination == 'supportAccess')
+    support_alerts = select(Alert.id).where(Alert.user_id == user.id, Alert.destination.in_(['supportAccess','support']))
     session.execute(delete(PushDelivery).where(PushDelivery.alert_id.in_(support_alerts)))
     session.execute(delete(PushJob).where(PushJob.alert_id.in_(support_alerts)))
     session.execute(delete(Alert).where(Alert.id.in_(support_alerts)))
@@ -100,8 +100,14 @@ def erase(session, user, confirm_email, actor=None):
     for document in safe_docs:
         session.delete(document)
     from api_usage import UsageEvent
-    from customer_support import SupportTicket, HelpTicket, HelpMessage, SupportConsentRequest
+    from customer_support import SupportTicket, HelpTicket, HelpMessage, HelpDetails, SupportConsentRequest
+    from account_assistance import Assistance
+    session.execute(delete(Assistance).where(Assistance.user_id == user.id, Assistance.tenant_id == user.tenant_id))
     help_ids = select(HelpTicket.id).where(HelpTicket.user_id == user.id, HelpTicket.tenant_id == user.tenant_id)
+    from help_extensions import HelpFile, HelpNote, HelpRating
+    for model in (HelpFile,HelpNote,HelpRating):
+        session.execute(delete(model).where(model.ticket_id.in_(help_ids)))
+    session.execute(delete(HelpDetails).where(HelpDetails.ticket_id.in_(help_ids)))
     session.execute(delete(HelpMessage).where(HelpMessage.ticket_id.in_(help_ids)))
     session.execute(delete(HelpTicket).where(HelpTicket.user_id == user.id, HelpTicket.tenant_id == user.tenant_id))
     session.execute(delete(SupportConsentRequest).where(SupportConsentRequest.ticket_id.in_(select(SupportTicket.id).where(SupportTicket.user_id == user.id, SupportTicket.tenant_id == user.tenant_id))))

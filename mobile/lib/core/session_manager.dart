@@ -5,5 +5,8 @@ class SessionManager {
   Future<String?> restoreToken() => _storage.read(key: _tokenKey);
   Future<void> saveToken(String token) => _storage.write(key: _tokenKey,
   value: token);
+  Future<String?> restoreGuestToken()=>_storage.read(key:'pg_guest_token');
+  Future<void> saveGuestToken(String token)=>_storage.write(key:'pg_guest_token',value:token);
+  Future<void> clearGuest()=>_storage.delete(key:'pg_guest_token');
   Future<void> clear() => _storage.delete(key: _tokenKey);
 }

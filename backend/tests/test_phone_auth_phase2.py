@@ -66,23 +66,26 @@ def test_verified_registration_login_and_legacy_guard(transport):
     assert client.post('/api/login',json={'email':phone,'password':'Before123!'}).status_code==401
     assert legacy(email,'Before123!')
 
-def test_existing_account_activation_preserves_id_and_hash(transport):
+def test_direct_assigned_login_preserves_id_hash_and_recovery_safety(transport,monkeypatch):
     phone='9876500002';email='owner@demo.pg';password='Demo123!'
     with SessionLocal() as s:
         u=s.scalar(select(User).where(User.email==email));old_id=u.id;old_hash=u.password_hash;old_tenant=u.tenant_id
+        pa.assign_login_phone(s,u,phone);s.commit()
+        assert u.password_hash==old_hash and u.tenant_id==old_tenant
+        assert s.get(pa.VerifiedPhone,old_id).verified_at==0
     payload={'email':email,'password':password,'phone':phone}
-    req('/enroll/request',{**payload,'password':'wrong'},401)
-    req('/enroll/request',payload);code=transport['+91'+phone]
-    req('/enroll/request',payload,429)
-    req('/enroll/confirm',{**payload,'code':code})
-    req('/enroll/confirm',{**payload,'code':code},409)
-    with SessionLocal() as s:
-        u=s.get(User,old_id);assert u.password_hash==old_hash and u.tenant_id==old_tenant
-        assert s.get(pa.VerifiedPhone,old_id).phone=='+91'+phone
+    req('/enroll/request',payload,410);req('/enroll/confirm',{**payload,'code':'123456'},410)
+    req('/login',{'phone':phone,'password':'wrong'},401)
     result=req('/login',{'phone':phone,'password':password});assert result['user']['id']==old_id
-    # Contact changes cannot change the trusted login number.
-    h=headers(result['token']);assert client.patch('/api/v3/profile',headers=h,json={'phone':'9876500999'}).status_code==200
+    h=headers(result['token']);profile=client.get('/api/v3/profile',headers=h).json()
+    assert profile['login_phone']=='+91'+phone and profile['verified_login_phone']==''
+    assert client.patch('/api/v3/profile',headers=h,json={'phone':'9876500999'}).status_code==200
     req('/login',{'phone':'9876500999','password':password},401)
+    assert req('/login',{'phone':phone,'password':password})['user']['id']==old_id
+    transport.clear();req('/forgot-password',{'phone':phone});assert '+91'+phone not in transport
+    req('/reset/verify',{'phone':phone,'code':'123456'},400)
+    monkeypatch.setenv('ALLOW_LEGACY_EMAIL_LOGIN','false')
+    assert client.post('/api/login',json={'email':email,'password':password}).status_code==410
     assert req('/login',{'phone':phone,'password':password})['user']['id']==old_id
 
 def test_reset_otp_single_use_and_revoke_sessions(transport,monkeypatch):
@@ -130,13 +133,20 @@ def test_duplicate_phone_and_invited_resident(transport):
     invite=client.post('/api/v3/residents/invite',headers=owner_h,json={'name':'Phone Resident','email':email,'phone':phone})
     assert invite.status_code==201,invite.text
     data={'email':email,'phone':phone,'password':invite.json()['temporary_password']}
-    req('/enroll/request',data);req('/enroll/confirm',{**data,'code':transport['+91'+phone]})
+    assert invite.json()['phone']=='+91'+phone
+    req('/enroll/request',data,410)
     session=req('/login',{'phone':phone,'password':data['password']});assert session['user']['role']=='resident'
     assert session['user']['id']==invite.json()['id']
     state=client.get('/api/v3/state',headers=headers(session['token']));assert state.status_code==200,state.text
     assert state.json()['profile']['must_change_password'] is True
     transport.clear();req('/forgot-password',{'phone':phone});assert '+91'+phone not in transport
-    req('/enroll/request',{'email':'resident@demo.pg','password':'Demo123!','phone':phone},409)
+    duplicate=client.post('/api/v3/residents/invite',headers=owner_h,json={'name':'Duplicate Phone','email':'duplicate-phone@test.pg','phone':phone})
+    assert duplicate.status_code==409,duplicate.text
+    req('/register/request',{'phone':phone});assert '+91'+phone not in transport
+    result=client.post('/api/v3/password',headers=headers(session['token']),json={'current_password':data['password'],'new_password':'ResidentNew123!'})
+    assert result.status_code==200,result.text
+    assert req('/login',{'phone':phone,'password':'ResidentNew123!'})['user']['id']==invite.json()['id']
+
 
 def test_community_role_server_side_and_scope():
     owner=headers(legacy('owner@demo.pg'));resident=headers(legacy('resident@demo.pg'))
@@ -166,6 +176,26 @@ def test_registration_delivery_failure_is_nonactionable(transport, monkeypatch, 
                       'password': 'SyntheticTest123!'}, 400)
 
 
+def test_retired_enrollment_does_not_send_sms(transport):
+    payload={'email':'resident@demo.pg','password':'Demo123!','phone':'9876500013'}
+    req('/enroll/request',payload,410)
+    req('/enroll/confirm',{**payload,'code':'123456'},410)
+    assert transport=={}
+
+def test_reset_delivery_failure_stays_nonactionable(transport, monkeypatch):
+    from fastapi import HTTPException
+    phone = '9876500014'
+    row, _, _ = create_verified(phone, transport)
+    def reject(*args):
+        raise HTTPException(503, 'SMS could not be sent.')
+    monkeypatch.setattr(pa, 'send_sms', reject)
+    assert req('/forgot-password', {'phone': phone})['ok']
+    with SessionLocal() as s:
+        challenge = s.get(pa.PhoneChallenge, pa.challenge_key('+91'+phone, 'reset', str(row['id'])))
+        assert challenge.consumed == 1
+    req('/reset/verify', {'phone': phone, 'code': '123456'}, 400)
+
+
 def test_bound_number_registration_is_nonactionable(transport):
     phone = '9876500012'
     create_verified(phone, transport)
@@ -180,3 +210,47 @@ def test_bound_number_registration_is_nonactionable(transport):
         assert s.get(pa.PhoneChallenge, pa.challenge_key('+91'+phone, 'register')).consumed == 1
     req('/forgot-password', {'phone': phone})
     assert '+91'+phone in transport
+
+
+def test_assigned_staff_manager_and_first_login_status(transport, monkeypatch):
+    with SessionLocal() as s:
+        owner=s.scalar(select(User).where(User.email=='owner@demo.pg'))
+        for role,phone in [('staff','+12025550161'),('manager','+12025550162')]:
+            user=User(tenant_id=owner.tenant_id,name='QA '+role,email=f'direct-{role}@test.pg',password_hash=passwords.hash('RolePass123!'),role=role,room='')
+            s.add(user);s.flush();pa.assign_login_phone(s,user,phone)
+        s.commit()
+    monkeypatch.setenv('ALLOW_LEGACY_EMAIL_LOGIN','false')
+    for role,phone in [('staff','+12025550161'),('manager','+12025550162')]:
+        result=req('/login',{'phone':phone,'password':'RolePass123!'})
+        assert result['user']['role']==role
+        status=client.get('/api/v3/login-status',headers=headers(result['token']))
+        assert status.status_code==200 and status.json()=={'role':role,'must_change_password':False}
+
+
+def test_verified_owner_property_onboarding_and_floor_bounds(transport,monkeypatch):
+    phone='9876500987'
+    create_verified(phone,transport)
+    token=req('/login',{'phone':phone,'password':'Before123!'})['token']
+    h=headers(token)
+    def call(method,path,status=200,**kwargs):
+        result=client.request(method,'/api/v3'+path,headers=h,**kwargs)
+        assert result.status_code==status,result.text
+        return result.json()
+    before=call('GET','/state')['properties'][0]
+    assert before.get('floor_count') is None
+    call('POST','/entities/room',422,json={'name':'101','beds':2,'floor':'Ground','property_id':0})
+    monkeypatch.setenv('TRIAL_ENFORCEMENT_ENABLED','true')
+    call('PUT','/property-onboarding',422,json={'name':'New PG','city':'','address':'','floor_count':2})
+    call('PUT','/property-onboarding',200,json={'name':'New PG','city':'Bengaluru','address':'42 QA Test Street','floor_count':2})
+    assert call('GET','/state')['properties'][0]['floor_count']==2
+    call('PUT','/property-onboarding',409,json={'name':'New PG','city':'Bengaluru','address':'42 QA Test Street','floor_count':2})
+    monkeypatch.setenv('TRIAL_ENFORCEMENT_ENABLED','false')
+    room={'name':'203','beds':6,'property_id':0,'floor':'Floor 2'}
+    rid=call('POST','/entities/room',201,json=room)['id']
+    call('POST','/entities/room',422,json={**room,'name':'303','floor':'Floor 3'})
+    call('PUT',f'/entities/room/{rid}',422,json={**room,'floor':'Basement'})
+    call('PUT','/entities/property/0',409,json={'name':'New PG','city':'Bengaluru','address':'42 QA Test Street','floor_count':1})
+    call('PUT','/entities/property/0',200,json={'name':'New PG','city':'Bengaluru','address':'42 QA Test Street'})
+    assert call('GET','/state')['properties'][0]['floor_count']==2
+    other=client.put('/api/v3/property-onboarding',headers=headers(legacy('resident@demo.pg')),json={'name':'Other','city':'Bengaluru','address':'42 QA Test Street','floor_count':1})
+    assert other.status_code==403,other.text

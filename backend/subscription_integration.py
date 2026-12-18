@@ -69,6 +69,13 @@ def legacy_owner_invoice(owner_id: str):
                 'payment_reference':record.payment_reference or ''}
 
 
+def owner_entitlement(owner_id: str):
+    from trial_api import state
+    with SessionLocal() as session:
+        _tenant(session, int(owner_id))
+        return state(session, int(owner_id))
+
+
 def mount_subscription_router():
     base = Path(os.getenv('STAYSYNC_SUBSCRIPTION_MEDIA_DIR', './subscription_media'))
     db_path = os.getenv('STAYSYNC_SUBSCRIPTION_DB', './staysync_subscriptions.db')
@@ -79,5 +86,6 @@ def mount_subscription_router():
                                      legacy_guard=legacy_invoice_exists,
                                      activate_payment=activate_verified_payment,
                                      legacy_invoice_provider=legacy_owner_invoice,
-                                     owner_count_provider=owner_subscription_count))
+                                     owner_count_provider=owner_subscription_count,
+                                     entitlement_provider=owner_entitlement))
     return store

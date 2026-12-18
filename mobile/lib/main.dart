@@ -1,5 +1,6 @@
 import 'core/push_notifications.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'app/controller.dart';
 import 'app/router.dart';
@@ -8,6 +9,7 @@ import 'features/auth/auth_screens.dart';
 import 'features/account/account.dart';
 import 'features/account/app_feedback.dart';
 import 'features/account/identity_proof.dart';
+import 'features/management/property_onboarding.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await StaySyncPush.initialize();
@@ -19,37 +21,78 @@ Future<void> main() async {
   });
   final AppController? controller;
   @override State<PGApp> createState()=>_PGAppState();
-} class _PGAppState extends State<PGApp>{
+} class _PGAppState extends State<PGApp> with WidgetsBindingObserver{
   late final AppController controller;
   @override void initState(){
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     controller=widget.controller??AppController();
     if(widget.controller==null)controller.initialize();
     controller.addListener(_onStateChanged);
     _onStateChanged();
   }
+  String? _renderedChrome;
+  bool _chromeScheduled = false;
+  String get _phase {
+    if (controller.restoring) return 'restoring';
+    if (!controller.onboardingSeen) return 'welcome';
+    if (!controller.signedIn) return 'sign-in';
+    final p = controller.profile;
+    final identity = "${p['tenant']?['id']}:${p['id']}:${p['role']}";
+    if (p['must_change_password'] == true) return 'password:$identity';
+    if (p['role'] == 'resident' &&
+        (controller.data['identity_onboarding'] as Map?)?['needs_submission'] == true) {
+      return 'identity:$identity';
+    }
+    if (needsPropertyOnboarding(controller)) return 'property-setup:$identity';
+    return 'workspace:$identity';
+  }
+  String get _chrome => '$_phase:${controller.languageCode}:${controller.effectiveThemeMode}';
   void _onStateChanged(){
+    // Never rebuild MaterialApp/Navigator for ordinary data refreshes. AppScope
+    // notifies the individual data-dependent widgets instead.
+    if (_renderedChrome != null && _renderedChrome != _chrome && !_chromeScheduled) {
+      if (WidgetsBinding.instance.schedulerPhase != SchedulerPhase.persistentCallbacks) {
+        // Schedule the ancestor before inherited dependents can rebuild with a
+        // cleared profile (e.g. when a session expires on an open form).
+        setState(() {});
+      } else {
+      _chromeScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _chromeScheduled = false;
+        if (mounted && _renderedChrome != _chrome) setState(() {});
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+      }
+    }
     if(controller.signedIn && controller.api.token!=null){
       final id='${controller.profile['id'] ?? ''}';
       StaySyncPush.register(controller.api,id);
     }
   }
+  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed){controller.renewOnActivity();StaySyncPush.checkPermission();}}
   @override void dispose(){
+    WidgetsBinding.instance.removeObserver(this);
     controller.removeListener(_onStateChanged);
     if(widget.controller==null)controller.dispose();
     super.dispose();
-  } @override Widget build(BuildContext context)=>AppScope(controller:controller,
-  child:AnimatedBuilder(animation:controller,
-  builder:(context,
-  _)=>MaterialApp(title:'Stay Sync Manage',
-  debugShowCheckedModeBanner:false,
-  theme:buildPgTheme(),
-  darkTheme:buildPgDarkTheme(),
-  themeMode:controller.effectiveThemeMode,
-  locale:Locale(controller.languageCode),
-  supportedLocales:const [Locale('en'),Locale('hi'),Locale('ta'),Locale('te'),Locale('kn'),Locale('ml')],
-  localizationsDelegates:const [GlobalMaterialLocalizations.delegate,GlobalWidgetsLocalizations.delegate,GlobalCupertinoLocalizations.delegate],
-  home:controller.restoring?const SplashScreen():!controller.onboardingSeen?const WelcomeScreen():!controller.signedIn?const SignInScreen():controller.profile['must_change_password']==true?const FirstLoginPasswordPage():controller.profile['role']=='resident' && (controller.data['identity_onboarding'] as Map?)?['needs_submission']==true?const IdentityProofPage():SubscriptionAccessGate(controller:controller))));
+  }
+  @override Widget build(BuildContext context) {
+    _renderedChrome = _chrome;
+    // A new authentication phase must not retain a former user's routes,
+    // dialogs, form keys or inherited dependencies.
+    return AppScope(key: ValueKey(_phase), controller:controller,
+      child:MaterialApp(title:'Stay Sync Manage',
+        debugShowCheckedModeBanner:false,
+        theme:buildPgTheme(), darkTheme:buildPgDarkTheme(),
+        themeMode:controller.effectiveThemeMode,
+        locale:Locale(controller.languageCode),
+        supportedLocales:const [Locale('en'),Locale('hi'),Locale('ta'),Locale('te'),Locale('kn'),Locale('ml')],
+        localizationsDelegates:const [GlobalMaterialLocalizations.delegate,GlobalWidgetsLocalizations.delegate,GlobalCupertinoLocalizations.delegate],
+        builder:(context,child)=>Listener(behavior:HitTestBehavior.translucent,onPointerDown:(_)=>controller.renewOnActivity(),child:child),
+        home:controller.restoring?const SplashScreen():!controller.onboardingSeen?const WelcomeScreen():!controller.signedIn?const SignInScreen():controller.profile['must_change_password']==true?const FirstLoginPasswordPage():controller.profile['role']=='resident' && (controller.data['identity_onboarding'] as Map?)?['needs_submission']==true?const IdentityProofPage():needsPropertyOnboarding(controller)?const PropertyOnboardingPage():SubscriptionAccessGate(controller:controller)));
+  }
+
 }
 
 
@@ -74,7 +117,7 @@ class _SubscriptionAccessGateState extends State<SubscriptionAccessGate> {
     }
   }
   @override Widget build(BuildContext context) {
-    final c=widget.controller;
+    final c=AppScope.of(context);
     final trial=c.trial;
     final status='${trial?['status']??''}';
     final gated=c.profile['role']=='owner' && trial?['enforcement_enabled']==true
@@ -101,13 +144,13 @@ class _SubscriptionAccessGateState extends State<SubscriptionAccessGate> {
               :'Your plan has ended. Make a payment to continue using Stay Sync.',
               textAlign:TextAlign.center),
           const SizedBox(height:22),
-          const Text('₹39 per person / month + GST',textAlign:TextAlign.center),
+          const Text('Flexible plans based on your resident count',textAlign:TextAlign.center),
           const SizedBox(height:20),
           if(pending)FilledButton.icon(onPressed:busy?null:startTrial,
               icon:const Icon(Icons.hourglass_top),label:const Text('Start 15-day free trial')),
           const SizedBox(height:10),
           OutlinedButton.icon(onPressed:busy?null:()=>openPage(context,'ownerSubscription'),
-              icon:const Icon(Icons.payments_outlined),label:const Text('View bill & pay')),
+              icon:const Icon(Icons.payments_outlined),label:const Text('View plans')),
           TextButton(onPressed:busy?null:() async {
             setState(()=>busy=true);
             try{await c.refresh();}catch(_){ if(mounted)setState(()=>error='Could not refresh subscription status.'); }

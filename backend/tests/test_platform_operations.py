@@ -146,7 +146,7 @@ def test_support_expiry_failure_and_erasure(actors, monkeypatch):
 def test_allowances_reconciliation_csv_and_revenue_overlap(actors, tmp_path, monkeypatch):
     client, (admin, _, owner, _), (org_owner, resident), _ = actors
     store = BillingStore(str(tmp_path/'billing.db'), str(tmp_path/'proofs'))
-    monkeypatch.setattr(app.state, 'subscription_store', store)
+    monkeypatch.setattr(main, 'subscription_store', store)
     month = datetime.now(timezone.utc).strftime('%Y-%m')
     path = f'{COSTS}/{month}'
     call(client, owner, 'GET', path, 401)
@@ -181,7 +181,7 @@ def test_allowances_reconciliation_csv_and_revenue_overlap(actors, tmp_path, mon
     maps = providers(report)['google_maps']
     assert (maps['estimated_micros'], maps['variance_micros'], maps['used_free_units'],
             maps['failed'], maps['retries'], maps['budget_alert']) == (1200000, 300000, 2, 1, 1, True)
-    assert report['revenue_micros'] == 156000000
+    assert report['revenue_micros'] == 97000000
     pg_group = next(row for row in report['breakdowns']['property'] if row['property_id'] == 240 and row['tenant_id'] == org_owner.tenant_id)
     assert pg_group['estimated_micros'] == 1200000
     assert {row['customer_status'] for row in report['usage'] if row['provider'] == 'google_maps'} == {
@@ -254,3 +254,43 @@ def test_in_app_consent_help_and_permission(actors):
     call(client, resident, 'POST', '/api/v3/push-permission', json={'status':'denied'})
     rows = call(client, admin, 'GET', '/api/platform/notification-permissions').json()
     assert any(r['user_id']==customer.id and r['status']=='denied' for r in rows)
+
+
+def test_help_lifecycle_and_tenant_isolation(actors):
+    client,(admin,other_admin,owner,resident),_,_=actors
+    customer='/api/v3/support/help';platform='/api/platform/support/help'
+    t=call(client,resident,'POST',customer,201,json={'subject':'Login trouble','category':'technical','body':'Cannot sign in on my mobile'}).json()
+    tid=t['id'];assert t['subject']=='Login trouble' and t['priority']=='normal'
+    call(client,owner,'POST',customer+'/'+tid+'/reply',404,json={'body':'Not my ticket'})
+    call(client,resident,'GET',platform,401)
+    path=platform+'/'+tid+'/update'
+    result=call(client,admin,'POST',path,json={'status':'in_progress','priority':'high','assign_to_me':True}).json()
+    assert result['status']=='in_progress' and result['priority']=='high' and result['assignee_id']
+    call(client,other_admin,'POST',path,409,json={'assign_to_me':False})
+    call(client,admin,'POST',path,json={'status':'waiting_customer'})
+    assert any(t['id']==tid for t in call(client,admin,'GET',platform+'?status=waiting_customer').json())
+    result=call(client,resident,'POST',customer+'/'+tid+'/reply',json={'body':'Here is the requested information'}).json()
+    assert result['status']=='open'
+    call(client,admin,'POST',path,422,json={'status':'closed','resolution':' '})
+    result=call(client,admin,'POST',path,json={'status':'closed','resolution':'Updated customer configuration'}).json()
+    assert result['resolution']=='Updated customer configuration'
+    call(client,resident,'POST',customer+'/'+tid+'/reply',409,json={'body':'Still broken'})
+    result=call(client,resident,'POST',customer+'/'+tid+'/reopen',json={'body':'Still broken'}).json()
+    assert result['status']=='open' and result['resolution']=='' and len(result['messages'])==3
+    assert call(client,admin,'GET',platform+'/summary').json()['open']>=1
+
+
+def test_copy_api_rates_preserves_existing_and_reports_operations(actors):
+    client,(admin,_,owner,_),_,_=actors
+    first='2024-01';second='2024-02'
+    data={'unit_micros':200000,'free_units':20,'budget_micros':10000000}
+    call(client,admin,'PUT',f'{COSTS}/{first}/rates/2factor',json=data)
+    call(client,admin,'PUT',f'{COSTS}/{first}/rates/smtp',json=data)
+    call(client,admin,'PUT',f'{COSTS}/{second}/rates/smtp',json=data|{'unit_micros':300000})
+    call(client,owner,'POST',f'{COSTS}/{second}/copy-rates/{first}',401)
+    assert call(client,admin,'POST',f'{COSTS}/{second}/copy-rates/{first}').json()['copied']==1
+    assert call(client,admin,'POST',f'{COSTS}/{second}/copy-rates/{first}').json()['copied']==0
+    report=call(client,admin,'GET',f'{COSTS}/{second}').json()
+    rates={r['provider']:r for r in report['providers']}
+    assert rates['smtp']['unit_micros']==300000 and rates['2factor']['unit_micros']==200000
+    assert 'operations' in report
