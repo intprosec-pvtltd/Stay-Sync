@@ -38,8 +38,31 @@ workflows:
             --dart-define=API_URL=https://manage-api.intprosec.com \
             --export-options-plist="$HOME/export_options.plist"
 
+      - name: Collect and verify signed IPA
+        script: |
+          set -eu
+          echo "Working directory: $PWD"
+          echo "Repository directory: $CM_BUILD_DIR"
+
+          ls -lah build/ios/ipa
+          mkdir -p "$CM_BUILD_DIR/ios-delivery"
+
+          found=0
+          for ipa in build/ios/ipa/*.ipa; do
+            [ -s "$ipa" ] || continue
+            cp "$ipa" "$CM_BUILD_DIR/ios-delivery/"
+            found=1
+          done
+
+          if [ "$found" -ne 1 ]; then
+            echo "ERROR: No IPA file found"
+            exit 1
+          fi
+
+          ls -lah "$CM_BUILD_DIR/ios-delivery"
+
     artifacts:
-      - mobile/build/ios/ipa/*.ipa
+      - $CM_BUILD_DIR/ios-delivery/*.ipa
       - /tmp/xcodebuild_logs/*.log
 
     publishing:
