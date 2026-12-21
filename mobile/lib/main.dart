@@ -1,5 +1,6 @@
 import 'core/push_notifications.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' as foundation;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'app/controller.dart';
@@ -70,7 +71,16 @@ Future<void> main() async {
       StaySyncPush.register(controller.api,id);
     }
   }
-  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed){controller.renewOnActivity();StaySyncPush.checkPermission();}}
+  @override void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state==AppLifecycleState.resumed){
+      controller.renewOnActivity();
+      StaySyncPush.checkPermission();
+      if(!foundation.kIsWeb && foundation.defaultTargetPlatform==foundation.TargetPlatform.iOS &&
+          controller.signedIn && controller.api.token!=null){
+        StaySyncPush.register(controller.api,'${controller.profile['id'] ?? ''}');
+      }
+    }
+  }
   @override void dispose(){
     WidgetsBinding.instance.removeObserver(this);
     controller.removeListener(_onStateChanged);
@@ -130,6 +140,7 @@ class _SubscriptionAccessGateState extends State<SubscriptionAccessGate> {
       return const AppShell();
     }
     final pending=status=='pending';
+    final iosStatusOnly=!foundation.kIsWeb && foundation.defaultTargetPlatform==foundation.TargetPlatform.iOS;
     return Scaffold(
       appBar:AppBar(title:const Text('Stay Sync subscription')),
       body:SafeArea(child:Center(child:ConstrainedBox(
@@ -137,25 +148,27 @@ class _SubscriptionAccessGateState extends State<SubscriptionAccessGate> {
         child:ListView(shrinkWrap:true,padding:const EdgeInsets.all(24),children:[
           Icon(pending?Icons.timelapse:Icons.lock_clock_outlined,size:58,color:const Color(0xff68427b)),
           const SizedBox(height:18),
-          Text(pending?'Choose your plan':'Payment required to continue',
+          Text(iosStatusOnly?(pending?'Start your trial':'Subscription inactive'):(pending?'Choose your plan':'Payment required to continue'),
             textAlign:TextAlign.center,style:const TextStyle(fontSize:23,fontWeight:FontWeight.w800)),
           const SizedBox(height:12),
-          Text(pending?'Try Stay Sync free for 15 days, or subscribe now.'
-              :'Your plan has ended. Make a payment to continue using Stay Sync.',
+          Text(iosStatusOnly
+              ?(pending?'Try Stay Sync free for 15 days.':'Your subscription is inactive. Refresh your subscription status.')
+              :(pending?'Try Stay Sync free for 15 days, or subscribe now.'
+              :'Your plan has ended. Make a payment to continue using Stay Sync.'),
               textAlign:TextAlign.center),
           const SizedBox(height:22),
-          const Text('Flexible plans based on your resident count',textAlign:TextAlign.center),
+          if(!iosStatusOnly)const Text('Flexible plans based on your resident count',textAlign:TextAlign.center),
           const SizedBox(height:20),
           if(pending)FilledButton.icon(onPressed:busy?null:startTrial,
               icon:const Icon(Icons.hourglass_top),label:const Text('Start 15-day free trial')),
           const SizedBox(height:10),
           OutlinedButton.icon(onPressed:busy?null:()=>openPage(context,'ownerSubscription'),
-              icon:const Icon(Icons.payments_outlined),label:const Text('View plans')),
+              icon:Icon(iosStatusOnly?Icons.info_outline:Icons.payments_outlined),label:Text(iosStatusOnly?'View subscription status':'View plans')),
           TextButton(onPressed:busy?null:() async {
             setState(()=>busy=true);
             try{await c.refresh();}catch(_){ if(mounted)setState(()=>error='Could not refresh subscription status.'); }
             finally{if(mounted)setState(()=>busy=false);}
-          },child:const Text('Refresh payment status')),
+          },child:Text(iosStatusOnly?'Refresh subscription status':'Refresh payment status')),
           TextButton(onPressed:busy?null:()=>c.logout(),child:const Text('Sign out')),
           if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!,textAlign:TextAlign.center,
               style:const TextStyle(color:Colors.red))),

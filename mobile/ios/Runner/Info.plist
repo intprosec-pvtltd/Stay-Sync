@@ -7,7 +7,7 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>$(DEVELOPMENT_LANGUAGE)</string>
     <key>CFBundleDisplayName</key>
-    <string>COME.in</string>
+    <string>Stay Sync Manage</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>
@@ -72,5 +72,10 @@
     <string>Connect to your configured PG management server on the local network.</string>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>Select photos to share with your PG or attach to maintenance requests.</string>
-  </dict>
+      <key>UIBackgroundModes</key>
+    <array>
+        <string>fetch</string>
+        <string>remote-notification</string>
+    </array>
+</dict>
 </plist>

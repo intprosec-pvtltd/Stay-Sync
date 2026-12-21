@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' as foundation;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -20,6 +21,9 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
  String? error, invoiceId;
  int months=1;
  bool busy=false;
+ // First iOS beta: existing subscription access/status only. Keep the
+ // Android checkout unchanged; production iOS billing requires review.
+ bool get _iosStatusOnly => !foundation.kIsWeb && foundation.defaultTargetPlatform == foundation.TargetPlatform.iOS;
  late final http.Client client=widget.client??http.Client();
  final utr=TextEditingController();
  XFile? proof;
@@ -54,6 +58,10 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
  }
  Future<void> fetch() async {
   final result=await call('/me');
+  if (_iosStatusOnly) {
+    if (mounted) setState(() { data=result; quote=null; });
+    return;
+  }
   final q=months==1?Map<String,dynamic>.from(result['estimate'] as Map):await call('/me/quote?months=$months');
   if(mounted)setState((){data=result;quote=q;});
  }
@@ -115,7 +123,58 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
    ]
   ]));
  }
+ Widget _iosSubscriptionStatus(BuildContext context) {
+  final d=data;
+  final entitlement=d?['entitlement'] as Map?;
+  final state=entitlement?['status'];
+  final invoices=(d?['invoices'] as List?)??[];
+  final paidInvoices=invoices.where((i)=>i is Map && i['status']=='paid');
+  final legacy=d?['legacy_invoice'] as Map?;
+  return Scaffold(
+   appBar:AppBar(title:const Text('Subscription')),
+   body:SafeArea(top:false,child:d==null&&busy
+    ?const Center(child:CircularProgressIndicator())
+    :RefreshIndicator(onRefresh:load,child:ListView(
+     physics:const AlwaysScrollableScrollPhysics(),
+     padding:const EdgeInsets.all(16),
+     children:[
+      if(error!=null)card(Row(children:[
+       Expanded(child:Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
+       TextButton(onPressed:busy?null:load,child:const Text('Retry')),
+      ])),
+      if(d!=null)...[
+       card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text('Stay Sync Manage',style:Theme.of(context).textTheme.titleLarge),
+        if(state!=null)Chip(label:Text(switch(state){
+         'paid'=>'Active','trial_active'=>'Free trial',
+         'paid_expired'||'trial_expired'=>'Expired','suspended'=>'Suspended',
+         _=>'Not subscribed',
+        })),
+        Text("${d['billable_residents']??0} billable residents"),
+        if(entitlement?['paid_until']!=null)Text("Access until ${entitlement!['paid_until']}"),
+        if(state=='trial_active')Text("${entitlement?['days_remaining']??0} trial days remaining"),
+        if(state=='pending')FilledButton(onPressed:busy?null:startTrial,child:const Text('Start free trial')),
+       ])),
+       Text('Paid invoice history',style:Theme.of(context).textTheme.titleLarge),
+       const SizedBox(height:8),
+       if(paidInvoices.isEmpty && legacy?['status']!='paid')card(const Text('No paid invoices yet.')),
+       if(legacy?['status']=='paid')card(Text("${legacy!['period']} · ${money(legacy['amount_cents'])} · Paid")),
+       for(final i in paidInvoices)card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text("${i['period']} · Paid",style:const TextStyle(fontWeight:FontWeight.w700)),
+        Text(money(i['amount_cents'])),
+        if(i['tax_snapshot']!=null)TextButton.icon(onPressed:busy?null:()=>document("${i['id']}"),
+         icon:const Icon(Icons.download_outlined),label:const Text('Download invoice')),
+       ])),
+      ],
+      if(busy)const Center(child:Padding(padding:EdgeInsets.all(12),child:CircularProgressIndicator())),
+     ],
+    )),
+   ),
+  );
+ }
+
  @override Widget build(BuildContext context){
+  if (_iosStatusOnly) return _iosSubscriptionStatus(context);
   final d=data;final q=quote;final theme=Theme.of(context);final invoices=(d?['invoices'] as List?)??[];final payments=(d?['payments'] as List?)??[];final plans=(d?['plans'] as List?)??[];final count=(d?['billable_residents'] as num?)?.toInt()??0;final period=d?['current_period'];final legacy=d?['legacy_invoice'] as Map?;final entitlement=d?['entitlement'] as Map?;final state=entitlement?['status'];
   final covered=d?['current_covered']==true||invoices.any((i)=>i['period']==period)||legacy?['period']==period;
   final selected=plans.where((p)=>count>=(p['min_residents'] as int)&& (p['max_residents']==null||count<=(p['max_residents'] as int))).toList();final plan=selected.isEmpty?(plans.isEmpty?null:plans.first):selected.first;
