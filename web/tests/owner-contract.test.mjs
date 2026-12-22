@@ -7,7 +7,7 @@ test('inventory rejects invalid limits',()=>{for(const d of [{nightly:0},{capaci
 test('disable preserves rates',()=>assert.equal(inventoryPayload({...valid,enabled:false}).enabled,false));
 test('primary property id zero accepted',()=>assert.equal(roomPayload({name:'SS-101',beds:2,property_id:0}).property_id,0));
 test('invalid capacity rejected',()=>assert.throws(()=>roomPayload({name:'SS-101',beds:0,property_id:0})));
-test('property archive payload preserves fields',()=>assert.deepEqual(propertyPayload({name:' QA ',city:'Bengaluru',address:'Test',upi:'',archived:true}),{name:'QA',city:'Bengaluru',address:'Test',upi:'',archived:true}));
+test('property payload excludes obsolete archive flag',()=>assert.deepEqual(propertyPayload({name:' QA ',city:'Bengaluru',address:'Test',upi:'',archived:true}),{name:'QA',city:'Bengaluru',address:'Test',upi:''}));
 const booking={paid:0,refunded:0,total:10000,deposit:1000,email_status:'accepted'};
 test('pending permits decision only',()=>assert.deepEqual(bookingActions({...booking,status:'requested'}),['approve','reject','cancel']));
 test('approved permits arrival and payment',()=>assert.deepEqual(bookingActions({...booking,status:'approved'}),['check_in','cancel','no_show','invite','payment']));
