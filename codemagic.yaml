@@ -70,6 +70,7 @@ workflows:
         auth: integration
         submit_to_testflight: false
         submit_to_app_store: false
+
   staysync-ipad-screenshots:
     name: Stay Sync Manage iPad Screenshots
     instance_type: mac_mini_m2
@@ -104,11 +105,22 @@ workflows:
 
       - name: Build iPad application
         script: |
-          flutter build ios --simulator --debug \
-            --dart-define=API_URL=https://manage-api.intprosec.com
+          set -eo pipefail
+
+          mkdir -p "$CM_BUILD_DIR/ipad-diagnostics"
+
+          xcodebuild -version
+          flutter --version
+          uname -m
+
+          flutter build ios --simulator --debug --no-codesign --verbose \
+            --dart-define=API_URL=https://manage-api.intprosec.com \
+            2>&1 | tee "$CM_BUILD_DIR/ipad-diagnostics/build.log"
 
       - name: Install and launch application
         script: |
+          set -e
+
           xcrun simctl status_bar "$IPAD_UDID" override \
             --time "9:41" \
             --dataNetwork wifi \
@@ -127,6 +139,8 @@ workflows:
 
       - name: Capture iPad screenshots
         script: |
+          set -e
+
           mkdir -p "$CM_BUILD_DIR/ipad-screenshots"
 
           sleep 20
@@ -140,6 +154,9 @@ workflows:
               "$CM_BUILD_DIR/ipad-screenshots/screen-$i.png"
           done
 
+          ls -lah "$CM_BUILD_DIR/ipad-screenshots"
+
     artifacts:
       - $CM_BUILD_DIR/ipad-screenshots/*.png
-
+      - $CM_BUILD_DIR/ipad-diagnostics/*.log
+      - /tmp/xcodebuild_logs/*.log
