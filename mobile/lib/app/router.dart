@@ -13,6 +13,8 @@ import '../features/management/entity_form.dart';
 import '../features/finance/finance.dart';
 import '../features/operations/operations.dart';
 import '../features/community/chat.dart';
+import '../features/community/private_chat.dart';
+import '../features/community/meal_polls.dart';
 import '../features/account/account.dart';
 import '../features/account/support_access.dart';
 import '../features/account/identity_proof.dart';
@@ -86,6 +88,8 @@ Widget pageFor(String route,
   'meals'=>const MealsPage(),
   'notifications'=>const NotificationsPage(),
   'community'=>const ChatPage(),
+  'privateChat'=>PrivateChatInbox(peerId:id),
+  'mealPolls'=>MealPollsPage(pollId:id),
   'groupInfo'=>GroupInfoPage(propertyId:args['property_id'] as int? ?? 0),
   'account'=>const AccountPage(),
   'identityProof'=>const IdentityProofPage(),
@@ -109,6 +113,7 @@ String route,
   }
 }) async {
   final app=AppScope.read(context);
+  if(const {'privateChat','mealPolls'}.contains(route)&&!const {'owner','resident'}.contains(app.profile['role'])){feedback(context,'Only PG owners and residents can use this feature.');return;}
   if (route == 'shortStay' && !shortStayEnabled) {
     feedback(context, 'Short Stay is not available in this release.');
     return;
@@ -175,7 +180,7 @@ class AppShell extends StatefulWidget {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && AppScope.read(context).signedIn) {
         final profile=AppScope.read(context).profile;
-        final route=destination=='support'?'support':destination=='supportAccess'&&const {'owner','resident','manager','staff'}.contains(profile['role'])?'supportAccess':shortStayEnabled && destination=='shortStay' && profile['role']=='owner'?'shortStay':'notifications';
+        final route=destination=='privateChat'&&const {'owner','resident'}.contains(profile['role'])?'privateChat':destination=='mealPolls'&&const {'owner','resident'}.contains(profile['role'])?'mealPolls':destination=='support'?'support':destination=='supportAccess'&&const {'owner','resident','manager','staff'}.contains(profile['role'])?'supportAccess':shortStayEnabled && destination=='shortStay' && profile['role']=='owner'?'shortStay':'notifications';
         openPage(context,route);
       }
     });

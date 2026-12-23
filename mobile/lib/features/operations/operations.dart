@@ -473,6 +473,7 @@ class ComplaintsPage extends StatefulWidget {
     subtitle:'Weekly meals for the selected PG.',
     refresh:app.refresh,
     children:[
+      if(const {'owner','resident'}.contains(app.profile['role']))FeatureTile(title:'Food polls',subtitle:'Breakfast, lunch and dinner headcount',icon:Icons.poll_outlined,onTap:()=>openPage(context,'mealPolls')),
       if(app.owner)propertySelector(context),
       for(final m in app.scoped('meals'))Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
       children:[
@@ -517,7 +518,23 @@ class ComplaintsPage extends StatefulWidget {
 }
 class _NotificationsPageState extends State<NotificationsPage> {
   Timer? _poller;
-  bool _loading = false;
+  bool _loading = false, _clearing=false;
+  final _hidden=<int>{};
+  Future<bool> _hide(List<int> ids) async {
+    if(ids.isEmpty)return false;
+    try{
+      await AppScope.read(context).api.request('/v3/notifications/dismiss',method:'POST',body:{'ids':ids});
+      return mounted;
+    }catch(e){if(mounted)feedback(context,'$e');return false;}
+  }
+  Future<void> _clear(List<int> ids) async {
+    if(_clearing||ids.isEmpty)return;
+    if(!await ask(context,'Clear these notifications from your inbox?')||!mounted)return;
+    setState(()=>_clearing=true);
+    try{
+      if(await _hide(ids)&&mounted){setState(()=>_hidden.addAll(ids));await _reload();}
+    }finally{if(mounted)setState(()=>_clearing=false);}
+  }
   Future<void> _reload() async {
     if (!mounted || _loading) return;
     _loading = true;
@@ -534,11 +551,11 @@ class _NotificationsPageState extends State<NotificationsPage> {
   @override void dispose() { _poller?.cancel(); super.dispose(); }
   @override Widget build(BuildContext context){
     final app=AppScope.of(context),
-    rows=app.rows('notifications');
+    rows=app.rows('notifications').where((n)=>!_hidden.contains(n['id'])).toList();
     return PageBody(title:'Notifications',
-    subtitle:'Important activity in one place.',
     refresh:app.refresh,
     actions:[
+      IconButton(tooltip:'Clear all notifications',onPressed:rows.isEmpty||_clearing?null:()=>_clear(rows.map((n)=>(n['id'] as num).toInt()).toList()),icon:const Icon(Icons.clear_all)),
       IconButton(tooltip:'Mark all read',
       onPressed:()=>perform(context,
       ()async{
@@ -552,12 +569,23 @@ class _NotificationsPageState extends State<NotificationsPage> {
       icon:const Icon(Icons.done_all))
     ],
     children:[
-      for(final n in rows)Surface(onTap:()async{
+      for(final n in rows)Dismissible(
+        key:ValueKey('notification-${n['id']}'),
+        direction:_clearing?DismissDirection.none:DismissDirection.horizontal,
+        background:Container(margin:const EdgeInsets.only(bottom:12),alignment:Alignment.centerLeft,padding:const EdgeInsets.symmetric(horizontal:20),child:const Icon(Icons.visibility_off_outlined)),
+        secondaryBackground:Container(margin:const EdgeInsets.only(bottom:12),alignment:Alignment.centerRight,padding:const EdgeInsets.symmetric(horizontal:20),child:const Icon(Icons.visibility_off_outlined)),
+        confirmDismiss:(_)=>_hide([(n['id'] as num).toInt()]),
+        onDismissed:(_){setState(()=>_hidden.add((n['id'] as num).toInt()));_reload();},
+        child:Surface(onTap:()async{
         final ok=await perform(context,
         ()=>app.mutate('/v3/read/alert/${n['id']}'));
         if(ok&&context.mounted){
           final entityId=n['entity_id'];
-          if(n['destination']=='complaints'&&entityId is int){
+          if(n['destination']=='mealPolls'&&entityId is int){
+            await openPage(context,'mealPolls',id:entityId);
+          }else if(n['destination']=='privateChat'&&entityId is int){
+            await openPage(context,'privateChat',id:entityId);
+          }else if(n['destination']=='complaints'&&entityId is int){
             await openPage(context,'complaintDetail',id:entityId);
           }else{
             await openPage(context,'${n['destination']}');
@@ -585,8 +613,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
         if(n[
           'read'
         ]!=true)const CircleAvatar(radius:4,
-        backgroundColor:lavender)
-      ])),
+        backgroundColor:lavender),
+        IconButton(tooltip:'Hide notification',onPressed:_clearing?null:()async{final id=(n['id'] as num).toInt();if(await _hide([id])&&mounted){setState(()=>_hidden.add(id));await _reload();}},icon:const Icon(Icons.close,size:18)),
+      ]))),
       if(rows.isEmpty)const EmptyState('You’re all caught up.')
     ]);
   }

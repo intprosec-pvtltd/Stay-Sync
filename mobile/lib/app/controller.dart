@@ -119,7 +119,7 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   } Future<void> login(String phone,
   String password,
-  bool remember) async {
+  bool remember, {String? expectedRole}) async {
     if (_disposed || _signingOut) return;
     final generation = ++_sessionGeneration;
     _lastRenewal = null;
@@ -127,24 +127,32 @@ class AppController extends ChangeNotifier {
     method:'POST',
     body:{
       'phone':phone,
-      'password':password
+      'password':password,
+      if(expectedRole!=null)'expected_role':expectedRole
     });
     if (_disposed || generation != _sessionGeneration) return;
-    api.token=result[
-      'token'
-    ] as String?;
+    final loginUser=result['user'];
+    if(loginUser is! Map || loginUser['id']==null ||
+        !const {'owner','manager','resident','staff'}.contains(loginUser['role'])) {
+      throw const ApiException(0,'The server did not return a valid account. Please update the backend and try again.');
+    }
+    final allowed=expectedRole=='owner'?const {'owner','manager'}:expectedRole=='staff'?const {'staff','manager'}:expectedRole=='resident'?const {'resident'}:const {'owner','manager','staff','resident'};
+    if(!allowed.contains(loginUser['role']))throw const ApiException(403,'This account does not match the selected sign-in type.');
+    api.token=result['token'] as String?;
+    data={};trial=null;propertyId=null;
     if(api.token==null)throw const ApiException(0,
     'No session returned');
     try{
-      await rememberVerifiedMobile(phone);
+      await sessions.clear();
+      await refresh(expectedUser: loginUser, expectedTenant: result['tenant_id']);
       if (_disposed || generation != _sessionGeneration) return;
-      await refresh();
+      await rememberVerifiedMobile(phone);
       if (_disposed || generation != _sessionGeneration || api.token == null) return;
       if(remember)await sessions.saveToken(api.token!);
       else await sessions.clear();
     } catch(e){
       if (generation == _sessionGeneration) {
-        api.token=null; data={}; trial=null; notifyListeners();
+        api.token=null; data={}; trial=null; propertyId=null; await sessions.clear(); notifyListeners();
       }
       rethrow;
     }
@@ -173,12 +181,24 @@ class AppController extends ChangeNotifier {
       }
     } catch(_) {} finally {_renewing=false;}
   }
-  Future<void> refresh() async {
+  Future<void> refresh({Map? expectedUser, dynamic expectedTenant}) async {
     if (_disposed || _signingOut) return;
     final generation = _sessionGeneration;
     final sequence = ++_refreshSequence;
+    final previous=profile;
     final result=await api.request('/v3/state');
     if (_disposed || _signingOut || generation != _sessionGeneration || sequence != _refreshSequence) return;
+    final nextProfile=(result as Map)['profile'];
+    final expected=expectedUser??(previous.isEmpty?null:previous);
+    final tenant=expectedTenant??(previous['tenant'] as Map?)?['id'];
+    if(nextProfile is! Map||nextProfile['id']==null||
+        !const {'owner','manager','resident','staff'}.contains(nextProfile['role'])||
+        (expected!=null&&(nextProfile['id']!=expected['id']||nextProfile['role']!=expected['role']))||
+        (tenant!=null&&(nextProfile['tenant'] as Map?)?['id']!=tenant)){
+      api.token=null;data={};trial=null;propertyId=null;
+      await sessions.clear();notifyListeners();
+      throw const ApiException(401,'Account identity could not be verified. Sign in again.');
+    }
     Map<String,dynamic>? nextTrial;
     try {
       nextTrial = Map<String,dynamic>.from(await api.request('/trial/me') as Map);
@@ -186,7 +206,8 @@ class AppController extends ChangeNotifier {
       nextTrial = null;
     }
     if (_disposed || _signingOut || generation != _sessionGeneration || sequence != _refreshSequence) return;
-    data=Map<String,dynamic>.from(result as Map);
+    data=Map<String,dynamic>.from(result);
+    if(propertyId!=null && (find('properties',propertyId)==null || find('properties',propertyId)?['archived']==true))propertyId=null;
     trial=nextTrial;
     error=null;
     notifyListeners();

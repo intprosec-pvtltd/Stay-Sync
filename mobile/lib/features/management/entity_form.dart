@@ -346,10 +346,11 @@ class EntityForm extends StatefulWidget {
     final pg=app.find('properties',property);final count=(pg?['floor_count'] as num?)?.toInt();
     final selected=controls['floor']!.text;
     final legacy=widget.id!=null&&property==(widget.initial['property_id']??0)&&selected==widget.initial['floor'];
-    final options=<String>[if(count!=null)...['Ground',for(var i=1;i<=count;i++)'Floor $i']];
+    final configured=pg?['floors'] as List?;
+    final options=<String>[if(configured!=null)...configured.map((f)=>'$f') else if(count!=null)...['Ground',for(var i=1;i<=count;i++)'Floor $i']];
     if(legacy&&selected.isNotEmpty&&!options.contains(selected))options.add(selected);
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      DropdownButtonFormField<String>(key:ValueKey('floor-$property-$count'),initialValue:options.contains(selected)?selected:null,isExpanded:true,
+      DropdownButtonFormField<String>(key:ValueKey('floor-$property-$count-${options.join(',')}'),initialValue:options.contains(selected)?selected:null,isExpanded:true,
         decoration:const InputDecoration(labelText:'Floor *'),items:options.map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),
         onChanged:busy||options.isEmpty?null:(v)=>setState(()=>controls['floor']!.text=v??''),
         validator:(v)=>v==null?'Set the property floor count and select a floor.':null),

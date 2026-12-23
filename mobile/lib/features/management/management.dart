@@ -24,7 +24,7 @@ Widget propertySelector(BuildContext context){
   items:[
     const DropdownMenuItem(value:-1,
     child:Text('All properties')),
-    for(final p in app.rows('properties'))DropdownMenuItem(value:p[
+    for(final p in app.rows('properties').where((p)=>p['archived']!=true))DropdownMenuItem(value:p[
       'id'
     ] as int,
     child:Text('${p['name']}',
@@ -49,14 +49,12 @@ Widget propertySelector(BuildContext context){
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,
       children:[
         Row(children:[
-          DisplayPhotoWidget(kind:'property', id:(p['id'] as num).toInt(), revision:(p['photo_revision'] as num?)?.toInt()??0, size:58),
+          DisplayPhotoWidget(kind:'property', id:(p['id'] as num).toInt(), revision:p['archived']==true?0:((p['photo_revision'] as num?)?.toInt()??0), size:58),
           const SizedBox(width:12),
           Expanded(child:Text('${p['name']}',
           style:const TextStyle(fontWeight:FontWeight.w800,
           fontSize:17))),
-          if(p[
-            'archived'
-          ]==true)const StatusPill('Archived')
+
         ]),
         const SizedBox(height:12),
         Text('${p['city']}\n${p['address']}',
@@ -72,12 +70,28 @@ Widget propertySelector(BuildContext context){
       'property')
     ]);
   }
-} class PropertyDetailPage extends StatelessWidget {
+} class PropertyDetailPage extends StatefulWidget {
   const PropertyDetailPage({
     super.key,
     required this.id
   });
   final int id;
+  @override State<PropertyDetailPage> createState()=>_PropertyDetailPageState();
+}
+class _PropertyDetailPageState extends State<PropertyDetailPage>{
+  bool deleting=false;
+  int get id=>widget.id;
+  Future<void> deleteProperty(AppController app, Map<String,dynamic> p) async {
+    if(deleting)return;
+    if(!await ask(context,'Permanently delete "${p['name']}"? This cannot be undone. All its rooms and floors will be deleted and associated residents will lose access. Active short stays will be cancelled; refunds must be verified separately. Historical financial records remain.')||!mounted)return;
+    setState(()=>deleting=true);
+    final ok=await perform(context,() async {
+      await app.mutate('/v3/entities/property/$id',method:'DELETE');
+    },success:'Property deleted');
+    if(!mounted)return;
+    if(ok)Navigator.of(context).pop();
+    else setState(()=>deleting=false);
+  }
   @override Widget build(BuildContext context){
     final app=AppScope.of(context),
     p=app.find('properties',
@@ -92,10 +106,12 @@ Widget propertySelector(BuildContext context){
     final residents=app.rows('residents').where((r)=>(r[
       'property_id'
     ]??0)==id).toList();
+    final inactive=p['archived']==true;
+    final upi=(p['upi']??'').toString().trim();
     return PageBody(title:'${p['name']}',
     subtitle:'${p['address']}',
     children:[
-      Surface(child:DisplayPhotoWidget(kind:'property', id:id, revision:(p['photo_revision'] as num?)?.toInt()??0, editable:true, size:160)),
+      Surface(child:DisplayPhotoWidget(kind:'property', id:id, revision:inactive?0:((p['photo_revision'] as num?)?.toInt()??0), editable:!inactive, size:160)),
       HeroCard(label:'Property occupancy',
       value:'${residents.length} residents',
       detail:'${rooms.length} rooms · ${rooms.fold<int>(0,(s,r)=>s+(r['beds']as int))} beds'),
@@ -103,45 +119,37 @@ Widget propertySelector(BuildContext context){
       children:[
         Text('City · ${p['city']}'),
         const SizedBox(height:8),
-        Text(p['floor_count']==null?'Floors · Not configured':p['floor_count']==0?'Floors · Ground only':'Floors · Ground + ${p['floor_count']}'),
+        Text(p['floor_count']==null?'Floors · Not configured':'Floors · ${(p['floors'] as List? ?? []).join(', ')}'),
         const SizedBox(height:8),
-        Text('UPI · ${p['upi']}'),
+        Text(upi.isEmpty?'UPI · Not configured':'UPI · $upi'),
         const SizedBox(height:10),
-        TextButton(onPressed:()=>editEntity(context,
+        if(!inactive)TextButton(onPressed:()=>editEntity(context,
         'property',
         id:id,
         initial:p),
         child:const Text('Edit property'))
       ])),
-      FeatureTile(title:'Rooms & beds',
+      if(!inactive)FeatureTile(title:'Rooms & beds',
       icon:Icons.bed_outlined,
       onTap:(){
         app.selectProperty(id);
         openPage(context,
         'rooms');
       }),
-      FeatureTile(title:'Residents',
+      if(!inactive)FeatureTile(title:'Residents',
       icon:Icons.people_outline,
       onTap:(){
         app.selectProperty(id);
         openPage(context,
         'residents');
       }),
-      if(id!=0)OutlinedButton(onPressed:()async{
-        if(await ask(context,
-        '${p['archived']==true?'Restore':'Archive'} this property? Occupied properties cannot be archived.')&&context.mounted)await perform(context,
-        ()=>app.save('property',
-        {
-          ...p,
-          'archived':p[
-            'archived'
-          ]!=true
-        },
-        id:id));
-      },
-      child:Text(p[
-        'archived'
-      ]==true?'Restore property':'Archive property'))
+      if(app.profile['role']=='owner')
+        OutlinedButton.icon(
+          style:OutlinedButton.styleFrom(foregroundColor:Theme.of(context).colorScheme.error),
+          onPressed:deleting?null:()=>deleteProperty(app,p),
+          icon:const Icon(Icons.delete_outline),
+          label:Text(deleting?'Deleting property…':'Delete property'))
+
     ]);
   }
 } class RoomsPage extends StatefulWidget {
@@ -151,6 +159,7 @@ Widget propertySelector(BuildContext context){
   @override State<RoomsPage> createState()=>_RoomsPageState();
 } class _RoomsPageState extends State<RoomsPage>{
   String floor='All';
+  bool deleting=false;
   @override Widget build(BuildContext context){
     final app=AppScope.of(context);
     final allRooms=app.scoped('rooms');
@@ -160,6 +169,10 @@ Widget propertySelector(BuildContext context){
         .map((r)=>(r['floor']??'Ground').toString().trim())
         .map((f)=>f.isEmpty?'Ground':f)
         .toSet().toList();
+    if(app.propertyId!=null){
+      final configured=app.find('properties',app.propertyId!)?['floors'] as List? ?? [];
+      for(final f in configured){if(!availableFloors.contains('$f'))availableFloors.add('$f');}
+    }
     availableFloors.sort((a,b){
       if(a=='Ground')return -1;
       if(b=='Ground')return 1;
@@ -178,6 +191,18 @@ Widget propertySelector(BuildContext context){
     children:[
       propertySelector(context),
       CompactFilter<String>(label:'Floor',value:selectedFloor,options:['All',...availableFloors],onChanged:(v)=>setState(()=>floor=v)),
+      if(app.profile['role']=='owner'&&app.propertyId!=null&&selectedFloor!='All')
+        OutlinedButton.icon(
+          style:OutlinedButton.styleFrom(foregroundColor:Theme.of(context).colorScheme.error),
+          icon:const Icon(Icons.delete_outline),
+          label:Text('Delete $selectedFloor'),
+          onPressed:deleting?null:()async{
+            final pid=app.propertyId!;
+            if(!await ask(context,'Permanently delete $selectedFloor and every room and bed on it? Assigned residents will be unassigned and active short stays cancelled. Refunds are not automatic. Existing financial history stays.')||!context.mounted)return;
+            setState(()=>deleting=true);
+            final ok=await perform(context,()async{await app.mutate('/v3/entities/property/$pid/floors/${Uri.encodeComponent(selectedFloor)}',method:'DELETE');},success:'Floor deleted');
+            if(mounted)setState((){deleting=false;if(ok)floor='All';});
+          }),
       const SizedBox(height:15),
       for(final r in rooms)Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
       children:[
@@ -214,7 +239,17 @@ Widget propertySelector(BuildContext context){
         id:r[
           'id'
         ]as int),
-        child:const Text('View room →'))
+        child:const Text('View room →')),
+        if(app.profile['role']=='owner')TextButton.icon(
+          style:TextButton.styleFrom(foregroundColor:Theme.of(context).colorScheme.error),
+          icon:const Icon(Icons.delete_outline),
+          label:const Text('Delete room'),
+          onPressed:deleting?null:()async{
+            if(!await ask(context,'Permanently delete room "${r['name']}" and its beds? Assigned residents will be unassigned and active short stays cancelled. Refunds are not automatic.')||!context.mounted)return;
+            setState(()=>deleting=true);
+            await perform(context,()async{await app.mutate('/v3/entities/room/${r['id']}',method:'DELETE');},success:'Room deleted');
+            if(mounted)setState(()=>deleting=false);
+          })
       ])),
       if(rooms.isEmpty)const EmptyState('No rooms in this view.'),
       addButton(context,
@@ -305,7 +340,19 @@ Widget propertySelector(BuildContext context){
       'room',
       id:id,
       initial:r),
-      child:const Text('Edit room'))
+      child:const Text('Edit room')),
+      if(app.profile['role']=='owner')...[
+        const SizedBox(height:12),
+        OutlinedButton.icon(
+          style:OutlinedButton.styleFrom(foregroundColor:Theme.of(context).colorScheme.error),
+          icon:const Icon(Icons.delete_outline),
+          label:const Text('Delete room'),
+          onPressed:()async{
+            if(!await ask(context,'Permanently delete room "${r['name']}" and its beds? Assigned residents will be unassigned and active short stays cancelled. Refunds are not automatic.')||!context.mounted)return;
+            final ok=await perform(context,()async{await app.mutate('/v3/entities/room/$id',method:'DELETE');},success:'Room deleted');
+            if(ok&&context.mounted)Navigator.pop(context);
+          }),
+      ],
     ]);
   }
 } class AllocationPage extends StatefulWidget {
@@ -548,6 +595,10 @@ class ResidentsPage extends StatefulWidget {
           ])),
         ]),
         const Divider(height:28),
+        if(app.profile['role']=='owner')...[
+          Text('Login mobile: ${(r['login_phone']??'').toString().isEmpty?'Not assigned':r['login_phone']}'),
+          const SizedBox(height:8),
+        ],
         Text('Monthly rent · ${inr(r['monthly_rent']??'0')}',style:const TextStyle(fontWeight:FontWeight.w700)),
         const SizedBox(height:12),
         FilledButton.icon(onPressed:()=>editEntity(context,'resident',id:id,initial:r),
@@ -559,13 +610,16 @@ class ResidentsPage extends StatefulWidget {
         subtitle:'View documents uploaded by this resident and approve or reject',
         icon:Icons.assignment_ind_outlined,
         onTap:()=>openPage(context,'residentProofReview',id:id)),
-      if(app.profile['role']=='owner')FeatureTile(title:'Reissue temporary login',
+      if(app.profile['role']=='owner'&&r['is_active']!=false)FeatureTile(title:'Private message',subtitle:'Chat privately with this resident',icon:Icons.chat_outlined,onTap:()=>openPage(context,'privateChat',id:id)),
+      if(app.profile['role']=='owner'&&r['is_active']!=false)FeatureTile(title:'Reissue temporary login',
         subtitle:'Generate new one-time resident access details',icon:Icons.lock_reset,
         onTap:()async{
-          if(!await ask(context,'Generate a new temporary password for this resident?')||!context.mounted)return;
+          final phone=await confirmResidentLoginNumber(context,r);
+          if(phone==null||!context.mounted)return;
           try{
-            final data=await app.mutate('/v3/residents/$id/reset-access');
+            final data=await app.api.request('/v3/residents/$id/reset-access',method:'POST',body:{'phone':phone});
             if(context.mounted)await showResidentCredentials(context,Map<String,dynamic>.from(data as Map));
+            try{await app.refresh();}catch(_){if(context.mounted)feedback(context,'Login updated. Refresh the resident page to see changes.');}
           }catch(e){if(context.mounted)feedback(context,'$e');}
         }),
       if(app.profile['role']=='owner')
@@ -724,13 +778,36 @@ class ResidentsPage extends StatefulWidget {
   }
 }
 
+Future<String?> confirmResidentLoginNumber(BuildContext context,Map<String,dynamic> resident) async {
+  final assigned='${resident['login_phone']??''}';
+  var value=assigned.isNotEmpty?assigned:'${resident['phone']??''}';
+  final verified=resident['login_phone_verified']==true;
+  final form=GlobalKey<FormState>();
+  return showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+    title:const Text('Reissue resident login'),
+    content:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,children:[
+      const Text('Confirm the login mobile number. Reissuing will invalidate the old password and sessions.'),
+      const SizedBox(height:12),
+      TextFormField(initialValue:value,readOnly:verified,keyboardType:TextInputType.phone,
+        decoration:const InputDecoration(labelText:'Login mobile number'),
+        validator:(v)=>mobileError(ctx,v),onChanged:(v)=>value=v),
+      if(verified)const Text('Verified login numbers cannot be changed here.'),
+    ])),
+    actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),
+      FilledButton(onPressed:(){if(form.currentState!.validate())Navigator.pop(ctx,value.trim());},child:const Text('Generate'))]));
+}
+
 Future<void> showResidentCredentials(BuildContext context,Map<String,dynamic> credential) async {
-  final text='Stay Sync Manage resident access\nMobile login: ${credential['phone'] ?? ''}\nTemporary password: ${credential['temporary_password']}\nValid for 72 hours. Please sign in and change your password immediately. Do not forward this message.';
+  final text='Stay Sync Manage resident access\nMobile login: ${credential['phone'] ?? ''}\nTemporary password: ${credential['temporary_password']}\nValid for 72 hours. Open Stay Sync Manage and enter these credentials on the regular sign-in screen. Do not create a new account or enter PG details. Change your password immediately. Do not forward this message.';
   await showDialog<void>(context:context,barrierDismissible:false,builder:(dialogContext)=>AlertDialog(
     title:const Text('Resident access created'),
     content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text('Credentials are displayed once. Copy or share them securely, then close this dialog.'),
       const SizedBox(height:12),SelectableText(text),
+      Wrap(spacing:8,children:[
+        TextButton.icon(onPressed:()=>Clipboard.setData(ClipboardData(text:'${credential['phone']??''}')),icon:const Icon(Icons.copy),label:const Text('Copy mobile')),
+        TextButton.icon(onPressed:()=>Clipboard.setData(ClipboardData(text:'${credential['temporary_password']??''}')),icon:const Icon(Icons.copy),label:const Text('Copy password')),
+      ]),
     ])),
     actions:[
       TextButton(onPressed:()async{await Clipboard.setData(ClipboardData(text:text));if(dialogContext.mounted)feedback(dialogContext,'Copied securely');},child:const Text('Copy')),
@@ -749,23 +826,24 @@ class _OwnerInviteResidentPageState extends State<OwnerInviteResidentPage> {
   bool _propertyInitialized=false;
   @override void didChangeDependencies(){
     super.didChangeDependencies();
-    if(!_propertyInitialized){propertyId=AppScope.of(context).propertyId??0;_propertyInitialized=true;}
+    if(!_propertyInitialized){final app=AppScope.of(context);final active=app.rows('properties').where((p)=>p['archived']!=true).toList();propertyId=active.any((p)=>p['id']==app.propertyId)?app.propertyId!:(active.isEmpty?0:active.first['id'] as int);_propertyInitialized=true;}
   }
   @override void dispose(){name.dispose();email.dispose();phone.dispose();rent.dispose();super.dispose();}
   Future<void> submit() async {
-    if(!form.currentState!.validate())return;
+    if(busy||!form.currentState!.validate())return;
     setState(()=>busy=true);
     final app=AppScope.of(context);
     try{
-      final data=await app.mutate('/v3/residents/invite',body:{'name':name.text.trim(),'email':email.text.trim(),
+      final data=await app.api.request('/v3/residents/invite',method:'POST',body:{'name':name.text.trim(),'email':email.text.trim(),
         'phone':phone.text.trim(),'monthly_rent':rent.text.trim(),'property_id':propertyId,'room':room,'bed':bed});
-      if(mounted){await showResidentCredentials(context,Map<String,dynamic>.from(data as Map));if(mounted)Navigator.pop(context);}
+      if(mounted){await showResidentCredentials(context,Map<String,dynamic>.from(data as Map));try{await app.refresh();}catch(_){if(mounted)feedback(context,'Resident created. Refresh to see the new account.');}if(mounted)Navigator.pop(context);}
     }catch(e){if(mounted)setState(()=>error='$e');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   @override Widget build(BuildContext context){
     final app=AppScope.of(context);
-    final properties=app.rows('properties');
+    final properties=app.rows('properties').where((p)=>p['archived']!=true).toList();
+    if(properties.isEmpty)return const PageBody(title:'Create resident account',children:[EmptyState('Add an active PG property before inviting a resident.')]);
     final rooms=app.rows('rooms').where((r)=>(r['property_id']??0)==propertyId).toList();
     final matching=rooms.where((r)=>r['name']==room).toList();
     final capacity=matching.isEmpty?0:(matching.first['beds'] as num).toInt();
@@ -781,7 +859,7 @@ class _OwnerInviteResidentPageState extends State<OwnerInviteResidentPage> {
           decoration:const InputDecoration(labelText:'Monthly resident rent (₹)'),
           validator:(v){final n=num.tryParse(v?.trim()??'');return n==null||n<0?'Enter a valid non-negative rent':null;}),
         const SizedBox(height:12),
-        DropdownButtonFormField<int>(isExpanded:true,initialValue:propertyId,
+        DropdownButtonFormField<int>(isExpanded:true,initialValue:properties.any((p)=>p['id']==propertyId)?propertyId:null,validator:(v)=>v==null?'Select a PG property':null,
           decoration:const InputDecoration(labelText:'PG property'),
           items:properties.map((p)=>DropdownMenuItem<int>(value:(p['id'] as num).toInt(),child:Text('${p['name']}',overflow:TextOverflow.ellipsis))).toList(),
           onChanged:(v)=>setState((){propertyId=v??0;room='';bed=0;})),

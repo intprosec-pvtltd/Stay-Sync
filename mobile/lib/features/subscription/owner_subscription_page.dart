@@ -63,7 +63,23 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
     return;
   }
   final q=months==1?Map<String,dynamic>.from(result['estimate'] as Map):await call('/me/quote?months=$months');
-  if(mounted)setState((){data=result;quote=q;});
+  final payments=result['payments'] as List? ?? [];
+  final due=(result['invoices'] as List? ?? []).where((i)=>i is Map&&i['status']=='unpaid'&&(i['amount_cents'] as num? ?? 0)>0&&!payments.any((p)=>'${p['invoice_id']}'=='${i['id']}'&&p['status']=='pending')).toList();
+  final account=result['upi'];
+  if(mounted)setState((){
+    data=result;quote=q;
+    if(account?['enabled']!=true||order?['upi_id']!=account?['upi_id']||order?['payee']!=account?['payee']||!due.any((i)=>'${i['id']}'==invoiceId&&i['amount_cents']==order?['amount_cents'])){
+      order=null;invoiceId=null;proof=null;utr.clear();
+    }
+  });
+  // Automatically load the first payable, issued invoice. Do not create a
+  // new invoice, initiate a transfer, or bypass pending bank verification.
+  if(result['upi']?['enabled']==true){
+    if(due.isNotEmpty&&invoiceId==null){
+      final id='${due.first['id']}';
+      try{final o=await call('/me/direct-order/$id',post:true);if(mounted)setState((){invoiceId=id;order=o;});}catch(e){if(mounted)setState(()=>error=friendly(e));}
+    }
+  }
  }
  Future<void> load()=>run(fetch);
  Future<void> startTrial()=>run(() async {await call('/trial/start',post:true);await fetch();});
@@ -104,16 +120,16 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
  });
  Future<void> document(String id)=>run(() async {final d=await call('/invoice/$id/document');if(mounted)await Share.shareXFiles([XFile.fromData(base64Decode(d['data'] as String),mimeType:'application/pdf',name:d['filename'] as String)]);});
  Widget bill(Map i,List payments){
-  final id='${i['id']}';final pending=payments.any((p)=>p['invoice_id']==id&&p['status']=='pending');final paid=i['status']=='paid';final end=i['tax_snapshot']?['period_end']??i['period'];
+  final id='${i['id']}';final pending=payments.any((p)=>'${p['invoice_id']}'==id&&p['status']=='pending');final paid=i['status']=='paid';final end=i['tax_snapshot']?['period_end']??i['period'];
   return card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
    Row(children:[Expanded(child:Text('${i['period']}${end==i['period']?'':' – $end'}',style:const TextStyle(fontWeight:FontWeight.w700))),Chip(label:Text(pending?'Under review':status(i['status'])))]),
    Text(money(i['amount_cents']),style:Theme.of(context).textTheme.headlineSmall),
    if(i['tax_snapshot']!=null)TextButton.icon(onPressed:busy?null:()=>document(id),icon:const Icon(Icons.download_outlined),label:const Text('Download invoice')),
    if(pending)const Text('We are verifying your payment. Please do not pay again.') else if(!paid)...[
-    if(data?['upi']?['enabled']==true)FilledButton(onPressed:busy?null:()=>checkout(id),child:const Text('Pay now')) else const Text('Online payment is currently unavailable. Contact support.'),
-    if(invoiceId==id&&order!=null)...[
+    if(data?['upi']?['enabled']==true&&invoiceId!=id)FilledButton(onPressed:busy?null:()=>checkout(id),child:const Text('Pay now')) else if(data?['upi']?['enabled']!=true)const Text('Corporate UPI is not enabled. Ask Stay Sync support to enable the subscription payment account.'),
+    if(data?['upi']?['enabled']==true&&invoiceId==id&&order!=null)...[
      const Divider(),Center(child:Text('Scan and pay ${money(order!['amount_cents'])}',style:const TextStyle(fontWeight:FontWeight.bold))),
-     Center(child:Image.memory(base64Decode((order!['qr_data'] as String).split(',').last),width:220,height:220)),Center(child:Text('${order!['payee']}')),
+     Center(child:Image.memory(base64Decode((order!['qr_data'] as String).split(',').last),width:220,height:220,errorBuilder:(_,error,stack)=>const Text('Payment QR could not be displayed. Refresh and retry.'))),Center(child:Text('${order!['payee']}')),
      const SizedBox(height:10),SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:openUpi,icon:const Icon(Icons.smartphone),label:const Text('Pay using UPI app'))),
      TextButton(onPressed:()=>Clipboard.setData(ClipboardData(text:'${order!['upi_id']}')),child:const Text('Copy UPI ID')),
      const Text('Already paid? Enter the transaction reference.'),TextField(controller:utr,maxLength:64,decoration:const InputDecoration(labelText:'Transaction reference')),
@@ -176,6 +192,8 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
  @override Widget build(BuildContext context){
   if (_iosStatusOnly) return _iosSubscriptionStatus(context);
   final d=data;final q=quote;final theme=Theme.of(context);final invoices=(d?['invoices'] as List?)??[];final payments=(d?['payments'] as List?)??[];final plans=(d?['plans'] as List?)??[];final count=(d?['billable_residents'] as num?)?.toInt()??0;final period=d?['current_period'];final legacy=d?['legacy_invoice'] as Map?;final entitlement=d?['entitlement'] as Map?;final state=entitlement?['status'];
+  final currentBills=invoices.where((i)=>'${i['id']}'==invoiceId&&order!=null&&i['status']=='unpaid'&&!payments.any((p)=>'${p['invoice_id']}'==invoiceId&&p['status']=='pending')).toList();
+  final account=(d?['upi'] as Map?)??{};
   final covered=d?['current_covered']==true||invoices.any((i)=>i['period']==period)||legacy?['period']==period;
   final selected=plans.where((p)=>count>=(p['min_residents'] as int)&& (p['max_residents']==null||count<=(p['max_residents'] as int))).toList();final plan=selected.isEmpty?(plans.isEmpty?null:plans.first):selected.first;
   return Scaffold(appBar:AppBar(title:const Text('Subscription')),body:SafeArea(top:false,child:d==null&&busy?const Center(child:CircularProgressIndicator()):RefreshIndicator(onRefresh:load,child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(16),children:[
@@ -188,22 +206,36 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
      const SizedBox(height:16),Text(plan?['rate_cents']==null?'Custom pricing':'${money(plan?['rate_cents'])} / resident',style:theme.textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800)),const Text('Per month'),
      if(count==0)const Text('Starting rate. No billable residents; nothing to pay right now.') else if(q?['custom_required']==true)const Text('Contact support for a custom quotation.'),
     ])),
+    TextButton.icon(onPressed:busy?null:editBilling,icon:const Icon(Icons.receipt_long_outlined),label:const Text('Billing details')),
+    Text('Subscription payment',style:theme.textTheme.titleLarge?.copyWith(fontWeight:FontWeight.bold)),
+    const SizedBox(height:8),
+    if(account['enabled']!=true)card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('Corporate UPI is not configured or has been disabled by Stay Sync. Contact support to enable it.'),
+      TextButton.icon(onPressed:busy?null:load,icon:const Icon(Icons.refresh),label:const Text('Refresh payment account')),
+    ]))else if(currentBills.isNotEmpty)bill(currentBills.first as Map,payments)
+    else if(payments.any((p)=>p['status']=='pending'))card(const Text('A submitted payment is under review. Do not pay it again.'))
+    else if(account['account_qr'] is String)card(Column(children:[
+      const Text('Corporate UPI account',style:TextStyle(fontWeight:FontWeight.bold)),
+      const SizedBox(height:8),
+      Image.memory(base64Decode((account['account_qr'] as String).split(',').last),width:200,height:200,errorBuilder:(_,error,stack)=>const Text('Payment QR could not be displayed. Refresh and retry.')),
+      Text('${account['payee']}'),
+      const Text('Account reference only. Use the QR with the issued invoice amount when payment is due.'),
+    ])),
     if(state=='pending')card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Try Stay Sync free for ${entitlement?['trial_days']??15} days',style:theme.textTheme.titleMedium),const Text('One trial per organization. No automatic debit.'),FilledButton(onPressed:busy?null:startTrial,child:const Text('Start free trial'))])),
     if(!covered&&count>0&&state!='suspended'&&q?['custom_required']!=true)card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
      Text('Choose billing period',style:theme.textTheme.titleMedium?.copyWith(fontWeight:FontWeight.bold)),const SizedBox(height:10),
      Wrap(spacing:8,children:[for(final n in [1,3,12])ChoiceChip(label:Text(label(n)),selected:months==n,onSelected:busy?null:(_)=>selectTerm(n))]),const SizedBox(height:12),
      if(q?['profile_required']==true)...[const Text('Add billing details to see your final total.'),FilledButton(onPressed:busy?null:editBilling,child:const Text('Continue'))]else...[Text('Total payable',style:theme.textTheme.bodySmall),Text(money(q?['amount_cents']),style:theme.textTheme.headlineMedium?.copyWith(fontWeight:FontWeight.w800)),const Text('Manual renewal · no automatic debit'),const SizedBox(height:10),SizedBox(width:double.infinity,child:FilledButton(onPressed:busy||q?['amount_cents']==null||q?['amount_cents']==0?null:createInvoice,child:const Text('Continue to payment')))],
     ])),
-    Text('Billing history',style:theme.textTheme.titleLarge?.copyWith(fontWeight:FontWeight.bold)),const SizedBox(height:8),
+    Text(currentBills.isNotEmpty?'Other invoices':'Billing history',style:theme.textTheme.titleLarge?.copyWith(fontWeight:FontWeight.bold)),const SizedBox(height:8),
     if(invoices.isEmpty&&legacy==null)card(const Text('No invoices yet.')),
     if(legacy!=null)card(Text('${legacy['period']} · ${money(legacy['amount_cents'])} · ${status(legacy['status'])}\nContact support for historical invoice assistance.')),
-    for(final i in invoices)bill(i as Map,payments),
+    for(final i in invoices.where((i)=>!currentBills.contains(i)))bill(i as Map,payments),
     if(payments.isNotEmpty)card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Payment activity',style:TextStyle(fontWeight:FontWeight.bold)),for(final p in payments)ListTile(contentPadding:EdgeInsets.zero,title:Text(status(p['status'])),subtitle:Text('${p['submitted_at']??''}'))])),
     Text('Compare plans',style:theme.textTheme.titleLarge?.copyWith(fontWeight:FontWeight.bold)),const SizedBox(height:8),
     for(final p in plans)card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Row(children:[Expanded(child:Text('${p['name']}',style:theme.textTheme.titleMedium?.copyWith(fontWeight:FontWeight.bold))),if(p['id']==plan?['id']&&count>0)const Chip(label:Text('Your tier'))]),Text(p['max_residents']==null?'${p['min_residents']}+ residents':'${p['min_residents']}–${p['max_residents']} residents'),const SizedBox(height:6),Text(p['rate_cents']==null?'Contact sales':'${money(p['rate_cents'])} / resident / month',style:theme.textTheme.titleMedium),const Text('All included Manage features')])),
     if(plans.isNotEmpty)card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Included in every plan',style:theme.textTheme.titleMedium?.copyWith(fontWeight:FontWeight.bold)),for(final f in (plans.first['features'] as List? ?? []))Padding(padding:const EdgeInsets.only(top:8),child:Row(children:[Icon(Icons.check_circle_outline,size:18,color:theme.colorScheme.primary),const SizedBox(width:8),Expanded(child:Text('$f'))]))])),
     Text(d['pricing']?['tax_enabled']==true?(d['pricing']?['prices_include_tax']==true?'Displayed rates include applicable taxes.':'Applicable taxes are added at checkout.'):'Final payable amount is shown before payment.',style:const TextStyle(fontSize:12)),const SizedBox(height:14),
-    TextButton(onPressed:busy?null:editBilling,child:const Text('Billing details')),
    ],if(busy)const Center(child:Padding(padding:EdgeInsets.all(12),child:CircularProgressIndicator()))
   ]))));
  }

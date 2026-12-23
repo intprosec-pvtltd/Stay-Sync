@@ -13,6 +13,29 @@ Map<String,dynamic> fixture(int count,{bool needsProfile=false})=>{
  'entitlement':{'status':'pending','trial_days':15},'billing_profile':null,'invoices':[],'payments':[]
 };
 void main(){
+ testWidgets('enabled corporate account opens issued invoice QR automatically',(tester) async{
+  final requests=<String>[];
+  // Pixel PNG used only as an image-decoder fixture; never a merchant QR.
+  const pixel='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC';
+  final result=fixture(1)
+    ..['upi']={'enabled':true,'upi_id':'qa@invalid','payee':'QA only','account_qr':pixel}
+    ..['invoices']=[{'id':'qa-invoice','period':'2026-12','status':'unpaid','amount_cents':2900}];
+  final client=MockClient((r) async{
+    requests.add('${r.method} ${r.url.path}');
+    if(r.url.path.endsWith('/me/direct-order/qa-invoice'))return http.Response(jsonEncode({
+      'amount_cents':2900,'upi_id':'qa@invalid','payee':'QA only','qr_data':pixel,
+    }),200);
+    return http.Response(jsonEncode(result),200);
+  });
+  addTearDown(client.close);
+  await tester.pumpWidget(MaterialApp(home:OwnerSubscriptionPage(apiBase:'http://qa.test',bearerToken:'test',client:client)));
+  await tester.pumpAndSettle();
+  await tester.scrollUntilVisible(find.text('Scan and pay ₹29.00'),120,scrollable:find.byType(Scrollable).first);
+  expect(find.text('Scan and pay ₹29.00'),findsOneWidget);
+  expect(requests,contains('POST /api/owner-subscriptions/me/direct-order/qa-invoice'));
+  expect(requests.where((r)=>r.contains('/me/invoice/')),isEmpty);
+ });
+
  testWidgets('zero residents retain advertised rate and no payment action',(tester) async{
   final client=MockClient((_) async=>http.Response(jsonEncode(fixture(0)),200));
   addTearDown(client.close);
@@ -30,6 +53,8 @@ void main(){
   await tester.pumpWidget(MaterialApp(home:OwnerSubscriptionPage(apiBase:'http://qa.test',bearerToken:'test',client:client)));
   await tester.pumpAndSettle();
   await tester.scrollUntilVisible(find.widgetWithText(FilledButton,'Continue'),150,scrollable:find.byType(Scrollable).first);
+  await tester.ensureVisible(find.widgetWithText(FilledButton,'Continue'));
+  await tester.pumpAndSettle();
   await tester.tap(find.widgetWithText(FilledButton,'Continue'));
   await tester.pumpAndSettle();
   await tester.tap(find.widgetWithText(FilledButton,'Save'));

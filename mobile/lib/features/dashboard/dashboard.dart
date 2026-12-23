@@ -41,7 +41,7 @@ class _DashboardState extends State<Dashboard> {
     r)=>s+amount(r[
       'amount'
     ]));
-    final residents=app.rows('residents'),
+    final residents=app.rows('residents').where((r)=>r['is_active']!=false&&r['property_id']!=-1).toList(),
     rooms=app.rows('rooms');
     final beds=rooms.fold<int>(0,
     (s,
@@ -51,14 +51,14 @@ class _DashboardState extends State<Dashboard> {
     final issues=app.rows('complaints').where((r)=>r[
       'status'
     ]!='resolved').length;
-    return PageBody(title:'',
+    return PageBody(title:'',homeHeader:true,
     refresh:app.refresh,
     actions:[
 
     ],
     children:[
       const OfficialBrand(width:155),
-      Text(app.owner?'${tr(context,'YOUR PORTFOLIO')} · ${app.period}':app.staff?tr(context,'YOUR ASSIGNED WORK'):tr(context,'WELCOME HOME'),
+      if(!app.owner)Text(app.staff?tr(context,'YOUR ASSIGNED WORK'):tr(context,'WELCOME HOME'),
       style:TextStyle(color:secondaryText(context),
       fontSize:12,
       letterSpacing:1.0,
@@ -72,17 +72,6 @@ class _DashboardState extends State<Dashboard> {
       style:TextStyle(fontSize:14,
       color:secondaryText(context))),
       const SizedBox(height:14),
-      if(const {'owner','manager','resident'}.contains(app.profile['role']))FeatureTile(title:app.profile['role']=='resident'?'Review your PG':'Property reviews',subtitle:'Accommodation feedback',icon:Icons.reviews_outlined,onTap:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const PropertyReviewsPage()))),
-      const SizedBox(height:22),
-      if(app.profile['role']=='owner') Padding(
-        padding:const EdgeInsets.only(bottom:14),
-        child:FeatureTile(
-          title:'My Subscription',
-          subtitle:'View bills and payments',
-          icon:Icons.qr_code_2,
-          onTap:()=>openPage(context,'ownerSubscription'),
-        ),
-      ),
       if(!app.owner && !app.staff) Padding(
         padding: const EdgeInsets.only(top: 12),
         child: FeatureTile(
@@ -93,7 +82,7 @@ class _DashboardState extends State<Dashboard> {
         ),
       ),
       if(app.owner)Padding(
-        padding:const EdgeInsets.only(top:13,bottom:14),
+        padding:const EdgeInsets.only(bottom:14),
         child:Material(
           color:Theme.of(context).brightness==Brightness.dark?Theme.of(context).cardColor:const Color(0xFFF4EBF6),
           borderRadius:BorderRadius.circular(18),
@@ -120,6 +109,19 @@ class _DashboardState extends State<Dashboard> {
           ),
         ),
       ),
+      if(app.profile['role']=='owner') Padding(
+        padding:const EdgeInsets.only(bottom:14),
+        child:FeatureTile(
+          title:'My Subscription',
+          subtitle:'View bills and payments',
+          icon:Icons.qr_code_2,
+          onTap:()=>openPage(context,'ownerSubscription'),
+        ),
+      ),
+      if(const {'owner','manager','resident'}.contains(app.profile['role']))FeatureTile(title:app.profile['role']=='resident'?'Review your PG':'Property reviews',subtitle:'Accommodation feedback',icon:Icons.reviews_outlined,onTap:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const PropertyReviewsPage()))),
+      const SizedBox(height:14),
+      if(const {'owner','resident'}.contains(app.profile['role']))FeatureTile(title:'Food polls',subtitle:'Daily meal headcount',icon:Icons.poll_outlined,onTap:()=>openPage(context,'mealPolls')),
+      if(app.profile['role']=='resident')FeatureTile(title:'Chat with PG owner',subtitle:'Private messages',icon:Icons.chat_outlined,onTap:()=>openPage(context,'privateChat')),
       if(app.staff)HeroCard(label:'Assigned maintenance requests',
       value:'$issues',
       detail:'Keep residents informed with progress updates.',
@@ -295,7 +297,8 @@ class _DashboardState extends State<Dashboard> {
     ]);
     return Scaffold(
       backgroundColor:Theme.of(context).brightness==Brightness.dark?Theme.of(context).scaffoldBackgroundColor:workspaceBackground,
-      body:SafeArea(bottom:false,child:LayoutBuilder(builder:(context,constraints){
+      appBar:workspaceAppBar(context,app.owner?'Manage':'Explore'),
+      body:SafeArea(top:false,bottom:false,child:LayoutBuilder(builder:(context,constraints){
         final columns=constraints.maxWidth>=700?3:2;
         final width=(constraints.maxWidth-36-(columns-1)*12)/columns;
         return ListView(padding:const EdgeInsets.fromLTRB(18,18,18,24),children:[

@@ -9,7 +9,7 @@ class ResidentApi extends ApiClient {
 
   final bool eligible;
   final data = <String, dynamic>{
-    'profile': {'role': 'owner'},
+    'profile': {'id': 1, 'role': 'owner', 'tenant': {'id': 1}},
     'residents': [
       {'id': 7, 'name': 'QA Resident', 'email': 'qa@example.test', 'room': '101'},
     ],
