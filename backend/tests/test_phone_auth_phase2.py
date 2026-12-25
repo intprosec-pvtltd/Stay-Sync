@@ -254,3 +254,91 @@ def test_verified_owner_property_onboarding_and_floor_bounds(transport,monkeypat
     assert call('GET','/state')['properties'][0]['floor_count']==2
     other=client.put('/api/v3/property-onboarding',headers=headers(legacy('resident@demo.pg')),json={'name':'Other','city':'Bengaluru','address':'42 QA Test Street','floor_count':1})
     assert other.status_code==403,other.text
+
+
+def test_monthly_password_reset_endpoint(transport, monkeypatch):
+    phone = '9876500081'
+    normalized = pa.normalize_phone(phone)
+    row, _, _ = create_verified(phone, transport)
+
+    sent = []
+    def capture(number, code, **kwargs):
+        sent.append((number, code))
+        transport[number] = code
+
+    monkeypatch.setattr(pa, 'send_sms', capture)
+
+    def release_cooldown():
+        with SessionLocal() as s:
+            challenge = s.get(
+                pa.PhoneChallenge,
+                pa.challenge_key(normalized, 'reset', str(row['id']))
+            )
+            challenge.issued = time.time() - 31
+            s.commit()
+
+    # First request.
+    req('/forgot-password', {'phone': phone})
+    assert len(sent) == 1
+
+    release_cooldown()
+
+    # Second request using a different phone format.
+    req('/forgot-password', {'phone': normalized})
+    assert len(sent) == 2
+    valid_code = transport[normalized]
+
+    release_cooldown()
+
+    # Third request must be blocked.
+    result = req('/forgot-password', {'phone': phone}, 429)
+    assert 'monthly' in result['detail'].lower()
+    assert len(sent) == 2
+
+    # Blocked request must not invalidate the second OTP.
+    grant = req('/reset/verify', {
+        'phone': phone,
+        'code': valid_code
+    })['reset_token']
+
+    req('/reset-password', {
+        'phone': phone,
+        'reset_token': grant,
+        'new_password': 'MonthlyReset123!'
+    })
+
+    # Normal login remains functional.
+    req('/login', {
+        'phone': phone,
+        'password': 'MonthlyReset123!'
+    })
+
+    # Successful reset must not clear monthly quota.
+    result = req('/forgot-password', {'phone': phone}, 429)
+    assert 'monthly' in result['detail'].lower()
+    assert len(sent) == 2
+
+
+def test_monthly_reset_concurrent_requests(transport):
+    from concurrent.futures import ThreadPoolExecutor
+    from fastapi import HTTPException
+
+    phone = '+919876500082'
+
+    # Establish the first quota reservation.
+    with SessionLocal() as s:
+        pa.monthly_reset_limit(s, phone)
+
+    def reserve(_):
+        with SessionLocal() as s:
+            try:
+                pa.monthly_reset_limit(s, phone)
+                return 200
+            except HTTPException as exc:
+                return exc.status_code
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(reserve, range(8)))
+
+    assert results.count(200) == 1
+    assert results.count(429) == 7

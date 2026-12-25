@@ -99,6 +99,38 @@ def limit(s, key, maximum, window):
     s.commit()
     if not changed: raise HTTPException(429, 'Too many requests. Try again later.')
 
+def monthly_reset_limit(s, phone):
+    from datetime import datetime, timedelta, timezone
+
+    ist = timezone(timedelta(hours=5, minutes=30))
+    current = datetime.fromtimestamp(time.time(), tz=ist)
+
+    if current.month == 12:
+        next_month = current.replace(
+            year=current.year + 1, month=1, day=1,
+            hour=0, minute=0, second=0, microsecond=0
+        )
+    else:
+        next_month = current.replace(
+            month=current.month + 1, day=1,
+            hour=0, minute=0, second=0, microsecond=0
+        )
+
+    period = current.strftime('%Y-%m')
+    window = max(1, next_month.timestamp() - time.time())
+
+    try:
+        limit(s, f'password-reset:monthly:{period}:{phone}', 2, window)
+    except HTTPException as exc:
+        if exc.status_code == 429:
+            raise HTTPException(
+                429,
+                'You have reached your monthly password reset OTP limit '
+                '(2 requests). Try again next month or contact support.'
+            ) from None
+        raise
+
+
 def throttle(s, request, phone, kind, maximum, window):
     # Do not trust client-supplied forwarding headers. Configure trusted proxy at deployment.
     ip = request.client.host if request.client else 'unknown'
@@ -173,6 +205,15 @@ def issue(s, request, phone, purpose, subject='', deliver=True, *, sender=None, 
     limit(s,'send:global',int(os.getenv('PHONE_SMS_DAILY_LIMIT','500')),86400)
     key=challenge_key(phone,purpose,subject); now=time.time()
     row=s.get(PhoneChallenge,key)
+
+    if purpose == 'reset':
+        if row is not None and row.issued > now - 30:
+            raise HTTPException(
+                429,
+                'Wait 30 seconds before requesting another code.'
+            )
+        monthly_reset_limit(s, phone)
+
     code=f'{secrets.randbelow(1000000):06d}'; nonce=secrets.token_hex(16)
     values=dict(digest=digest(f'{key}:{nonce}:{code}'),nonce=nonce,issued=now,expires=now+300,attempts=0,consumed=0)
     if row is None:
