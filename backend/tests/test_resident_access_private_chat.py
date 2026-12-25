@@ -1,6 +1,6 @@
 """End-to-end resident invitation, correct role and private messaging."""
 import uuid
-from test_v3 import client, req, create, login
+from test_v3 import client, req, create, login, complete_identity_submission
 from main import SessionLocal, User
 from phone_auth import assign_login_phone
 from sqlalchemy import select
@@ -53,6 +53,7 @@ def finish(owner,pid=0):
     assert auth['user']['role']=='resident' and not auth['user']['must_change_password']
     h={'Authorization':'Bearer '+auth['token']}
     req('PUT','/v3/property-onboarding',h,{'name':'Wrong PG','city':'Bengaluru','address':'Test address','floor_count':1},403)
+    complete_identity_submission(h)
     state=req('GET','/v3/state',h)
     assert state['profile']['role']=='resident' and state['properties']==[]
     return data,phone,h

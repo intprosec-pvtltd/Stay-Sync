@@ -4,7 +4,7 @@ These tests operate exclusively against the existing local SQLite test database.
 """
 import uuid
 
-from test_v3 import client, login, req, create
+from test_v3 import client, login, req, create, complete_identity_submission
 import os as _legacy_test_os
 _legacy_test_os.environ['ALLOW_LEGACY_EMAIL_REGISTRATION']='true'
 
@@ -72,6 +72,10 @@ def test_pg_specific_meals_joining_codes_and_payment_accounts():
     south_state = req('GET', '/v3/state', south)
     assert north_state['identity_onboarding']['needs_submission'] is True
     assert south_state['identity_onboarding']['needs_submission'] is True
+    complete_identity_submission(north)
+    complete_identity_submission(south)
+    north_state = req('GET', '/v3/state', north)
+    south_state = req('GET', '/v3/state', south)
     assert north_state['payment_methods']['upi_id'] == 'north@upi'
     assert south_state['payment_methods']['upi_id'] == 'south@upi'
     assert all(m['property_id'] == pg1 for m in north_state['meals'])

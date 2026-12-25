@@ -204,6 +204,7 @@ class OwnerResidentInvite(BaseModel):
  property_id:int=0
  bed:int=Field(default=0,ge=0)
  monthly_rent:Decimal=Field(default=Decimal('0'),ge=0,le=10000000,max_digits=12,decimal_places=2)
+ rent_due_day:int|None=Field(default=None,ge=1,le=31)
 
 def issue_temporary_access(s,u,resident):
  # Password is shown only in the response; only its Argon2 hash is persisted.
@@ -237,7 +238,7 @@ def invite_resident(data:OwnerResidentInvite,u:User=Depends(current),s:Session=D
  else:assigned=''
  temp=issue_temporary_access(s,u,resident)
  if not assigned:put(s,u.tenant_id,'profile',resident.id,{'phone':''})
- put(s,u.tenant_id,'resident_meta',resident.id,{'property_id':data.property_id,'bed':data.bed,'monthly_rent':str(data.monthly_rent)})
+ put(s,u.tenant_id,'resident_meta',resident.id,{'property_id':data.property_id,'bed':data.bed,'monthly_rent':str(data.monthly_rent),'rent_due_day':data.rent_due_day or 1})
  audit(s,u,'resident_invited',{'resident_id':resident.id})
  commit(s)
  return {'id':resident.id,'name':resident.name,'email':resident.email,'phone':login_number(s,resident),'role':'resident','tenant_id':resident.tenant_id,'property_id':int(meta(s,u.tenant_id,'resident_meta',resident.id).get('property_id',0)),'temporary_password':temp,'expires_in_hours':72,'must_change_password':True}
@@ -583,6 +584,10 @@ def state(u:User=Depends(current),s:Session=Depends(db)):
  role(u,'owner','manager','resident','staff');is_owner=u.role in ('owner','manager')
  if meta(s,u.tenant_id,'onboarding',u.id).get('must_change'):
   return {'profile':profile_out(s,u),'identity_onboarding':None}
+ if u.role=='resident':
+  from identity_api import identity_progress
+  progress=identity_progress(s,u)
+  if progress['needs_submission']:return {'profile':profile_out(s,u),'identity_onboarding':progress}
  inv=s.scalars(select(Invoice).where(Invoice.tenant_id==u.tenant_id,*([] if is_owner else [Invoice.resident_id==u.id]))).all() if u.role!='staff' else []
  pay=s.scalars(select(Payment).where(Payment.tenant_id==u.tenant_id,*([] if is_owner else [Payment.resident_id==u.id]))).all() if u.role!='staff' else []
  tickets=s.scalars(select(Ticket).where(Ticket.tenant_id==u.tenant_id,*([Ticket.resident_id==u.id] if u.role=='resident' else [Ticket.assigned_to==u.id] if u.role=='staff' else []))).all()
@@ -621,6 +626,7 @@ class PersonInput(BaseModel):
  bed:int=Field(default=0,ge=0)
  job:str='Maintenance'
  monthly_rent:Decimal=Field(default=Decimal('0'),ge=0,le=10000000,max_digits=12,decimal_places=2)
+ rent_due_day:int|None=Field(default=None,ge=1,le=31)
 class ExpenseInput(BaseModel):
  period:str=Field(pattern=r'^\d{4}-(0[1-9]|1[0-2])$')
  description:str=Field(min_length=2,max_length=300)
@@ -917,7 +923,7 @@ def save_entity(kind,identifier,data,u,s,creating):
    if d['phone'].strip():assign_login_phone(s,r,d['phone'])
    elif strict_phone_login():raise HTTPException(422,'Staff mobile number is required.')
   pm=meta(s,u.tenant_id,'profile',identifier);pm['phone']=d['phone'];put(s,u.tenant_id,'profile',identifier,pm)
-  put(s,u.tenant_id,kind+'_meta',identifier,{**meta(s,u.tenant_id,kind+'_meta',identifier),**{k:d[k] for k in ('property_id','bed','job')},**({'monthly_rent':str(d['monthly_rent'])} if kind=='resident' else {})})
+  put(s,u.tenant_id,kind+'_meta',identifier,{**meta(s,u.tenant_id,kind+'_meta',identifier),**{k:d[k] for k in ('property_id','bed','job')},**({'monthly_rent':str(d['monthly_rent']),'rent_due_day':d['rent_due_day'] or meta(s,u.tenant_id,'resident_meta',identifier).get('rent_due_day',1)} if kind=='resident' else {})})
  elif kind=='expense':
   vals={k:d[k] for k in ('period','description','category','amount')};r=Expense(tenant_id=u.tenant_id,**vals) if creating else tenant_get(s,Expense,identifier,u.tenant_id)
   for k,v in vals.items():setattr(r,k,v)

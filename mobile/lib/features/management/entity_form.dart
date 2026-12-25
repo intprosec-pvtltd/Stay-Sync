@@ -64,6 +64,7 @@ class FieldSpec {
     secret:true),
     if(kind=='resident')...const [
       FieldSpec('monthly_rent','Monthly rent (₹)',number:true,defaultValue:'0'),
+      FieldSpec('rent_due_day','Monthly rent due day (1–31)',number:true,defaultValue:'1'),
       FieldSpec('room',
       'Room number',
       required:false),
@@ -420,6 +421,7 @@ class EntityForm extends StatefulWidget {
             return 'Enter at least 3 characters for ${f.label.toLowerCase()}.';
           }
           if(f.number&&num.tryParse(value)?.isFinite!=true)return 'Enter a number';
+          if(f.key=='rent_due_day' && (int.tryParse(value)==null || int.parse(value)<1 || int.parse(value)>31))return 'Choose a day from 1 to 31';
           if(f.key=='monthly_rent'&&(num.tryParse(value)??-1)<0)return 'Monthly rent cannot be negative';
           if(f.key=='floor_count'&&(int.tryParse(value)==null||int.parse(value)<0||int.parse(value)>100))return 'Use a whole number from 0–100';
           if(f.key=='beds'&&((int.tryParse(value)??0)<1||(int.tryParse(value)??0)>100))return 'Use a whole number from 1–100';

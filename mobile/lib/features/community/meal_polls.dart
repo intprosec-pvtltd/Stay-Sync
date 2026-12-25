@@ -103,14 +103,14 @@ class _MealPollsPageState extends State<MealPollsPage> {
         const Text('No poll published for this meal.'),
         if(owner)TextButton.icon(onPressed:busy||loading||propertyId==null?null:()=>create(meal),icon:const Icon(Icons.add),label:const Text('Create poll')),
       ]else...[
-        Text('Will you need ${label(meal).toLowerCase()} on $date?'),
+        if(!owner) const Text('Are you joining?'),
         const SizedBox(height:8),
         Text('Voting closes at $cutoff IST',style:Theme.of(context).textTheme.bodySmall),
         const SizedBox(height:12),
-        Text('Yes · ${poll['yes']}'),const SizedBox(height:4),
+        Text('Having · ${poll['yes']}'),const SizedBox(height:4),
         LinearProgressIndicator(value:(poll['eligible'] as num)>0?(poll['yes'] as num)/(poll['eligible'] as num):0),
         const SizedBox(height:10),
-        Text('No · ${poll['no']}'),const SizedBox(height:4),
+        Text('Skipping · ${poll['no']}'),const SizedBox(height:4),
         LinearProgressIndicator(value:(poll['eligible'] as num)>0?(poll['no'] as num)/(poll['eligible'] as num):0),
         const SizedBox(height:14),
         Text('${poll['not_responded']} not responded · ${poll['eligible']} residents'),
@@ -123,7 +123,7 @@ class _MealPollsPageState extends State<MealPollsPage> {
         ]else...[
           const SizedBox(height:12),
           Wrap(spacing:8,runSpacing:8,children:[
-            for(final value in [true,false])ChoiceChip(label:Text(value?'Yes, I need food':'No, not today'),selected:poll['my_vote']==value,
+            for(final value in [true,false])ChoiceChip(avatar:Icon(value?Icons.check_circle_outline:Icons.cancel_outlined),label:Text(value?'Having':'Skipping'),selected:poll['my_vote']==value,
               onSelected:busy||loading||isClosed?null:(_)=>mutate('/v3/meal-polls/$id/vote',method:'PUT',body:{'attending':value})),
           ]),
           if(!isClosed)const Text('You can change your response before voting closes.'),

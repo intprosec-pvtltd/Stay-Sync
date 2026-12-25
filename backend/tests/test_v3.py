@@ -25,6 +25,51 @@ def req(method,path,headers,data=None,expected=200):
  r=client.request(method,'/api'+path,headers=headers,json=data);assert r.status_code==expected,r.text;return r.json()
 def create(kind,data,h):return req('POST','/v3/entities/'+kind,h,data,201)['id']
 
+
+
+def complete_identity_submission(h):
+    import base64
+
+    state = req('GET', '/v3/state', h)
+    assert state['identity_onboarding']['needs_submission'] is True
+
+    req('GET', '/v3/private-chat/contacts', h, expected=403)
+
+    proof = client.post(
+        '/api/identity/proofs',
+        headers=h,
+        files={'file': (
+            'synthetic-test-proof.pdf',
+            b'%PDF-1.4 synthetic QA document',
+            'application/pdf'
+        )}
+    )
+    assert proof.status_code == 201, proof.text
+
+    state = req('GET', '/v3/state', h)
+    assert state['identity_onboarding']['proof_submitted'] is True
+    assert state['identity_onboarding']['needs_submission'] is True
+
+    req('GET', '/v3/private-chat/contacts', h, expected=403)
+
+    png = base64.b64decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+    )
+
+    photo = client.post(
+        '/api/identity/portrait',
+        headers=h,
+        files={'file': ('synthetic-test-photo.png', png, 'image/png')}
+    )
+    assert photo.status_code == 201, photo.text
+
+    state = req('GET', '/v3/state', h)
+    assert state['identity_onboarding']['photo_submitted'] is True
+    assert state['identity_onboarding']['proof_submitted'] is True
+    assert state['identity_onboarding']['needs_submission'] is False
+
+    return h
+
 def test_state_is_authenticated():
  assert client.get('/api/v3/state').status_code==401
 
@@ -198,7 +243,7 @@ def test_multi_pg_content_isolation_and_complaint_alerts():
             'current_password': temp,
             'new_password': 'ResidentVerified123!'
         })
-        return login(mail, 'ResidentVerified123!')
+        return complete_identity_submission(login(mail, 'ResidentVerified123!'))
     north=invite('North Resident',p1)
     south=invite('South Resident',p2)
     notice=create('notice',{'title':'North bulletin','body':'North only','property_id':p1},h)

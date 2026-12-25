@@ -361,7 +361,7 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
     if(portrait!=null)OutlinedButton.icon(onPressed:viewPortrait,
       icon:const Icon(Icons.visibility_outlined),label:const Text('View photograph')),
     if(!ownerView&&(portrait==null||portrait!['status']=='rejected'||portrait!['status']=='approved'))
-      FilledButton.icon(onPressed:portraitLoading?null:uploadPortrait,
+      FilledButton.icon(onPressed:portraitLoading||!consent?null:uploadPortrait,
         icon:const Icon(Icons.add_a_photo_outlined),label:Text(portraitLoading?'Uploading…':portrait==null?'Upload photograph':'Change photograph')),
     if(ownerView&&portrait?['status']=='pending')Wrap(spacing:8,runSpacing:6,children:[
       FilledButton(onPressed:()=>reviewPortrait('approved'),child:const Text('Approve photo')),
@@ -396,21 +396,11 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
       const SizedBox(height: 10),
       const Text('Use masked Aadhaar or another accepted ID. Never upload unmasked Aadhaar.',
         style: TextStyle(fontSize: 12, color: Color(0xFF76657C))),
-      CheckboxListTile(
-        contentPadding: EdgeInsets.zero,
-        dense: true,
-        controlAffinity: ListTileControlAffinity.leading,
-        activeColor: plum,
-        value: consent,
-        onChanged: uploading ? null : (v) => setState(() => consent = v ?? false),
-        title: const Text('I agree to share this ID with my PG owner for review.',
-          style: TextStyle(fontSize: 13)),
-      ),
       const SizedBox(height: 6),
       SizedBox(width: double.infinity, child: FilledButton.icon(
         style: FilledButton.styleFrom(backgroundColor: plum,
           padding: const EdgeInsets.symmetric(vertical: 13)),
-        onPressed: uploading ? null : submit,
+        onPressed: uploading || !consent ? null : submit,
         icon: uploading
             ? const SizedBox(width: 18, height: 18,
                 child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
@@ -452,7 +442,7 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
     title: ownerView ? 'Resident verification' : 'Complete your verification',
     subtitle: ownerView
         ? 'Documents submitted by this resident. Only your PG team can review.'
-        : 'Upload your ID for PG owner review.',
+        : 'Both your photograph and identity document are required.',
     refresh: refresh,
     children: [
       if (loading) const Center(child: CircularProgressIndicator()),
@@ -463,6 +453,13 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
           TextButton(onPressed: refresh, child: const Text('Try again')),
         ])),
       if (!loading && error == null) ...[
+        if (!ownerView) Surface(child: CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          value: consent,
+          onChanged: uploading || portraitLoading ? null : (v) => setState(() => consent = v ?? false),
+          title: const Text('I agree to share my photograph and identity document with my PG owner for review.'),
+          controlAffinity: ListTileControlAffinity.leading,
+        )),
         _portraitCard(),
         if (!ownerView) ...[
           if (latest != null) _residentSummary(latest!),

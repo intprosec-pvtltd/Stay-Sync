@@ -822,7 +822,7 @@ class OwnerInviteResidentPage extends StatefulWidget {
 class _OwnerInviteResidentPageState extends State<OwnerInviteResidentPage> {
   final form=GlobalKey<FormState>();
   final name=TextEditingController(),email=TextEditingController(),phone=TextEditingController(),rent=TextEditingController(text:'0');
-  int propertyId=0,bed=0;String room='';bool busy=false;String? error;
+  int propertyId=0,bed=0,rentDueDay=1;String room='';bool busy=false;String? error;
   bool _propertyInitialized=false;
   @override void didChangeDependencies(){
     super.didChangeDependencies();
@@ -835,7 +835,7 @@ class _OwnerInviteResidentPageState extends State<OwnerInviteResidentPage> {
     final app=AppScope.of(context);
     try{
       final data=await app.api.request('/v3/residents/invite',method:'POST',body:{'name':name.text.trim(),'email':email.text.trim(),
-        'phone':phone.text.trim(),'monthly_rent':rent.text.trim(),'property_id':propertyId,'room':room,'bed':bed});
+        'phone':phone.text.trim(),'monthly_rent':rent.text.trim(),'rent_due_day':rentDueDay,'property_id':propertyId,'room':room,'bed':bed});
       if(mounted){await showResidentCredentials(context,Map<String,dynamic>.from(data as Map));try{await app.refresh();}catch(_){if(mounted)feedback(context,'Resident created. Refresh to see the new account.');}if(mounted)Navigator.pop(context);}
     }catch(e){if(mounted)setState(()=>error='$e');}
     finally{if(mounted)setState(()=>busy=false);}
@@ -858,6 +858,8 @@ class _OwnerInviteResidentPageState extends State<OwnerInviteResidentPage> {
         TextFormField(controller:rent,keyboardType:const TextInputType.numberWithOptions(decimal:true),
           decoration:const InputDecoration(labelText:'Monthly resident rent (₹)'),
           validator:(v){final n=num.tryParse(v?.trim()??'');return n==null||n<0?'Enter a valid non-negative rent':null;}),
+        const SizedBox(height:12),
+        DropdownButtonFormField<int>(initialValue:rentDueDay,decoration:const InputDecoration(labelText:'Monthly rent due day'),items:[for(var day=1;day<=31;day++)DropdownMenuItem(value:day,child:Text('Day $day'))],onChanged:busy?null:(v)=>setState(()=>rentDueDay=v??1)),
         const SizedBox(height:12),
         DropdownButtonFormField<int>(isExpanded:true,initialValue:properties.any((p)=>p['id']==propertyId)?propertyId:null,validator:(v)=>v==null?'Select a PG property':null,
           decoration:const InputDecoration(labelText:'PG property'),

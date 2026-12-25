@@ -137,6 +137,12 @@ def current(request:Request,authorization:Optional[str]=Header(None),session:Ses
   onboarding=meta(session,user.tenant_id,'onboarding',user.id)
   if onboarding.get('must_change') and request.url.path not in ('/api/v3/state','/api/v3/password','/api/v3/logout','/api/v3/login-status'):
    raise HTTPException(403,'Change your temporary password before using the app.')
+  if user.role=='resident' and onboarding.get('documents_required') and not onboarding.get('must_change'):
+   from identity_api import identity_progress
+   path=request.url.path
+   allowed=path in ('/api/v3/state','/api/v3/logout','/api/v3/session/renew','/api/v3/login-status','/api/v3/password','/api/me','/api/v3/profile') or path.startswith('/api/identity/')
+   if not allowed and identity_progress(session,user)['needs_submission']:
+    raise HTTPException(403,'Submit your photograph and identity proof before using the app.')
  return user
 def role(u,*roles):
  if u.role not in roles:raise HTTPException(403,'Insufficient permission')
