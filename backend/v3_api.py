@@ -205,6 +205,39 @@ class OwnerResidentInvite(BaseModel):
  bed:int=Field(default=0,ge=0)
  monthly_rent:Decimal=Field(default=Decimal('0'),ge=0,le=10000000,max_digits=12,decimal_places=2)
  rent_due_day:int|None=Field(default=None,ge=1,le=31)
+ rent_start_date:str|None=Field(default=None,max_length=10)
+ auto_monthly_rent:bool|None=None
+
+def rent_configuration(data, previous=None):
+ from datetime import date
+ previous = previous or {}
+ start = data.rent_start_date
+ if start is None:
+  start = previous.get('rent_start_date')
+ enabled = data.auto_monthly_rent
+ if enabled is None:
+  enabled = previous.get('auto_monthly_rent',False)
+ if start:
+  try:
+   parsed = date.fromisoformat(start)
+   if parsed.isoformat() != start:
+    raise ValueError()
+  except (ValueError,TypeError):
+   raise HTTPException(422,'Enter a valid rent start date (YYYY-MM-DD).')
+ else:
+  start = None
+ if enabled and not start:
+  raise HTTPException(422,'Rent start date is required for automatic billing.')
+ if enabled and data.monthly_rent <= 0:
+  raise HTTPException(422,'Monthly rent must be greater than zero for automatic billing.')
+ from monthly_rent import billing_activation_period
+ return {
+  'rent_start_date':start,
+  'auto_monthly_rent':bool(enabled),
+  'auto_billing_from_period':billing_activation_period(
+   previous, bool(enabled)
+  )
+ }
 
 def issue_temporary_access(s,u,resident):
  # Password is shown only in the response; only its Argon2 hash is persisted.
@@ -238,7 +271,7 @@ def invite_resident(data:OwnerResidentInvite,u:User=Depends(current),s:Session=D
  else:assigned=''
  temp=issue_temporary_access(s,u,resident)
  if not assigned:put(s,u.tenant_id,'profile',resident.id,{'phone':''})
- put(s,u.tenant_id,'resident_meta',resident.id,{'property_id':data.property_id,'bed':data.bed,'monthly_rent':str(data.monthly_rent),'rent_due_day':data.rent_due_day or 1})
+ put(s,u.tenant_id,'resident_meta',resident.id,{'property_id':data.property_id,'bed':data.bed,'monthly_rent':str(data.monthly_rent),'rent_due_day':data.rent_due_day or 1,**rent_configuration(data)})
  audit(s,u,'resident_invited',{'resident_id':resident.id})
  commit(s)
  return {'id':resident.id,'name':resident.name,'email':resident.email,'phone':login_number(s,resident),'role':'resident','tenant_id':resident.tenant_id,'property_id':int(meta(s,u.tenant_id,'resident_meta',resident.id).get('property_id',0)),'temporary_password':temp,'expires_in_hours':72,'must_change_password':True}
@@ -634,6 +667,8 @@ class PersonInput(BaseModel):
  job:str='Maintenance'
  monthly_rent:Decimal=Field(default=Decimal('0'),ge=0,le=10000000,max_digits=12,decimal_places=2)
  rent_due_day:int|None=Field(default=None,ge=1,le=31)
+ rent_start_date:str|None=Field(default=None,max_length=10)
+ auto_monthly_rent:bool|None=None
 class ExpenseInput(BaseModel):
  period:str=Field(pattern=r'^\d{4}-(0[1-9]|1[0-2])$')
  description:str=Field(min_length=2,max_length=300)
@@ -930,7 +965,7 @@ def save_entity(kind,identifier,data,u,s,creating):
    if d['phone'].strip():assign_login_phone(s,r,d['phone'])
    elif strict_phone_login():raise HTTPException(422,'Staff mobile number is required.')
   pm=meta(s,u.tenant_id,'profile',identifier);pm['phone']=d['phone'];put(s,u.tenant_id,'profile',identifier,pm)
-  put(s,u.tenant_id,kind+'_meta',identifier,{**meta(s,u.tenant_id,kind+'_meta',identifier),**{k:d[k] for k in ('property_id','bed','job')},**({'monthly_rent':str(d['monthly_rent']),'rent_due_day':d['rent_due_day'] or meta(s,u.tenant_id,'resident_meta',identifier).get('rent_due_day',1)} if kind=='resident' else {})})
+  put(s,u.tenant_id,kind+'_meta',identifier,{**meta(s,u.tenant_id,kind+'_meta',identifier),**{k:d[k] for k in ('property_id','bed','job')},**({'monthly_rent':str(d['monthly_rent']),'rent_due_day':d['rent_due_day'] or meta(s,u.tenant_id,'resident_meta',identifier).get('rent_due_day',1),**rent_configuration(PersonInput.model_validate(d),meta(s,u.tenant_id,'resident_meta',identifier))} if kind=='resident' else {})})
  elif kind=='expense':
   vals={k:d[k] for k in ('period','description','category','amount')};r=Expense(tenant_id=u.tenant_id,**vals) if creating else tenant_get(s,Expense,identifier,u.tenant_id)
   for k,v in vals.items():setattr(r,k,v)
@@ -1188,3 +1223,53 @@ def rent_reminder(resident_id:int,u:User=Depends(current),s:Session=Depends(db))
  balance=sum((i.amount-i.paid for i in invoices),Decimal(0))
  alert(s,u,'Rent reminder',f'Your outstanding rent is INR {balance}. Please review My rent.','rent',user_id=r.id)
  audit(s,u,'rent_reminder',{'resident_id':r.id,'balance':str(balance)});commit(s);return {'ok':True,'delivery':'in_app'}
+
+
+class ResidentRentSettings(BaseModel):
+ monthly_rent:Decimal=Field(ge=0,le=10000000,max_digits=12,decimal_places=2)
+ rent_due_day:int=Field(ge=1,le=31)
+ rent_start_date:str|None=Field(default=None,max_length=10)
+ auto_monthly_rent:bool=False
+
+
+@router.get('/residents/{resident_id}/rent-settings')
+def get_resident_rent_settings(resident_id:int,u:User=Depends(current),s:Session=Depends(db)):
+ role(u,'owner')
+ person=s.scalar(select(User).where(
+  User.id==resident_id,
+  User.tenant_id==u.tenant_id,
+  User.role=='resident'
+ ))
+ if person is None:
+  raise HTTPException(404,'Resident not found')
+ settings=meta(s,u.tenant_id,'resident_meta',resident_id)
+ return {
+  'monthly_rent':settings.get('monthly_rent','0'),
+  'rent_due_day':settings.get('rent_due_day',1),
+  'rent_start_date':settings.get('rent_start_date'),
+  'auto_monthly_rent':settings.get('auto_monthly_rent',False),
+  'auto_billing_from_period':settings.get('auto_billing_from_period')
+ }
+
+
+@router.put('/residents/{resident_id}/rent-settings')
+def update_resident_rent_settings(resident_id:int,data:ResidentRentSettings,u:User=Depends(current),s:Session=Depends(db)):
+ role(u,'owner')
+ person=s.scalar(select(User).where(
+  User.id==resident_id,
+  User.tenant_id==u.tenant_id,
+  User.role=='resident'
+ ).with_for_update())
+ if person is None:
+  raise HTTPException(404,'Resident not found')
+ settings=meta(s,u.tenant_id,'resident_meta',resident_id)
+ updated={
+  **settings,
+  'monthly_rent':str(data.monthly_rent),
+  'rent_due_day':data.rent_due_day,
+  **rent_configuration(data,settings)
+ }
+ put(s,u.tenant_id,'resident_meta',resident_id,updated)
+ audit(s,u,'resident_rent_settings_updated',{'resident_id':resident_id})
+ commit(s)
+ return get_resident_rent_settings(resident_id,u,s)

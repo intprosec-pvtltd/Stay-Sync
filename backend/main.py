@@ -97,9 +97,9 @@ class VerifyPayment(BaseModel):
  decision:str
 class InvoiceCreate(BaseModel):
  resident_id:int
- period:str=Field(pattern=r'^\d{4}-\d{2}$')
+ period:str=Field(pattern=r'^\d{4}-(0[1-9]|1[0-2])$')
  amount:Decimal=Field(gt=0)
- due_date:str
+ due_date:Optional[str]=None
 class BankUpdate(BaseModel):
  upi_id:str=''
  qr_image_url:str=''
@@ -151,7 +151,19 @@ def tenant_get(session,model,identifier,tenant):
  if not obj or obj.tenant_id!=tenant:raise HTTPException(404,'Not found')
  return obj
 def money(v):return str(v)
-def invoice_out(i):return dict(id=i.id,resident_id=i.resident_id,period=i.period,amount=money(i.amount),paid=money(i.paid),due_date=i.due_date,outstanding=money(i.amount-i.paid))
+def invoice_out(i):
+    from rent_reminders import invoice_rent_status
+
+    return dict(
+        id=i.id,
+        resident_id=i.resident_id,
+        period=i.period,
+        amount=money(i.amount),
+        paid=money(i.paid),
+        due_date=i.due_date,
+        outstanding=money(i.amount-i.paid),
+        rent_status=invoice_rent_status(i)
+    )
 @app.get('/api/health')
 def health():return {'status':'ok','version':'0.1.0'}
 @app.post('/api/login')
@@ -213,14 +225,63 @@ def invoices(u:User=Depends(current),session:Session=Depends(db)):
  if u.role=='resident':query=query.where(Invoice.resident_id==u.id)
  elif u.role=='staff':raise HTTPException(403,'Not permitted')
  return [invoice_out(i) for i in session.scalars(query.order_by(Invoice.id.desc())).all()]
+def monthly_rent_due_date(period, due_day):
+ from calendar import monthrange
+ from datetime import date
+ try:
+  year,month=map(int,period.split('-'))
+  day=int(due_day)
+  if not 1<=day<=31:
+   raise ValueError('Invalid rent day')
+  return date(year,month,min(day,monthrange(year,month)[1])).isoformat()
+ except (ValueError,TypeError,OverflowError):
+  raise HTTPException(422,'Invalid rent period or due day')
+
 @app.post('/api/invoices',status_code=201)
 def create_invoice(data:InvoiceCreate,u:User=Depends(current),session:Session=Depends(db)):
  role(u,'owner','manager');r=tenant_get(session,User,data.resident_id,u.tenant_id)
  if r.role!='resident':raise HTTPException(400,'Must choose resident')
- i=Invoice(tenant_id=u.tenant_id,**data.model_dump());session.add(i)
+ values=data.model_dump()
+ if not values.get('due_date'):
+  settings=meta(session,u.tenant_id,'resident_meta',r.id)
+  values['due_date']=monthly_rent_due_date(
+   data.period,settings.get('rent_due_day',1)
+  )
+ else:
+  from datetime import date
+  try:
+   values['due_date']=date.fromisoformat(values['due_date']).isoformat()
+  except (ValueError,TypeError):
+   raise HTTPException(422,'Invalid invoice due date')
+ i=Invoice(tenant_id=u.tenant_id,**values);session.add(i)
  try:session.commit()
  except Exception:session.rollback();raise HTTPException(409,'Invoice already exists or invalid')
  return invoice_out(i)
+class MonthlyRentGenerationInput(BaseModel):
+ period:Optional[str]=Field(
+  default=None,
+  pattern=r'^\d{4}-(0[1-9]|1[0-2])$'
+ )
+
+@app.post('/api/invoices/generate-monthly')
+def generate_monthly_invoices(
+ data:MonthlyRentGenerationInput,
+ u:User=Depends(current),
+ session:Session=Depends(db)
+):
+ raise HTTPException(403, 'Bulk rent generation is temporarily disabled. Create individual invoices or configure automatic billing.')
+ role(u,'owner')
+ from monthly_rent import generate_monthly_rent
+ try:
+  result=generate_monthly_rent(
+   session,u.tenant_id,data.period
+  )
+  session.commit()
+  return result
+ except Exception:
+  session.rollback()
+  raise
+
 @app.get('/api/payment-methods')
 def payment_methods(u:User=Depends(current),session:Session=Depends(db)):
  t=session.get(Tenant,u.tenant_id)

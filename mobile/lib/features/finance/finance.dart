@@ -49,12 +49,33 @@ String pgNameForResident(AppController app, Map<String, dynamic>? resident) {
 /// Only owner-approved payments count as paid; uploaded proofs do not.
 double verifiedAmount(Map<String, dynamic> invoice) => amount(invoice['paid']);
 
-String invoiceStatus(Map<String,
-dynamic> i)=>amount(i[
-  'outstanding'
-])<=0?'Paid':amount(i[
-  'paid'
-])>0?'Partial':DateTime.tryParse('${i['due_date']}')?.isBefore(DateTime.now().subtract(const Duration(days:1)))==true?'Overdue':'Pending';
+String invoiceStatus(Map<String, dynamic> i) {
+  if (amount(i['outstanding']) <= 0) return 'Paid';
+
+  switch (i['rent_status']) {
+    case 'overdue':
+      return 'Overdue';
+    case 'paid':
+      return 'Paid';
+    case 'partially_paid':
+      return 'Partial';
+    case 'upcoming':
+    case 'due_today':
+      return amount(i['paid']) > 0 ? 'Partial' : 'Pending';
+    case 'invalid_due_date':
+      return 'Pending';
+  }
+
+  final due = DateTime.tryParse('${i['due_date']}');
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+
+  if (due != null && due.isBefore(today)) {
+    return 'Overdue';
+  }
+
+  return amount(i['paid']) > 0 ? 'Partial' : 'Pending';
+}
 List<Map<String,
 dynamic>> scopedInvoices(AppController app){
   final ids=app.scoped('residents').map((r)=>r[
@@ -226,6 +247,26 @@ dynamic>> scopedInvoices(AppController app){
   amountInput=TextEditingController(),
   date=TextEditingController();
   int? resident;
+  int rentDueDay=1;
+
+  void updateDueDate(){
+    final value=period.text.trim();
+    if(!RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(value)){
+      date.clear();
+      return;
+    }
+
+    final parts=value.split('-');
+    final year=int.parse(parts[0]);
+    final month=int.parse(parts[1]);
+
+    final lastDay=DateTime(year,month+1,0).day;
+    final day=rentDueDay.clamp(1,lastDay).toInt();
+
+    date.text=DateTime(year,month,day)
+        .toIso8601String().substring(0,10);
+  }
+
   bool busy=false;
   @override void didChangeDependencies(){
     super.didChangeDependencies();
@@ -250,12 +291,22 @@ dynamic>> scopedInvoices(AppController app){
         onChanged:(v){
           resident=v;
           final row=app.rows('residents').where((r)=>r['id']==v).toList();
-          if(row.isNotEmpty){final rent=amount(row.first['monthly_rent']);
-            amountInput.text=rent>0?rent.toStringAsFixed(2):'';}
+          if(row.isNotEmpty){
+            final rent=amount(row.first['monthly_rent']);
+            amountInput.text=rent>0?rent.toStringAsFixed(2):'';
+            rentDueDay=int.tryParse(
+              '${row.first['rent_due_day']??1}'
+            )??1;
+            rentDueDay=rentDueDay.clamp(1,31).toInt();
+            updateDueDate();
+          }
         },
         validator:(v)=>v==null?'Choose a resident':null),
         const SizedBox(height:15),
         TextFormField(controller:period,
+        onChanged:(_){
+          if(resident!=null)updateDueDate();
+        },
         decoration:const InputDecoration(labelText:'Period YYYY-MM'),
         validator:(v)=>RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(v??'')?null:'Use YYYY-MM'),
         const SizedBox(height:15),
@@ -272,7 +323,7 @@ dynamic>> scopedInvoices(AppController app){
           final d=await showDatePicker(context:context,
           firstDate:DateTime(2020),
           lastDate:DateTime(2100),
-          initialDate:DateTime.now());
+          initialDate:DateTime.tryParse(date.text)??DateTime.now());
           if(d!=null)date.text=d.toIso8601String().substring(0,
           10);
         },

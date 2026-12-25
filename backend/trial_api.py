@@ -55,7 +55,7 @@ def aware(dt):
     if dt is None: return None
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
 
-def state(session: Session, tenant_id: int):
+def state(session: Session, tenant_id: int, *, strict=False):
     record = session.get(OrganizationTrial, tenant_id)
     sub = session.get(Subscription, tenant_id)
     # Phase 3 QR-paid entitlements have an explicit paid-until date. A legacy
@@ -67,6 +67,8 @@ def state(session: Session, tenant_id: int):
             'SELECT MAX(paid_until) FROM ss_verified_activations WHERE tenant_id=:tenant'),
             {'tenant':tenant_id}).scalar()
     except Exception:
+        if strict:
+            raise
         session.rollback()  # older instances before Phase 3 migration
     qr_expired = bool(entitlement_ends and entitlement_ends < now().date().isoformat())
     # Grandfather pre-existing paid customers, but do not grant a paid status

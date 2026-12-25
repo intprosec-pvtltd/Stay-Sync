@@ -30,6 +30,7 @@ void main() {
     ));
     final room = find.byKey(const ValueKey('room-0'));
     await tester.ensureVisible(room);
+    await tester.pumpAndSettle();
     await tester.tap(room);
     await tester.pumpAndSettle();
     expect(find.text('Available 101'), findsOneWidget);
@@ -39,6 +40,7 @@ void main() {
     await tester.pumpAndSettle();
     final bed = find.byKey(const ValueKey('bed-0-Available 101'));
     await tester.ensureVisible(bed);
+    await tester.pumpAndSettle();
     await tester.tap(bed);
     await tester.pumpAndSettle();
     expect(find.text('Bed 2'), findsOneWidget);

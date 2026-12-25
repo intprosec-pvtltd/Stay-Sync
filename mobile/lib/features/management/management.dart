@@ -822,20 +822,24 @@ class OwnerInviteResidentPage extends StatefulWidget {
 class _OwnerInviteResidentPageState extends State<OwnerInviteResidentPage> {
   final form=GlobalKey<FormState>();
   final name=TextEditingController(),email=TextEditingController(),phone=TextEditingController(),rent=TextEditingController(text:'0');
+  final rentStart=TextEditingController();
+  bool autoMonthlyRent=false;
   int propertyId=0,bed=0,rentDueDay=1;String room='';bool busy=false;String? error;
   bool _propertyInitialized=false;
   @override void didChangeDependencies(){
     super.didChangeDependencies();
     if(!_propertyInitialized){final app=AppScope.of(context);final active=app.rows('properties').where((p)=>p['archived']!=true).toList();propertyId=active.any((p)=>p['id']==app.propertyId)?app.propertyId!:(active.isEmpty?0:active.first['id'] as int);_propertyInitialized=true;}
   }
-  @override void dispose(){name.dispose();email.dispose();phone.dispose();rent.dispose();super.dispose();}
+  @override void dispose(){name.dispose();email.dispose();phone.dispose();rent.dispose();rentStart.dispose();super.dispose();}
   Future<void> submit() async {
     if(busy||!form.currentState!.validate())return;
     setState(()=>busy=true);
     final app=AppScope.of(context);
     try{
       final data=await app.api.request('/v3/residents/invite',method:'POST',body:{'name':name.text.trim(),'email':email.text.trim(),
-        'phone':phone.text.trim(),'monthly_rent':rent.text.trim(),'rent_due_day':rentDueDay,'property_id':propertyId,'room':room,'bed':bed});
+        'phone':phone.text.trim(),'monthly_rent':rent.text.trim(),'rent_due_day':rentDueDay,
+        'rent_start_date':rentStart.text.trim(),
+        'auto_monthly_rent':autoMonthlyRent,'property_id':propertyId,'room':room,'bed':bed});
       if(mounted){await showResidentCredentials(context,Map<String,dynamic>.from(data as Map));try{await app.refresh();}catch(_){if(mounted)feedback(context,'Resident created. Refresh to see the new account.');}if(mounted)Navigator.pop(context);}
     }catch(e){if(mounted)setState(()=>error='$e');}
     finally{if(mounted)setState(()=>busy=false);}
@@ -857,7 +861,43 @@ class _OwnerInviteResidentPageState extends State<OwnerInviteResidentPage> {
         const SizedBox(height:12),
         TextFormField(controller:rent,keyboardType:const TextInputType.numberWithOptions(decimal:true),
           decoration:const InputDecoration(labelText:'Monthly resident rent (₹)'),
-          validator:(v){final n=num.tryParse(v?.trim()??'');return n==null||n<0?'Enter a valid non-negative rent':null;}),
+          validator:(v){final n=num.tryParse(v?.trim()??'');if(n==null||!n.isFinite||n<0)return 'Enter a valid non-negative rent';
+            if(autoMonthlyRent&&n<=0)return 'Enter a positive monthly rent';
+            return null;}),
+        const SizedBox(height:12),
+        TextFormField(
+          controller:rentStart,
+          readOnly:true,
+          decoration:const InputDecoration(
+            labelText:'Rent start date',
+            suffixIcon:Icon(Icons.calendar_today_outlined),
+          ),
+          onTap:busy?null:() async {
+            final selected=await showDatePicker(
+              context:context,
+              initialDate:DateTime.tryParse(rentStart.text)??DateTime.now(),
+              firstDate:DateTime(2000),
+              lastDate:DateTime(2100),
+            );
+            if(selected!=null&&mounted){
+              setState(()=>rentStart.text=selected.toIso8601String().substring(0,10));
+            }
+          },
+          validator:(v){
+            if(!autoMonthlyRent)return null;
+            if((v??'').isEmpty)return 'Select the rent start date';
+            return null;
+          },
+        ),
+        const SizedBox(height:12),
+        SwitchListTile(
+          contentPadding:EdgeInsets.zero,
+          secondary:const Icon(Icons.autorenew),
+          title:const Text('Automatic monthly billing'),
+          subtitle:const Text('Generate monthly rent invoices automatically'),
+          value:autoMonthlyRent,
+          onChanged:busy?null:(v)=>setState(()=>autoMonthlyRent=v),
+        ),
         const SizedBox(height:12),
         DropdownButtonFormField<int>(initialValue:rentDueDay,decoration:const InputDecoration(labelText:'Monthly rent due day'),items:[for(var day=1;day<=31;day++)DropdownMenuItem(value:day,child:Text('Day $day'))],onChanged:busy?null:(v)=>setState(()=>rentDueDay=v??1)),
         const SizedBox(height:12),
