@@ -11,9 +11,9 @@ from platform_api import AdminUser, _requires_admin, _audit
 from api_usage import PROVIDERS, ProviderConfig, UsageEvent, UsageTiming, provider_units
 router=APIRouter(prefix='/api/platform/api-management',tags=['API management'])
 
-NAMES={'google_maps':'Google Maps Platform','resend':'Resend','fcm':'Firebase Cloud Messaging','2factor':'2Factor','aws_ses':'Amazon SES','twilio':'Twilio','mailjet':'Mailjet','smtp':'SMTP','cashfree_secure_id':'Cashfree Secure ID','digilocker':'DigiLocker','payment_gateway':'Payment gateway'}
+NAMES={'google_maps':'Google Maps Platform','resend':'Resend','fcm':'Firebase Cloud Messaging','2factor':'2Factor','aws_ses':'Amazon SES','mailjet':'Mailjet','smtp':'SMTP','cashfree_secure_id':'Cashfree Secure ID','digilocker':'DigiLocker','payment_gateway':'Payment gateway'}
 # Only known integrations can claim a configured transport. Registry entries do not activate code.
-ENV={'resend':('RESEND_API_KEY',),'twilio':('TWILIO_ACCOUNT_SID','TWILIO_AUTH_TOKEN'),'mailjet':('MAILJET_API_KEY','MAILJET_SECRET_KEY','MAILJET_FROM_EMAIL'),'smtp':('SMTP_HOST',),'fcm':('FIREBASE_SERVICE_ACCOUNT_JSON',)}
+ENV={'resend':('RESEND_API_KEY',),'2factor':('TWOFACTOR_API_KEY','TWOFACTOR_PEID'),'mailjet':('MAILJET_API_KEY','MAILJET_SECRET_KEY','MAILJET_FROM_EMAIL'),'smtp':('SMTP_HOST',),'fcm':('FIREBASE_SERVICE_ACCOUNT_JSON',)}
 class Config(BaseModel):
     name:str=Field(min_length=2,max_length=100)
     category:str=Field(min_length=2,max_length=40)
@@ -31,13 +31,17 @@ def catalog(s):
     configs={r.key:r for r in s.scalars(select(ProviderConfig))}
     result=[]
     for key,r in sorted(configs.items(), key=lambda item: (item[1].archived, item[1].name.casefold())):
+        if key=='twilio':continue  # Retain historical cost/usage, not an active integration.
         unit=r.unit
         known=key in ENV
         configured=known and all(bool(os.environ.get(k)) for k in ENV[key])
         if key=='aws_ses':
             host=os.getenv('SMTP_HOST','').strip().lower();known=True;configured=host.startswith('email-smtp.') and host.endswith(('.amazonaws.com','.amazonaws.com.cn'))
         if key=='fcm':configured=configured and os.getenv('PUSH_ENABLED')=='1'
-        if key=='twilio':configured=configured and bool(os.getenv('TWILIO_FROM_NUMBER') or os.getenv('TWILIO_MESSAGING_SERVICE_SID'))
+        if key=='2factor':
+            from sms_transport import validate_templates, SmsDeliveryError
+            try:validate_templates();configured=True
+            except SmsDeliveryError:configured=False
         last=s.scalar(select(func.max(UsageEvent.occurred_at)).where(UsageEvent.provider==key))
         result.append(dict(key=key,name=r.name if r else NAMES.get(key,key),unit=unit,category=r.category if r else unit,
             website=r.website if r else '',environment=r.environment if r else 'production',credential_ref=r.credential_ref if r else '',
@@ -50,6 +54,7 @@ def providers(a:AdminUser=Depends(_requires_admin),s:Session=Depends(db)):return
 
 @router.post('/providers',status_code=201)
 def create(data:NewConfig,a:AdminUser=Depends(_requires_admin),s:Session=Depends(db)):
+    if data.key=='twilio':raise HTTPException(410,'SMS delivery uses 2Factor only.')
     if s.get(ProviderConfig,data.key):raise HTTPException(409,'Provider already exists')
     save(s,data.key,data,a);return {'ok':True}
 
@@ -68,6 +73,7 @@ def save(s,key,data,a):
 
 @router.put('/providers/{key}')
 def edit(key:str,data:Config,a:AdminUser=Depends(_requires_admin),s:Session=Depends(db)):
+    if key=='twilio':raise HTTPException(410,'SMS delivery uses 2Factor only.')
     if not s.get(ProviderConfig,key):raise HTTPException(404,'Provider not found')
     save(s,key,data,a);return {'ok':True}
 
@@ -105,10 +111,6 @@ def check_provider(key:str,a:AdminUser=Depends(_requires_admin),s:Session=Depend
     if entry['integration']!='configured':return {'status':'not_configured','message':'No configured transport was detected.'}
     if key=='resend':
         url='https://api.resend.com/domains';headers={'Authorization':'Bearer '+os.environ['RESEND_API_KEY']}
-    elif key=='twilio':
-        sid=os.environ['TWILIO_ACCOUNT_SID']
-        if not re.fullmatch(r'AC[0-9a-fA-F]{32}',sid):return {'status':'invalid_config','message':'Check the Twilio account identifier.'}
-        url=f'https://api.twilio.com/2010-04-01/Accounts/{sid}.json';headers={'Authorization':'Basic '+base64.b64encode((sid+':'+os.environ['TWILIO_AUTH_TOKEN']).encode()).decode()}
     else:return {'status':'configuration_only','message':'Configuration detected. No safe read-only connection probe is implemented for this transport.'}
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self,*args,**kwargs):return None

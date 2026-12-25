@@ -12,7 +12,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Header
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import JSON, String, Integer, ForeignKey, UniqueConstraint, select
+from sqlalchemy import JSON, String, Integer, ForeignKey, UniqueConstraint, select, delete
 from sqlalchemy.orm import Mapped, mapped_column, Session
 from sqlalchemy.exc import IntegrityError
 from main import Base, engine, db, current, role, tenant_get, User, Tenant, Notice, Ticket, Invoice, Payment, passwords, invoice_out
@@ -73,23 +73,37 @@ def audit(s,u,action,details):put(s,u.tenant_id,'audit',uuid.uuid4().hex,{'actor
 def commit(s):
  try:s.commit()
  except IntegrityError:s.rollback();raise HTTPException(409,'This record conflicts with an existing record. Refresh and try again.')
-def property_exists(s,u,pid):
- if pid and (not doc(s,u.tenant_id,'property',pid) or doc(s,u.tenant_id,'property',pid).payload.get('archived')):
+def property_exists(s,u,pid,lock=False):
+ if pid==0:
+  # The tenant remains the account/billing anchor after its primary PG is deleted.
+  if lock:s.scalar(select(Tenant).where(Tenant.id==u.tenant_id).with_for_update())
+  if meta(s,u.tenant_id,'primary_property',0).get('deleted'):raise HTTPException(404,'Active property not found')
+  return
+ q=select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='property',Document.key==str(pid))
+ # Serialize property-scoped writes against permanent deletion on PostgreSQL.
+ if lock:q=q.with_for_update()
+ prop=s.scalar(q)
+ if not prop or prop.payload.get('archived'):
   raise HTTPException(404,'Active property not found')
 def property_name(s,u,pid):
  property_exists(s,u,pid)
  return next((p['name'] for p in property_rows(s,u) if p['id']==pid), 'Unknown PG')
 def message_property(s,u,message):
  return int(meta(s,u.tenant_id,'message_meta',message.id).get('property_id',0))
-def chat_access(s,u,pid):
- property_exists(s,u,pid)
+def chat_access(s,u,pid,lock=False):
+ property_exists(s,u,pid,lock=lock)
  if u.role in ('resident','staff') and int(meta(s,u.tenant_id,'resident_meta' if u.role=='resident' else 'staff_meta',u.id).get('property_id',0) or 0)!=pid:
   raise HTTPException(403,'This community belongs to another PG')
 def visible_property(s,u,pid):
  return u.role!='resident' or int(meta(s,u.tenant_id,'resident_meta',u.id).get('property_id',0))==int(pid)
 def visible_alert(s,u,a):
  md=meta(s,u.tenant_id,'alert_meta',a.id)
- return 'property_id' not in md or visible_property(s,u,md['property_id'])
+ return md.get('property_id') is None or visible_property(s,u,md['property_id'])
+def alert_access(s,u,a):
+ return (a.tenant_id==u.tenant_id and (a.user_id is None or a.user_id==u.id)
+         and (a.audience=='all' or a.audience==u.role or a.audience=='owners' and u.role in ('owner','manager'))
+         and visible_alert(s,u,a) and int(meta(s,u.tenant_id,'alert_meta',a.id).get('created_by',-1))!=u.id)
+
 def safe_file(s,u,fid,purpose):
  if not fid:return
  f=tenant_get(s,PrivateFile,fid,u.tenant_id)
@@ -193,9 +207,11 @@ class OwnerResidentInvite(BaseModel):
 
 def issue_temporary_access(s,u,resident):
  # Password is shown only in the response; only its Argon2 hash is persisted.
- token=secrets.token_urlsafe(15)
+ token=''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789') for _ in range(20))
  resident.password_hash=passwords.hash(token)
- put(s,u.tenant_id,'onboarding',resident.id,{'must_change':True,'expires':(now()+timedelta(days=3)).timestamp(),'created_by':u.id})
+ prior=meta(s,u.tenant_id,'onboarding',resident.id)
+ put(s,u.tenant_id,'onboarding',resident.id,{**prior,'must_change':True,'expires':(now()+timedelta(days=3)).timestamp(),'created_by':u.id})
+ put(s,u.tenant_id,'security',resident.id,{'changed_at':now().timestamp()})
  return token
 
 @router.post('/residents/invite',status_code=201)
@@ -203,7 +219,7 @@ def invite_resident(data:OwnerResidentInvite,u:User=Depends(current),s:Session=D
  role(u,'owner')
  mail=safe_email(data.email)
  if s.scalar(select(User).where(User.email==mail)):raise HTTPException(409,'Email is already registered')
- property_exists(s,u,data.property_id)
+ property_exists(s,u,data.property_id,lock=True)
  if data.room.strip():
   from short_stay import guard_monthly
   guard_monthly(s,u.tenant_id,data.room.strip())
@@ -224,7 +240,7 @@ def invite_resident(data:OwnerResidentInvite,u:User=Depends(current),s:Session=D
  put(s,u.tenant_id,'resident_meta',resident.id,{'property_id':data.property_id,'bed':data.bed,'monthly_rent':str(data.monthly_rent)})
  audit(s,u,'resident_invited',{'resident_id':resident.id})
  commit(s)
- return {'id':resident.id,'name':resident.name,'email':resident.email,'phone':login_number(s,resident),'temporary_password':temp,'expires_in_hours':72,'must_change_password':True}
+ return {'id':resident.id,'name':resident.name,'email':resident.email,'phone':login_number(s,resident),'role':'resident','tenant_id':resident.tenant_id,'property_id':int(meta(s,u.tenant_id,'resident_meta',resident.id).get('property_id',0)),'temporary_password':temp,'expires_in_hours':72,'must_change_password':True}
 
 class ResidentAccessChange(BaseModel):
  active:bool
@@ -243,16 +259,27 @@ def change_resident_access(resident_id:int,data:ResidentAccessChange,u:User=Depe
  commit(s)
  return {'id':resident.id,'active':data.active,'message':'Resident account activated' if data.active else 'Resident account deactivated. History is preserved.'}
 
+class ResidentLoginRepair(BaseModel):
+ phone:str|None=Field(default=None,max_length=20)
+
 @router.post('/residents/{resident_id}/reset-access')
-def reissue_resident_access(resident_id:int,u:User=Depends(current),s:Session=Depends(db)):
+def reissue_resident_access(resident_id:int,data:ResidentLoginRepair|None=None,u:User=Depends(current),s:Session=Depends(db)):
  role(u,'owner')
- resident=tenant_get(s,User,resident_id,u.tenant_id)
- if resident.role!='resident':raise HTTPException(404,'Resident not found')
- from phone_auth import login_number
+ resident=s.scalar(select(User).where(User.id==resident_id,User.tenant_id==u.tenant_id,User.role=='resident'))
+ if resident is None:raise HTTPException(404,'Resident not found')
+ from phone_auth import login_number, repair_resident_login_phone, strict_phone_login
+ from main import _platform_user_enabled
+ pid=int(meta(s,u.tenant_id,'resident_meta',resident.id).get('property_id',0))
+ property_exists(s,u,pid,lock=True)
+ resident=s.scalar(select(User).where(User.id==resident_id,User.tenant_id==u.tenant_id,User.role=='resident').with_for_update().execution_options(populate_existing=True))
+ if resident is None or int(meta(s,u.tenant_id,'resident_meta',resident.id).get('property_id',0))!=pid:raise HTTPException(409,'Resident assignment changed. Refresh and retry.')
+ if not _platform_user_enabled(s,resident.id):raise HTTPException(409,'Activate this resident account before reissuing login.')
+ if data and data.phone:repair_resident_login_phone(s,resident,data.phone)
+ elif not login_number(s,resident) and strict_phone_login():raise HTTPException(422,'Confirm the resident login mobile number first.')
  temp=issue_temporary_access(s,u,resident)
  audit(s,u,'resident_access_reissued',{'resident_id':resident.id})
  commit(s)
- return {'id':resident.id,'name':resident.name,'email':resident.email,'phone':login_number(s,resident),'temporary_password':temp,'expires_in_hours':72,'must_change_password':True}
+ return {'id':resident.id,'name':resident.name,'email':resident.email,'phone':login_number(s,resident),'role':'resident','tenant_id':resident.tenant_id,'property_id':int(meta(s,u.tenant_id,'resident_meta',resident.id).get('property_id',0)),'temporary_password':temp,'expires_in_hours':72,'must_change_password':True}
 
 class RecoveryRequest(BaseModel):
  email:str
@@ -375,7 +402,7 @@ def reset_password(data:ResetRequest,s:Session=Depends(db)):
 
 @router.get('/joining-code')
 def joining_code(property_id:int=0,u:User=Depends(current),s:Session=Depends(db)):
- owner(u);property_exists(s,u,property_id)
+ owner(u);property_exists(s,u,property_id,lock=True)
  # Preserve previously issued primary-PG codes so existing invitations do not silently change.
  if property_id==0:
   legacy=s.scalar(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='joining_code'))
@@ -396,13 +423,18 @@ def property_rows(s,u):
  from identity_api import photo_revision
  t=s.get(Tenant,u.tenant_id)
  primary={'id':0,'name':t.name,'city':'','address':'','upi':t.upi_id,'archived':False,**meta(s,u.tenant_id,'primary_property',0)}
- rows=[primary]+[dict(d.payload,id=int(d.key)) for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='property')).all()]
- return [dict(p,photo_revision=photo_revision(s,u.tenant_id,'property',p['id'])) for p in rows]
+ rows=([] if primary.get('deleted') else [primary])+[dict(d.payload,id=int(d.key)) for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='property')).all()]
+ # Payment settings are authoritative when explicitly configured; older property
+ # records remain a fallback (including QR-only configurations).
+ return [dict(p,floors=property_floors(s,u,p['id']),upi=meta(s,u.tenant_id,'property_payment',p['id']).get('upi_id',(t.upi_id if p['id']==0 else p.get('upi',''))) or '',
+              photo_revision=photo_revision(s,u.tenant_id,'property',p['id'])) for p in rows]
 def user_rows(s,u,role_name):
  from identity_api import photo_revision
  from platform_api import PlatformUserAccess
+ from phone_auth import VerifiedPhone
  rows=s.scalars(select(User).where(User.tenant_id==u.tenant_id,User.role==role_name)).all()
- return [dict(id=r.id,name=r.name,email=r.email,room=r.room,photo_revision=photo_revision(s,u.tenant_id,'user',r.id),**meta(s,u.tenant_id,'profile',r.id),**meta(s,u.tenant_id,'resident_meta' if role_name=='resident' else 'staff_meta',r.id),is_active=(bool(s.get(PlatformUserAccess,r.id).is_active) if s.get(PlatformUserAccess,r.id) else True)) for r in rows]
+ phones={b.user_id:b for b in s.scalars(select(VerifiedPhone).where(VerifiedPhone.user_id.in_([r.id for r in rows])))}
+ return [dict(id=r.id,name=r.name,email=r.email,room=r.room,photo_revision=photo_revision(s,u.tenant_id,'user',r.id),**meta(s,u.tenant_id,'profile',r.id),**meta(s,u.tenant_id,'resident_meta' if role_name=='resident' else 'staff_meta',r.id),is_active=(bool(s.get(PlatformUserAccess,r.id).is_active) if s.get(PlatformUserAccess,r.id) else True),login_phone=phones[r.id].phone if r.id in phones else '',login_phone_verified=bool(r.id in phones and phones[r.id].verified_at>0)) for r in rows]
 def chat_rows(s,u,property_id=None):
  messages=s.scalars(select(ChatMessage).where(ChatMessage.tenant_id==u.tenant_id).order_by(ChatMessage.id.desc())).all();members={r.id:r for r in s.scalars(select(User).where(User.tenant_id==u.tenant_id))};names={i:r.name for i,r in members.items()};out=[]
  for m in reversed(messages):
@@ -471,7 +503,7 @@ def payment_destination(s,u,pid):
           'bank_account':t.bank_account,
           'ifsc':t.ifsc,'qr_file_id':meta(s,u.tenant_id,'owner_payment_qr','current').get('file_id')}
  else:
-  legacy={}
+  legacy={'upi_id':meta(s,u.tenant_id,'property',pid).get('upi','')}
  settings=meta(s,u.tenant_id,'property_payment',pid)
  merged={**legacy,**settings}
  if merged.get('bank_account'):
@@ -479,6 +511,11 @@ def payment_destination(s,u,pid):
  merged['property_id']=pid
  merged['property_name']=property_name(s,u,pid)
  merged['configured']=bool(merged.get('upi_id') or merged.get('qr_file_id') or merged.get('bank_account_masked'))
+ from direct_upi import account_preview
+ try:
+  cfg={'upi_id':str(merged.get('upi_id') or ''),'payee':str(merged.get('bank_holder') or merged.get('property_name') or ''),'enabled':True}
+  if cfg['upi_id']:merged['account_qr']=account_preview(cfg).get('account_qr')
+ except HTTPException:pass  # Old malformed IDs must not break the workspace.
  return merged
 
 class PropertyPaymentInput(BaseModel):
@@ -516,7 +553,7 @@ def resident_upi_checkout(invoice_id:int,data:RentCheckoutInput,u:User=Depends(c
 
 @router.put('/property-payment')
 def update_property_payment(data:PropertyPaymentInput,u:User=Depends(current),s:Session=Depends(db)):
- owner(u);property_exists(s,u,data.property_id)
+ owner(u);property_exists(s,u,data.property_id,lock=True)
  existing=payment_destination(s,u,data.property_id)
  changed={k:getattr(data,k).strip() for k in ('upi_id','bank_holder','bank_name','ifsc')}
  # A blank account number means retain the existing one; never return full account digits.
@@ -533,7 +570,10 @@ def update_property_payment(data:PropertyPaymentInput,u:User=Depends(current),s:
   legacy_tenant=s.get(Tenant,u.tenant_id)
   for field in ('upi_id','bank_holder','bank_name','ifsc'):
    setattr(legacy_tenant,field,changed[field])
- put(s,u.tenant_id,'property_payment',data.property_id,changed)
+ put(s,u.tenant_id,'property_payment',data.property_id,{**meta(s,u.tenant_id,'property_payment',data.property_id),**changed})
+ # Keep the legacy property field consistent with the payment destination.
+ kind='primary_property' if data.property_id==0 else 'property'
+ put(s,u.tenant_id,kind,data.property_id,{**meta(s,u.tenant_id,kind,data.property_id),'upi':changed['upi_id']})
  audit(s,u,'property_payment_updated',{'property_id':data.property_id})
  commit(s)
  return payment_destination(s,u,data.property_id)
@@ -541,6 +581,8 @@ def update_property_payment(data:PropertyPaymentInput,u:User=Depends(current),s:
 @router.get('/state')
 def state(u:User=Depends(current),s:Session=Depends(db)):
  role(u,'owner','manager','resident','staff');is_owner=u.role in ('owner','manager')
+ if meta(s,u.tenant_id,'onboarding',u.id).get('must_change'):
+  return {'profile':profile_out(s,u),'identity_onboarding':None}
  inv=s.scalars(select(Invoice).where(Invoice.tenant_id==u.tenant_id,*([] if is_owner else [Invoice.resident_id==u.id]))).all() if u.role!='staff' else []
  pay=s.scalars(select(Payment).where(Payment.tenant_id==u.tenant_id,*([] if is_owner else [Payment.resident_id==u.id]))).all() if u.role!='staff' else []
  tickets=s.scalars(select(Ticket).where(Ticket.tenant_id==u.tenant_id,*([Ticket.resident_id==u.id] if u.role=='resident' else [Ticket.assigned_to==u.id] if u.role=='staff' else []))).all()
@@ -548,12 +590,14 @@ def state(u:User=Depends(current),s:Session=Depends(db)):
  facilities=s.scalars(select(Facility).where(Facility.tenant_id==u.tenant_id).order_by(Facility.id.desc())).all()
  notice_read=meta(s,u.tenant_id,'notice_read',u.id).get('ids',[]);alert_read=meta(s,u.tenant_id,'alert_read',u.id).get('ids',[])
  alerts=s.scalars(select(Alert).where(Alert.tenant_id==u.tenant_id).order_by(Alert.id.desc()).limit(200)).all()
+ hidden={d.key:d.payload.get('alert_created_at') for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='alert_hidden',Document.key.in_([f'{u.id}:{a.id}' for a in alerts])))}
+
  t=s.get(Tenant,u.tenant_id)
  resident_property=meta(s,u.tenant_id,'resident_meta',u.id).get('property_id',0)
  accommodation_property=next((p['name'] for p in property_rows(s,u) if p['id']==resident_property),t.name)
  from identity_api import identity_progress
  identity_onboarding=identity_progress(s,u) if u.role=='resident' else None
- return {'files':[{'id':f.id,'filename':f.filename,'mime':f.mime} for f in s.scalars(select(PrivateFile).where(PrivateFile.tenant_id==u.tenant_id)) if f.author_id==u.id or is_owner or u.role=='staff' and any(meta(s,u.tenant_id,'ticket_meta',t.id).get('file_id')==f.id for t in tickets)],'profile':profile_out(s,u),'properties':property_rows(s,u) if is_owner else [],'rooms':[dict(id=r.id,name=r.name,beds=r.beds,**meta(s,u.tenant_id,'room_meta',r.id)) for r in s.scalars(select(Room).where(Room.tenant_id==u.tenant_id))] if is_owner else [],'residents':user_rows(s,u,'resident') if is_owner else [],'staff':user_rows(s,u,'staff') if is_owner else [],'invoices':[invoice_out(i) for i in inv],'payments':[dict(id=p.id,invoice_id=p.invoice_id,resident_id=p.resident_id,amount=str(p.amount),reference=p.reference,status=p.status,created_at=iso(p.created_at),**payment_risk_out(s,u.tenant_id,p)) for p in pay],'complaints':[dict(id=t.id,resident_id=t.resident_id,category=t.category,description=t.description,status=t.status,assigned_to=t.assigned_to,**meta(s,u.tenant_id,'ticket_meta',t.id)) for t in tickets],'notices':[dict(id=n.id,title=n.title,body=n.body,category=n.category,status=n.status,read=n.id in notice_read,created_at=iso(n.created_at),**meta(s,u.tenant_id,'notice_meta',n.id)) for n in notices if visible_property(s,u,meta(s,u.tenant_id,'notice_meta',n.id).get('property_id',0))],'facilities':[dict(id=f.id,title=f.title,details=f.details,category=f.category,status=f.status,**meta(s,u.tenant_id,'facility_meta',f.id)) for f in facilities if visible_property(s,u,meta(s,u.tenant_id,'facility_meta',f.id).get('property_id',0))],'expenses':[dict(id=e.id,period=e.period,description=e.description,category=e.category,amount=str(e.amount),**meta(s,u.tenant_id,'expense_meta',e.id)) for e in s.scalars(select(Expense).where(Expense.tenant_id==u.tenant_id))] if is_owner else [],'bookings':[dict(d.payload,id=int(d.key)) for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='booking'))] if is_owner else [],'meals':meal_rows(s,u),'messages':chat_rows(s,u) if u.role!='staff' else [],'members':[],'identity_onboarding':identity_onboarding,'notifications':[dict(id=a.id,title=a.title,body=a.body,destination=a.destination,entity_id=meta(s,u.tenant_id,'alert_meta',a.id).get('entity_id'),property_id=meta(s,u.tenant_id,'alert_meta',a.id).get('property_id'),created_at=a.created_at,read=a.id in alert_read) for a in alerts if (a.user_id is None or a.user_id==u.id) and (a.audience=='all' or a.audience==u.role or a.audience=='owners' and is_owner) and visible_alert(s,u,a) and int(meta(s,u.tenant_id,'alert_meta',a.id).get('created_by',-1))!=u.id],'payment_methods':payment_destination(s,u,resident_property if u.role=='resident' else 0),'property_payment_methods':[payment_destination(s,u,int(p['id'])) for p in property_rows(s,u) if p.get('archived')!=True] if is_owner else [],'accommodation':{'property':accommodation_property,'room':u.room,**meta(s,u.tenant_id,'resident_meta',u.id)}}
+ return {'files':[{'id':f.id,'filename':f.filename,'mime':f.mime} for f in s.scalars(select(PrivateFile).where(PrivateFile.tenant_id==u.tenant_id)) if f.author_id==u.id or is_owner or u.role=='staff' and any(meta(s,u.tenant_id,'ticket_meta',t.id).get('file_id')==f.id for t in tickets)],'profile':profile_out(s,u),'properties':property_rows(s,u) if is_owner else [],'rooms':[dict(id=r.id,name=r.name,beds=r.beds,**meta(s,u.tenant_id,'room_meta',r.id)) for r in s.scalars(select(Room).where(Room.tenant_id==u.tenant_id))] if is_owner else [],'residents':user_rows(s,u,'resident') if is_owner else [],'staff':user_rows(s,u,'staff') if is_owner else [],'invoices':[invoice_out(i) for i in inv],'payments':[dict(id=p.id,invoice_id=p.invoice_id,resident_id=p.resident_id,amount=str(p.amount),reference=p.reference,status=p.status,created_at=iso(p.created_at),**payment_risk_out(s,u.tenant_id,p)) for p in pay],'complaints':[dict(id=t.id,resident_id=t.resident_id,category=t.category,description=t.description,status=t.status,assigned_to=t.assigned_to,**meta(s,u.tenant_id,'ticket_meta',t.id)) for t in tickets],'notices':[dict(id=n.id,title=n.title,body=n.body,category=n.category,status=n.status,read=n.id in notice_read,created_at=iso(n.created_at),**meta(s,u.tenant_id,'notice_meta',n.id)) for n in notices if visible_property(s,u,meta(s,u.tenant_id,'notice_meta',n.id).get('property_id',0))],'facilities':[dict(id=f.id,title=f.title,details=f.details,category=f.category,status=f.status,**meta(s,u.tenant_id,'facility_meta',f.id)) for f in facilities if visible_property(s,u,meta(s,u.tenant_id,'facility_meta',f.id).get('property_id',0))],'expenses':[dict(id=e.id,period=e.period,description=e.description,category=e.category,amount=str(e.amount),**meta(s,u.tenant_id,'expense_meta',e.id)) for e in s.scalars(select(Expense).where(Expense.tenant_id==u.tenant_id))] if is_owner else [],'bookings':[dict(d.payload,id=int(d.key)) for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='booking'))] if is_owner else [],'meals':meal_rows(s,u),'messages':chat_rows(s,u) if u.role!='staff' else [],'members':[],'identity_onboarding':identity_onboarding,'notifications':[dict(id=a.id,title=a.title,body=a.body,destination=a.destination,entity_id=meta(s,u.tenant_id,'alert_meta',a.id).get('entity_id'),property_id=meta(s,u.tenant_id,'alert_meta',a.id).get('property_id'),created_at=a.created_at,read=a.id in alert_read) for a in alerts if alert_access(s,u,a) and hidden.get(f'{u.id}:{a.id}')!=a.created_at],'payment_methods':payment_destination(s,u,resident_property) if u.role=='resident' else next((payment_destination(s,u,int(p['id'])) for p in property_rows(s,u) if not p.get('archived')), {}),'property_payment_methods':[payment_destination(s,u,int(p['id'])) for p in property_rows(s,u) if p.get('archived')!=True] if is_owner else [],'accommodation':{'property':accommodation_property,'room':u.room,**meta(s,u.tenant_id,'resident_meta',u.id)}}
 
 class PropertyInput(BaseModel):
  name:str=Field(min_length=2,max_length=120)
@@ -639,6 +683,13 @@ def allowed_property_floors(count):
 def property_floor_count(s,u,pid):
  return meta(s,u.tenant_id,'primary_property' if pid==0 else 'property',pid).get('floor_count')
 
+def property_floors(s,u,pid):
+ data=meta(s,u.tenant_id,'primary_property' if pid==0 else 'property',pid)
+ count=data.get('floor_count')
+ if count is None:return []
+ removed=set(data.get('deleted_floors',[]))
+ return [f for f in allowed_property_floors(count) if f not in removed]
+
 def validate_property_floors(s,u,pid,count):
  if count is None:return
  for r in s.scalars(select(Room).where(Room.tenant_id==u.tenant_id)):
@@ -655,6 +706,7 @@ def complete_property_onboarding(data:PropertyInput,u:User=Depends(current),s:Se
  verified=s.get(VerifiedPhone,u.id)
  if not verified or verified.verified_at<=0:raise HTTPException(403,'Verified owner mobile number required')
  if len(data.name.strip())<2 or len(data.city.strip())<2 or len(data.address.strip())<5 or data.floor_count is None:raise HTTPException(422,'Enter the property name, city, complete address and floor count.')
+ property_exists(s,u,0,lock=True)
  previous=meta(s,u.tenant_id,'primary_property',0)
  t=s.get(Tenant,u.tenant_id)
  # This endpoint only completes an incomplete primary profile; never overrides receiving account details.
@@ -669,6 +721,127 @@ def create_entity(kind:str,data:dict,u:User=Depends(current),s:Session=Depends(d
 @router.put('/entities/{kind}/{identifier}')
 def update_entity(kind:str,identifier:int,data:dict,u:User=Depends(current),s:Session=Depends(db)):
  return save_entity(kind,identifier,data,u,s,creating=False)
+def _lock_property_for_delete(s,u,pid):
+ role(u,'owner')
+ if pid==0:
+  s.scalar(select(Tenant).where(Tenant.id==u.tenant_id).with_for_update())
+  if meta(s,u.tenant_id,'primary_property',0).get('deleted'):raise HTTPException(404,'Property not found')
+  return None
+ prop=s.scalar(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='property',Document.key==str(pid)).with_for_update())
+ if not prop:raise HTTPException(404,'Property not found')
+ return prop
+
+def _clear_room(s,u,room,pid):
+ from short_stay import Booking as StayBooking, Inventory, RoomSharing, Night, MealUpgrade, ACTIVE, event, lock_room
+ room=lock_room(s,room.id)
+ for person in s.scalars(select(User).where(User.tenant_id==u.tenant_id,User.role=='resident',User.room==room.name).with_for_update()):
+  md=meta(s,u.tenant_id,'resident_meta',person.id)
+  if int(md.get('property_id',0))==pid:
+   person.room=''
+   put(s,u.tenant_id,'resident_meta',person.id,{**md,'bed':0})
+ for booking in s.scalars(select(StayBooking).where(StayBooking.tenant_id==u.tenant_id,StayBooking.room_id==room.id).with_for_update()):
+  if booking.status in (*ACTIVE,'requested'):
+   booking.status='cancelled';booking.invitation_hash='';booking.session_hash=''
+   booking.invitation_until=0;booking.session_until=0;booking.extension=''
+   upgrade=s.get(MealUpgrade,booking.id)
+   if upgrade and upgrade.status=='pending':upgrade.status='rejected'
+   event(s,booking,f'owner:{u.id}','cancel','Room permanently deleted; any refund requires external verification.')
+  # Keep financial/booking history. Never send or mark a refund automatically.
+  booking.room_id=-room.id
+ for n in s.scalars(select(Night).where(Night.room_id==room.id)):s.delete(n)
+ for model in (RoomSharing,Inventory):
+  obj=s.get(model,room.id)
+  if obj:s.delete(obj)
+ md=doc(s,u.tenant_id,'room_meta',room.id)
+ if md:s.delete(md)
+ s.delete(room)
+
+@router.delete('/entities/room/{identifier}')
+def delete_room(identifier:int,u:User=Depends(current),s:Session=Depends(db)):
+ role(u,'owner')
+ room=tenant_get(s,Room,identifier,u.tenant_id)
+ pid=int(meta(s,u.tenant_id,'room_meta',identifier).get('property_id',0))
+ _lock_property_for_delete(s,u,pid)
+ _clear_room(s,u,room,pid)
+ audit(s,u,'room_delete',{'id':identifier,'property_id':pid})
+ commit(s);return {'ok':True,'id':identifier}
+
+@router.delete('/entities/property/{identifier}/floors/{floor}')
+def delete_floor(identifier:int,floor:str,u:User=Depends(current),s:Session=Depends(db)):
+ prop=_lock_property_for_delete(s,u,identifier)
+ kind='primary_property' if identifier==0 else 'property'
+ details=meta(s,u.tenant_id,kind,identifier)
+ rooms=[r for r in s.scalars(select(Room).where(Room.tenant_id==u.tenant_id).order_by(Room.id)) if int(meta(s,u.tenant_id,'room_meta',r.id).get('property_id',0))==identifier and str(meta(s,u.tenant_id,'room_meta',r.id).get('floor') or 'Ground')==floor]
+ if floor not in property_floors(s,u,identifier) and not rooms:raise HTTPException(404,'Floor not found')
+ for room in rooms:_clear_room(s,u,room,identifier)
+ details['deleted_floors']=sorted(set(details.get('deleted_floors',[]))|{floor})
+ put(s,u.tenant_id,kind,identifier,details)
+ audit(s,u,'floor_delete',{'property_id':identifier,'floor':floor,'rooms':len(rooms)})
+ commit(s);return {'ok':True,'rooms_deleted':len(rooms)}
+
+@router.delete('/entities/property/{identifier}')
+def delete_property(identifier:int,u:User=Depends(current),s:Session=Depends(db)):
+ prop=_lock_property_for_delete(s,u,identifier)
+ from identity_api import display_photo
+ from explore_bridge import LinkGrant
+ from platform_api import PlatformUserAccess
+ from push_notifications import PushJob,PushDelivery
+ tid=u.tenant_id
+ rooms=[r for r in s.scalars(select(Room).where(Room.tenant_id==tid).order_by(Room.id)) if int(meta(s,tid,'room_meta',r.id).get('property_id',0))==identifier]
+ for room in rooms:_clear_room(s,u,room,identifier)
+ # Retain user identities and financial history, but terminate deleted-property
+ # access and exclude affected people from active resident billing.
+ people=s.scalars(select(User).where(User.tenant_id==tid,User.role.in_(['resident','staff'])).with_for_update()).all()
+ for person in people:
+  kind=person.role+'_meta';md=meta(s,tid,kind,person.id)
+  if int(md.get('property_id',0))!=identifier:continue
+  person.room=''
+  put(s,tid,kind,person.id,{**md,'property_id':-1,'bed':0,'deleted_property_id':identifier})
+  access=s.get(PlatformUserAccess,person.id)
+  if access:access.is_active=0
+  else:s.add(PlatformUserAccess(user_id=person.id,is_active=0))
+  put(s,tid,'security',person.id,{'changed_at':now().timestamp()})
+ # Delete live property operations. Financial expenses and historical receipts
+ # keep their original IDs; no unrelated tenant/account data is removed.
+ models={'facility_meta':Facility,'notice_meta':Notice,'message_meta':ChatMessage,'alert_meta':Alert}
+ for md in s.scalars(select(Document).where(Document.tenant_id==tid)).all():
+  if md.kind in models and str(md.payload.get('property_id',0))==str(identifier):
+   model=models[md.kind];obj=s.get(model,int(md.key)) if md.key.isdigit() else None
+   if obj and obj.tenant_id==tid:
+    if model is ChatMessage:
+     s.execute(delete(ChatAttachment).where(ChatAttachment.tenant_id==tid,ChatAttachment.message_id==obj.id))
+    if model is Alert:
+     s.execute(delete(PushDelivery).where(PushDelivery.alert_id==obj.id))
+     s.execute(delete(PushJob).where(PushJob.alert_id==obj.id))
+    s.delete(obj)
+   s.delete(md)
+  elif md.kind in ('booking','meal','property_meal','meal_override','property_review','meal_poll') and str(md.payload.get('property_id',0))==str(identifier):
+   s.delete(md)
+ owner_ids=select(User.id).where(User.tenant_id==tid)
+ for grant in s.scalars(select(LinkGrant).where(LinkGrant.owner_id.in_(owner_ids),LinkGrant.property_id==identifier)):s.delete(grant)
+ for kind,key in [('property_payment',identifier),('property_joining_code',f'property:{identifier}')]:
+  item=doc(s,tid,kind,key)
+  if item:s.delete(item)
+ photo=display_photo(s,tid,'property',identifier)
+ if photo:s.delete(photo)
+ name=prop.payload.get('name','') if prop else s.get(Tenant,tid).name
+ if prop:s.delete(prop)
+ else:
+  # Never delete the tenant, which owns subscriptions, identities and receipts.
+  t=s.get(Tenant,tid)
+  # Pre-multi-property records without metadata belong to the original PG.
+  for kind,model in [('facility_meta',Facility),('notice_meta',Notice),('message_meta',ChatMessage)]:
+   for item in s.scalars(select(model).where(model.tenant_id==tid)).all():
+    if doc(s,tid,kind,item.id) is not None:continue
+    if model is ChatMessage:s.execute(delete(ChatAttachment).where(ChatAttachment.tenant_id==tid,ChatAttachment.message_id==item.id))
+    s.delete(item)
+  s.execute(delete(Meal).where(Meal.tenant_id==tid))
+  for field in ('upi_id','bank_holder','bank_name','bank_account','ifsc','qr_image_url'):setattr(t,field,'')
+  for d in s.scalars(select(Document).where(Document.tenant_id==tid,Document.kind.in_(['joining_code','owner_payment_qr']))):s.delete(d)
+  put(s,tid,'primary_property',0,{'deleted':True})
+ audit(s,u,'property_delete',{'id':identifier,'name':name,'rooms':len(rooms)})
+ commit(s);return {'ok':True,'id':identifier,'rooms_deleted':len(rooms)}
+
 def save_entity(kind,identifier,data,u,s,creating):
  if kind not in SCHEMAS:raise HTTPException(404,'Unknown record type')
  if kind=='complaint':role(u,'resident')
@@ -676,27 +849,42 @@ def save_entity(kind,identifier,data,u,s,creating):
  if kind=='resident' and creating:raise HTTPException(422,'Use owner resident invitation to generate and share temporary access.')
  try:d=SCHEMAS[kind].model_validate(data).model_dump()
  except ValidationError as err:raise HTTPException(422,err.errors(include_url=False,include_context=False,include_input=False))
- if 'property_id' in d:property_exists(s,u,d['property_id'])
+ if 'property_id' in d:property_exists(s,u,d['property_id'],lock=True)
  if kind=='property':
+  if not creating and identifier==0:property_exists(s,u,0,lock=True)
+  if not creating:
+   persisted=meta(s,u.tenant_id,'primary_property' if identifier==0 else 'property',identifier)
+   d['deleted_floors']=persisted.get('deleted_floors',[])
+  if d['archived']:raise HTTPException(409,'Property archiving has been removed. Use Delete property instead.')
+  if not creating and identifier!=0:
+   existing=s.scalar(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='property',Document.key==str(identifier)).with_for_update())
+   if not existing:raise HTTPException(404,'Property not found')
+   if existing.payload.get('archived'):raise HTTPException(409,'This inactive property can only be deleted.')
+  # Preserve a configured destination when an older client omits the UPI field.
+  if not creating and 'upi' not in data:
+   previous=next((p for p in property_rows(s,u) if p['id']==identifier),{})
+   d['upi']=previous.get('upi','')
+  d['upi']=d['upi'].strip()
   if not creating and d['floor_count'] is None:d['floor_count']=property_floor_count(s,u,identifier)
   if not creating:validate_property_floors(s,u,identifier,d['floor_count'])
  if kind in ('property','booking'):
   if creating:
    identifier=secrets.randbelow(2**30)+1
   elif kind=='property' and identifier==0:
-   t=s.get(Tenant,u.tenant_id);t.name=d['name'];t.upi_id=d['upi'];put(s,u.tenant_id,'primary_property',0,d);audit(s,u,'property_edit',d);commit(s);return {'id':0}
+   t=s.get(Tenant,u.tenant_id);t.name=d['name'];t.upi_id=d['upi'];put(s,u.tenant_id,'primary_property',0,d)
+   put(s,u.tenant_id,'property_payment',0,{**meta(s,u.tenant_id,'property_payment',0),'upi_id':d['upi']})
+   audit(s,u,'property_edit',{'id':0});commit(s);return {'id':0}
   elif not doc(s,u.tenant_id,kind,identifier):raise HTTPException(404,'Record not found')
-  if kind=='property' and d['archived']:
-   rooms=s.scalars(select(Room).where(Room.tenant_id==u.tenant_id)).all()
-   if any(meta(s,u.tenant_id,'room_meta',r.id).get('property_id',0)==identifier for r in rooms):raise HTTPException(409,'Move rooms and residents before archiving the property')
   put(s,u.tenant_id,kind,identifier,d)
+  if kind=='property':
+   put(s,u.tenant_id,'property_payment',identifier,{**meta(s,u.tenant_id,'property_payment',identifier),'upi_id':d['upi']})
  elif kind=='room':
   count=property_floor_count(s,u,d['property_id'])
   if creating and count is None and u.role=='owner':
    from phone_auth import VerifiedPhone
    verified=s.get(VerifiedPhone,u.id)
    if verified and verified.verified_at>0:raise HTTPException(422,'Set the property floor count before creating rooms.')
-  if count is not None and d['floor'] not in allowed_property_floors(count):
+  if count is not None and d['floor'] not in property_floors(s,u,d['property_id']):
    previous=meta(s,u.tenant_id,'room_meta',identifier) if not creating else {}
    if creating or previous.get('property_id',0)!=d['property_id'] or previous.get('floor')!=d['floor']:raise HTTPException(422,'Select a floor within the configured property floor count.')
   r=Room(tenant_id=u.tenant_id,name=d['name'],beds=d['beds']) if creating else tenant_get(s,Room,identifier,u.tenant_id)
@@ -843,9 +1031,22 @@ def read_item(kind:str,identifier:int,u:User=Depends(current),s:Session=Depends(
  if kind=='notice' and not visible_property(s,u,meta(s,u.tenant_id,'notice_meta',identifier).get('property_id',0)):
   raise HTTPException(404,'Announcement not found')
  if kind=='alert':
-  allowed=(row.user_id is None or row.user_id==u.id) and (row.audience=='all' or row.audience==u.role or row.audience=='owners' and u.role in ('owner','manager'))
-  if not allowed or not visible_alert(s,u,row):raise HTTPException(404,'Notification not found')
+  if not alert_access(s,u,row):raise HTTPException(404,'Notification not found')
  md=meta(s,u.tenant_id,kind+'_read',u.id);md['ids']=list(set(md.get('ids',[])+[identifier]));put(s,u.tenant_id,kind+'_read',u.id,md);commit(s);return {'ok':True}
+class DismissNotifications(BaseModel):
+ ids:list[int]=Field(min_length=1,max_length=200)
+
+@router.post('/notifications/dismiss')
+def dismiss_notifications(data:DismissNotifications,u:User=Depends(current),s:Session=Depends(db)):
+ # Serialize per-account dismissals; do not modify alerts shared by other users.
+ s.scalar(select(User).where(User.id==u.id).with_for_update())
+ for identifier in set(data.ids):
+  row=tenant_get(s,Alert,identifier,u.tenant_id)
+  if not alert_access(s,u,row):raise HTTPException(404,'Notification not found')
+  put(s,u.tenant_id,'alert_hidden',f'{u.id}:{identifier}',{'hidden_at':iso(now()),'alert_created_at':row.created_at})
+ commit(s)
+ return {'ok':True}
+
 class ChatInput(BaseModel):
  property_id:int=Field(default=0,ge=0)
  body:str=Field(min_length=1,max_length=2000)
@@ -880,7 +1081,7 @@ def messages(property_id:int=0,u:User=Depends(current),s:Session=Depends(db)):
 @router.post('/messages',status_code=201)
 def send_message(data:ChatInput,u:User=Depends(current),s:Session=Depends(db)):
  role(u,'owner','manager','resident');text=data.body.strip();pid=data.property_id
- chat_access(s,u,pid)
+ chat_access(s,u,pid,lock=True)
  if not text:raise HTTPException(422,'Message cannot be blank')
  m=ChatMessage(tenant_id=u.tenant_id,author_id=u.id,body=text);s.add(m);s.flush();put(s,u.tenant_id,'message_meta',m.id,{'reply':data.reply,'property_id':pid})
  for recipient in s.scalars(select(User).where(User.tenant_id==u.tenant_id,User.id!=u.id,User.role.in_(['owner','manager','resident']))):
@@ -917,7 +1118,7 @@ class PaymentQrInput(BaseModel):
  property_id:int=Field(default=0,ge=0)
 @router.put('/payment-qr')
 def update_owner_payment_qr(data:PaymentQrInput,u:User=Depends(current),s:Session=Depends(db)):
- owner(u);property_exists(s,u,data.property_id)
+ owner(u);property_exists(s,u,data.property_id,lock=True)
  safe_file(s,u,data.file_id,'owner_qr')
  settings=meta(s,u.tenant_id,'property_payment',data.property_id)
  settings['qr_file_id']=data.file_id

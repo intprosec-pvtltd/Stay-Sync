@@ -177,8 +177,27 @@ class BillingStore:
 
     def tax(self,db=None):return self.setting('tax',direct.TaxConfig().model_dump(),db)
     def upi(self):
-        # Explicit configuration takes precedence; legacy static QR metadata is retained, not used automatically.
-        return self.setting('upi',direct.UPIConfig(upi_id='',payee='',enabled=False).model_dump())
+        # Respect explicit administrator disable. If no direct configuration
+        # was ever saved, an explicitly enabled legacy corporate QR with valid
+        # payee / UPI metadata is already an authorized payment destination.
+        explicit=self.setting('upi',None)
+        if explicit is not None:return explicit
+        qr=self.qr()
+        if qr and qr.get('enabled'):
+            try:return direct.upi_values(direct.UPIConfig(upi_id=qr.get('upi_id') or '',payee=qr.get('beneficiary') or '',enabled=True))
+            except HTTPException:pass
+        return direct.UPIConfig(upi_id='',payee='',enabled=False).model_dump()
+    def seed_corporate_upi(self):
+        """Opt-in one-time bootstrap; never override an administrator decision."""
+        if os.getenv('STAYSYNC_CORPORATE_UPI_ENABLED')!='1':return False
+        with self.lock:
+            if self.setting('upi',None) is not None or self.qr() is not None:return False
+            config=direct.upi_values(direct.UPIConfig(
+                upi_id=os.getenv('STAYSYNC_CORPORATE_UPI_ID',''),
+                payee=os.getenv('STAYSYNC_CORPORATE_UPI_PAYEE',''),enabled=True))
+            self.save_setting('deployment-bootstrap','upi',config)
+            return True
+
     def pricing(self):
         return {'slabs':self.setting('slabs',direct.DEFAULT_SLABS),'bed_rate':'0.00','owner_rate':'0.00','resident_rate':'29.00','gst_rate_percent':str(self.tax()['rate_bps']/100),'tax_enabled':self.tax()['enabled'],'prices_include_tax':self.tax()['inclusive']}
     def set_pricing(self,actor,bed_rate,resident_rate):
@@ -605,7 +624,7 @@ def create_router(store:BillingStore, principal_dependency:Callable, count_provi
         estimate=store.quote(p['owner_id'],residents,owners)
         current_period=datetime.now(direct.IST).strftime('%Y-%m')
         with store.connect() as con:covered=bool(con.execute('SELECT 1 FROM ss_reserved_periods WHERE owner_id=? AND period=?',(p['owner_id'],current_period)).fetchone())
-        return {'plans':store.plan_catalog(p['owner_id']),'entitlement':entitlement_provider(p['owner_id']) if entitlement_provider else None,'pricing':store.pricing(),'qr':store.qr(),'upi':store.upi(),'billing_profile':store.profile(p['owner_id']),'billable_residents':residents,'billable_owners':owners,'billable_users':residents,'current_period':current_period,'current_covered':covered,'estimate':estimate,'beds':beds,'invoices':store.invoices(p['owner_id']),'legacy_invoice':legacy_invoice_provider(p['owner_id']) if legacy_invoice_provider else None,'payments':store.submissions(p['owner_id'])}
+        return {'plans':store.plan_catalog(p['owner_id']),'entitlement':entitlement_provider(p['owner_id']) if entitlement_provider else None,'pricing':store.pricing(),'qr':store.qr(),'upi':direct.account_preview(store.upi()),'billing_profile':store.profile(p['owner_id']),'billable_residents':residents,'billable_owners':owners,'billable_users':residents,'current_period':current_period,'current_covered':covered,'estimate':estimate,'beds':beds,'invoices':store.invoices(p['owner_id']),'legacy_invoice':legacy_invoice_provider(p['owner_id']) if legacy_invoice_provider else None,'payments':store.submissions(p['owner_id'])}
 
     @router.post('/me/direct-order/{invoice_id}')
     def create_direct_order(invoice_id:str,p=Depends(owner)):

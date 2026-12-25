@@ -389,7 +389,13 @@ def send_rejection(s,b):
 def act(bid:str,data:Action,u:User=Depends(current),s:Session=Depends(db)):
     role(u,'owner');b=s.get(Booking,bid)
     if not b or b.tenant_id!=u.tenant_id:fail(404,'Booking not found')
-    r=lock_room(s,b.room_id);s.refresh(b);i=s.get(Inventory,r.id);a=data.action
+    a=data.action
+    if b.room_id<0:
+        b=s.scalar(select(Booking).where(Booking.id==bid,Booking.tenant_id==u.tenant_id).with_for_update())
+        if a not in ('refund','cancellation_refund'):fail(409,'Room deleted; only verified refunds may be recorded')
+        r=None;i=None
+    else:
+        r=lock_room(s,b.room_id);s.refresh(b);i=s.get(Inventory,r.id)
     start=date.fromisoformat(b.arrival);end=date.fromisoformat(b.departure)
     if a=='approve' and b.status=='requested':
         require_enabled(s)

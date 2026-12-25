@@ -36,12 +36,11 @@ def validate_production():
             issues.append(f'{name} must be false')
     if os.getenv('COMEIN_V31_OCR_ENABLED', 'false').lower() == 'true':
         issues.append('COMEIN_V31_OCR_ENABLED must be false')
-    if os.getenv('PHONE_OTP_DELIVERY', 'twilio') != 'twilio':
-        issues.append('PHONE_OTP_DELIVERY must use live SMS')
-    if not re.fullmatch(r'AC[0-9a-fA-F]{32}', os.getenv('TWILIO_ACCOUNT_SID', '')):
-        issues.append('TWILIO_ACCOUNT_SID is invalid or missing')
-    if not os.getenv('TWILIO_AUTH_TOKEN') or not (os.getenv('TWILIO_MESSAGING_SERVICE_SID') or os.getenv('TWILIO_FROM_NUMBER')):
-        issues.append('Twilio authentication and an approved SMS sender are required')
+    if os.getenv('PHONE_OTP_DELIVERY','2factor')!='2factor':
+        issues.append('PHONE_OTP_DELIVERY must be 2factor')
+    from sms_transport import validate_templates, SmsDeliveryError
+    try:validate_templates()
+    except SmsDeliveryError:issues.append('2Factor credentials and both approved DLT OTP templates are required')
 
     origins = production_origins()
     if not origins or any(not re.fullmatch(r'https://[^/\s?#@*]+', origin) for origin in origins):

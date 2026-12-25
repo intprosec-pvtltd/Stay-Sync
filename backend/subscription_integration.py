@@ -82,6 +82,7 @@ def mount_subscription_router():
     prepare_schema()
     store = BillingStore(db_path=db_path, media_dir=str(base))
     store.attach_durable_qr(engine)  # persists across deployments if DATABASE_URL is persistent
+    store.seed_corporate_upi()  # explicit first-time configuration only
     app.include_router(create_router(store, subscription_principal, subscription_counts,
                                      legacy_guard=legacy_invoice_exists,
                                      activate_payment=activate_verified_payment,

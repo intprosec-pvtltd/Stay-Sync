@@ -147,6 +147,8 @@ def rooms(u:User=Depends(current),s:Session=Depends(db)):
 @router.post('/rooms',status_code=201)
 def room_create(data:RoomInput,u:User=Depends(current),s:Session=Depends(db)):
  owner(u)
+ from v3_api import property_exists
+ property_exists(s,u,0,lock=True)
  if s.scalar(select(Room).where(Room.tenant_id==u.tenant_id,Room.name==data.name.strip())):raise HTTPException(409,'Room already exists')
  r=Room(tenant_id=u.tenant_id,name=data.name.strip(),beds=data.beds);s.add(r);s.commit();return room_out(r)
 @router.put('/rooms/{rid}')
@@ -162,7 +164,10 @@ def facilities(u:User=Depends(current),s:Session=Depends(db)):
  return [facility_out(x) for x in s.scalars(select(Facility).where(Facility.tenant_id==u.tenant_id).order_by(Facility.id.desc()).limit(100)).all() if visible_property(s,u,meta(s,u.tenant_id,'facility_meta',x.id).get('property_id',0))]
 @router.post('/facilities',status_code=201)
 def facility_create(data:FacilityInput,u:User=Depends(current),s:Session=Depends(db)):
- owner(u);f=Facility(tenant_id=u.tenant_id,**data.model_dump());s.add(f);s.commit();return facility_out(f)
+ owner(u)
+ from v3_api import property_exists
+ property_exists(s,u,0,lock=True)
+ f=Facility(tenant_id=u.tenant_id,**data.model_dump());s.add(f);s.commit();return facility_out(f)
 @router.patch('/facilities/{fid}')
 def facility_change(fid:int,data:FacilityStatus,u:User=Depends(current),s:Session=Depends(db)):
  owner(u);f=tenant_get(s,Facility,fid,u.tenant_id);f.status=data.status;s.commit();return facility_out(f)
@@ -245,7 +250,10 @@ def meals(u:User=Depends(current),s:Session=Depends(db)):
  return meal_rows(s,u)
 @router.put('/meals')
 def meal_save(data:MealInput,u:User=Depends(current),s:Session=Depends(db)):
- owner(u);m=s.scalar(select(Meal).where(Meal.tenant_id==u.tenant_id,Meal.day==data.day))
+ owner(u)
+ from v3_api import property_exists
+ property_exists(s,u,0,lock=True)
+ m=s.scalar(select(Meal).where(Meal.tenant_id==u.tenant_id,Meal.day==data.day))
  if not m:m=Meal(tenant_id=u.tenant_id,day=data.day);s.add(m)
  for k in ('breakfast','lunch','dinner'):setattr(m,k,getattr(data,k))
  s.commit();return {'ok':True}

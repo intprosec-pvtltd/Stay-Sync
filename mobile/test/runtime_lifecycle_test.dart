@@ -28,9 +28,9 @@ void main() {
     addTearDown(app.dispose);
     final first=app.refresh();
     final second=app.refresh();
-    api.pending[1].complete({'profile': {'id': 2}});
+    api.pending[1].complete({'profile': {'id': 2, 'role': 'resident'}});
     await second;
-    api.pending[0].complete({'profile': {'id': 1}});
+    api.pending[0].complete({'profile': {'id': 1, 'role': 'owner'}});
     await first;
     expect(app.profile['id'],2);
   });

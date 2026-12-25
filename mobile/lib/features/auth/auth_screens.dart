@@ -215,7 +215,7 @@ class SignInScreen extends StatefulWidget {
             setState(() { phone.text=registered; error=null; });
           }
         },
-          child:Text(tr(context,'Create account'),textAlign:TextAlign.center,
+          child:Text(tr(context,'Register as PG owner'),textAlign:TextAlign.center,
             style:const TextStyle(color:plum,fontWeight:FontWeight.w800,fontSize:15))),
         const _AuthSocialInfo(),
         const _AuthWhiteFooter(),

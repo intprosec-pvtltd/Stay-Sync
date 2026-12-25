@@ -29,6 +29,8 @@ def prop(s,u,pid):
     if not p: raise HTTPException(404,'Active property not found')
     return {'exists':True,'tenant_id':u.tenant_id,'property_id':pid,'name':p['name'],'address':p.get('address',''),'city':p.get('city',''),'paid_until':active_paid_until(s,u.tenant_id)}
 def issue(s,u,pid):
+    from v3_api import property_exists
+    property_exists(s,u,pid,lock=True)
     p=prop(s,u,pid)
     raw=secrets.token_urlsafe(32)
     now=time.time()

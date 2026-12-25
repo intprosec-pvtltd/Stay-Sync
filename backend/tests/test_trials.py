@@ -1,4 +1,4 @@
-"""Admin-only 15-day trial lifecycle on isolated SQLite, no production data."""
+﻿"""Admin-only 15-day trial lifecycle on isolated SQLite, no production data."""
 from datetime import timedelta
 from fastapi.testclient import TestClient
 
@@ -23,7 +23,7 @@ def test_trial_management_is_admin_only(tmp_path, monkeypatch):
     headers={'Authorization':'Bearer '+response.json()['access_token']}
     owner=c.post('/api/platform/owners',headers=headers,json={
         'business_name':'Trial Test PG','owner_name':'Trial Owner','owner_email':'owner@trial.test',
-        'temporary_password':'secure-temporary-password'})
+        'temporary_password':'Qa-Trial-Password9!'})
     assert owner.status_code==201,owner.text
     tid=owner.json()['id']
     assert c.get('/api/platform/trials').status_code==401
@@ -56,3 +56,4 @@ def test_trial_management_is_admin_only(tmp_path, monkeypatch):
     assert paid.status_code==409,paid.text  # No paid activation without a verified journal
     assert paid.json()['detail'].startswith('A verified active payment')
     assert c.get('/api/platform/trials',headers=headers).status_code==200
+

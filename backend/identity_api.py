@@ -304,7 +304,7 @@ def _photo_target(s, u, kind, identifier, write=False):
     elif kind == 'property':
         from v3_api import property_exists, visible_property
         if identifier < 0: raise HTTPException(404, 'Property not found')
-        property_exists(s, u, identifier)
+        property_exists(s, u, identifier, lock=write)
         if write and u.role not in ('owner', 'manager'):
             raise HTTPException(403, 'Only PG administrators can change property photos')
         if not visible_property(s, u, identifier):

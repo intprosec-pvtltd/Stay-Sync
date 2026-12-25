@@ -99,6 +99,16 @@ def erase(session, user, confirm_email, actor=None):
         session.execute(delete(table).where(column == user.id))
     for document in safe_docs:
         session.delete(document)
+    # A hidden notification is account-local data; do not inherit markers
+    # or meal votes if a SQLite user ID is reused after an eligible erasure.
+    session.execute(delete(Document).where(Document.tenant_id==user.tenant_id,
+        Document.kind=='alert_hidden',Document.key.like(f'{user.id}:%')))
+    for poll in session.scalars(select(Document).where(Document.tenant_id==user.tenant_id,
+        Document.kind=='meal_poll').order_by(Document.id).with_for_update()):
+        votes=dict(poll.payload.get('votes',{}))
+        if str(user.id) in votes:
+            votes.pop(str(user.id))
+            poll.payload={**poll.payload,'votes':votes}
     from api_usage import UsageEvent
     from customer_support import SupportTicket, HelpTicket, HelpMessage, HelpDetails, SupportConsentRequest
     from account_assistance import Assistance

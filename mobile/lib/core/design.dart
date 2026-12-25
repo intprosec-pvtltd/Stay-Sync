@@ -49,36 +49,15 @@ class Attribution extends StatelessWidget {
           Image.asset(Theme.of(context).brightness == Brightness.dark ? 'assets/brand/intprosec_on_dark.png' : 'assets/brand/intprosec_dark.webp',width:142,height:49,fit:BoxFit.contain,
             semanticLabel:'IntProSec company logo'),
         ]))));
-} class PageBody extends StatelessWidget {
-  const PageBody({
-    super.key,
-    required this.title,
-    required this.children,
-    this.subtitle,
-    this.actions=const [
-    ],
-    this.refresh
-  });
-  final String title;
-  final String? subtitle;
-  final List<Widget> children,
-  actions;
-  final Future<void> Function()? refresh;
-  @override Widget build(BuildContext context){
-    final dark=Theme.of(context).brightness==Brightness.dark;
-    final list=ListView(padding:const EdgeInsets.fromLTRB(18,
-    14,
-    18,
-    30),
-    physics:const AlwaysScrollableScrollPhysics(),
-    children:[
-      if(subtitle!=null)Padding(padding:const EdgeInsets.only(bottom:18),
-      child:Text(tr(context,subtitle!),
-      style:TextStyle(color:secondaryText(context),
-      fontSize:14,height:1.45))),
-      ...children
-    ]);
-    return Scaffold(backgroundColor:dark?Theme.of(context).scaffoldBackgroundColor:workspaceBackground,appBar:AppBar(toolbarHeight: title.isEmpty ? 48 : null, title:Text(tr(context,title),
+}
+AppBar workspaceAppBar(BuildContext context,String title,{List<Widget> actions=const [],bool homeHeader=false}) => AppBar(
+    backgroundColor:homeHeader?(Theme.of(context).brightness==Brightness.dark?Theme.of(context).scaffoldBackgroundColor:workspaceBackground):null,
+    foregroundColor:homeHeader?Theme.of(context).colorScheme.onSurface:null,
+    iconTheme:homeHeader?IconThemeData(color:Theme.of(context).colorScheme.onSurface):null,
+    actionsIconTheme:homeHeader?IconThemeData(color:Theme.of(context).colorScheme.onSurface):null,
+    surfaceTintColor:homeHeader?Colors.transparent:null,
+    systemOverlayStyle:homeHeader?SystemUiOverlayStyle(statusBarColor:Colors.transparent,statusBarIconBrightness:Theme.of(context).brightness==Brightness.dark?Brightness.light:Brightness.dark,statusBarBrightness:Theme.of(context).brightness):null,
+    toolbarHeight: title.isEmpty ? 48 : null, title:Text(tr(context,title),
     maxLines:1,overflow:TextOverflow.ellipsis,
     style:const TextStyle(fontWeight:FontWeight.w800,
     fontSize:22)),
@@ -100,7 +79,39 @@ class Attribution extends StatelessWidget {
             ),
           );
         }),
-    ]),
+    ]);
+class PageBody extends StatelessWidget {
+  const PageBody({
+    super.key,
+    required this.title,
+    required this.children,
+    this.subtitle,
+    this.homeHeader=false,
+    this.actions=const [
+    ],
+    this.refresh
+  });
+  final String title;
+  final bool homeHeader;
+  final String? subtitle;
+  final List<Widget> children,
+  actions;
+  final Future<void> Function()? refresh;
+  @override Widget build(BuildContext context){
+    final dark=Theme.of(context).brightness==Brightness.dark;
+    final list=ListView(padding:const EdgeInsets.fromLTRB(18,
+    14,
+    18,
+    30),
+    physics:const AlwaysScrollableScrollPhysics(),
+    children:[
+      if(subtitle!=null)Padding(padding:const EdgeInsets.only(bottom:18),
+      child:Text(tr(context,subtitle!),
+      style:TextStyle(color:secondaryText(context),
+      fontSize:14,height:1.45))),
+      ...children
+    ]);
+    return Scaffold(backgroundColor:dark?Theme.of(context).scaffoldBackgroundColor:workspaceBackground,appBar:workspaceAppBar(context,title,actions:actions,homeHeader:homeHeader),
     body:SafeArea(top:false,
     child:refresh==null?list:RefreshIndicator(onRefresh:refresh!,
     child:list)));

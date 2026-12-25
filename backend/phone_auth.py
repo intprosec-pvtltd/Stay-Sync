@@ -3,6 +3,7 @@ from password_policy import require_strong
 
 import hashlib, hmac, logging, os, re, secrets, time
 from sms_transport import SmsDeliveryError, submit_sms
+from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import ForeignKey, String, Float, Integer, select, update, delete
@@ -61,30 +62,25 @@ def secret():
 def digest(value): return hmac.new(secret(), value.encode(), hashlib.sha256).hexdigest()
 
 def sms_config():
-    sid = os.getenv('TWILIO_ACCOUNT_SID', '')
-    token = os.getenv('TWILIO_AUTH_TOKEN', '')
-    sender = os.getenv('TWILIO_FROM_NUMBER', '')
-    service = os.getenv('TWILIO_MESSAGING_SERVICE_SID', '')
-    if not re.fullmatch(r'AC[0-9a-fA-F]{32}', sid) or not token or not (sender or service):
-        raise HTTPException(503, 'SMS verification is not configured. Contact support.')
-    return sid, token, sender, service
+    from sms_transport import configuration
+    try:return configuration()
+    except SmsDeliveryError:raise HTTPException(503,'SMS verification is not configured. Contact support.') from None
 
 def send_sms(phone, code, *, body=None):
-    from api_usage import record_attributed
-    sid, token, sender, service = sms_config()
+    from api_usage import record_attributed, _attribution
+    from sms_transport import template
     started=time.monotonic()
     try:
-        options = {'body': body} if body else {}
-        status = submit_sms(sid, token, sender, service, phone, code, **options)
+        key,sender,peid=sms_config()
+        purpose=_attribution.get()[0]
+        ctid,message=template(purpose,code,body)
+        submit_sms(key,sender,peid,ctid,phone,code,body=message)
     except SmsDeliveryError as exc:
-        record_attributed('twilio', 'failed', latency_ms=(time.monotonic()-started)*1000)
-        # Only allowlisted metadata; never log phone, OTP, credentials or raw provider text.
-        logging.getLogger(__name__).warning(
-            'SMS provider rejected request category=%s http_status=%s provider_code=%s',
-            exc.category, exc.http_status, exc.provider_code)
-        raise HTTPException(503, 'SMS could not be sent. Try again later.') from None
-    record_attributed('twilio', 'delivered' if status == 'delivered' else 'accepted', latency_ms=(time.monotonic()-started)*1000)
-    logging.getLogger('uvicorn.error.staysync.phone_auth').info('SMS provider accepted request status=%s', status)
+        record_attributed('2factor','failed',latency_ms=(time.monotonic()-started)*1000)
+        logging.getLogger(__name__).warning('SMS provider rejected request category=%s http_status=%s',exc.category,exc.http_status)
+        raise HTTPException(503,'SMS could not be sent. Try again later.') from None
+    record_attributed('2factor','accepted',latency_ms=(time.monotonic()-started)*1000)
+
 
 
 def limit(s, key, maximum, window):
@@ -130,6 +126,26 @@ def assign_login_phone(s, user, raw):
     try: s.flush()
     except IntegrityError:
         s.rollback(); raise HTTPException(409, 'Mobile number is already assigned to another account.')
+    return phone
+
+def repair_resident_login_phone(s,user,raw):
+    """Owner-confirmed correction of an unverified resident identifier only."""
+    if user.role != 'resident':
+        raise HTTPException(403,'Only resident login numbers can be repaired.')
+    phone=normalize_phone(raw)
+    record=s.get(VerifiedPhone,user.id)
+    if record and record.verified_at>0 and record.phone!=phone:
+        raise HTTPException(409,'Verified login number cannot be changed by the PG owner.')
+    existing=binding(s,phone)
+    if existing and existing.user_id!=user.id:
+        raise HTTPException(409,'Mobile number is already assigned to another account.')
+    if record is None:
+        return assign_login_phone(s,user,phone)
+    record.phone=phone
+    put(s,user.tenant_id,'profile',user.id,{**meta(s,user.tenant_id,'profile',user.id),'phone':phone})
+    try:s.flush()
+    except IntegrityError:
+        s.rollback();raise HTTPException(409,'Mobile number is already assigned to another account.')
     return phone
 
 def login_number(s,user):
@@ -210,6 +226,7 @@ class PhoneIn(BaseModel):
     phone:str=Field(min_length=7,max_length=32)
 class PhoneLogin(PhoneIn):
     password:str=Field(min_length=1,max_length=128)
+    expected_role:Literal['owner','resident','staff']|None=None
 class CodeIn(PhoneIn):
     code:str=Field(pattern=r'^\d{6}$')
 class ResetIn(PhoneIn):
@@ -228,7 +245,7 @@ def phone_login(data:PhoneLogin,request:Request,s:Session=Depends(db)):
     phone=normalize_phone(data.phone);throttle(s,request,phone,'login',10,300)
     b=binding(s,phone);u=s.get(User,b.user_id) if b else None
     if not active(s,u):raise HTTPException(401,'Invalid mobile number or password.')
-    return issue_login(u,data.password,s)
+    return issue_login(u,data.password,s,expected_role=data.expected_role)
 
 # Retire the legacy email+password enrollment flow, including for old clients.
 @router.post('/enroll/request')

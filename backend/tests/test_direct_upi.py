@@ -54,3 +54,15 @@ def test_account_qr_preview_does_not_create_payment(monkeypatch):
     q=parse_qs(urlsplit(seen[0]).query)
     assert q['pa']==['qa@example'] and 'am' not in q and 'tr' not in q
     assert 'account_qr' not in d.account_preview(cfg|{'enabled':False})
+
+
+def test_previously_enabled_legacy_corporate_qr_and_explicit_disable(tmp_path,monkeypatch):
+    from staysync_subscriptions import BillingStore
+    store=BillingStore(str(tmp_path/'billing.db'),str(tmp_path/'media'))
+    assert not store.upi()['enabled']
+    monkeypatch.setattr(store,'qr',lambda:dict(enabled=True,beneficiary='QA recipient',upi_id='qa@example'))
+    assert store.upi()['enabled'] and store.upi()['upi_id']=='qa@example'
+    assert d.account_preview(store.upi())['account_qr'].startswith('data:image/png;base64,')
+    store.save_setting('qa','upi',{'enabled':False,'upi_id':'qa@example','payee':'QA recipient'})
+    assert not store.upi()['enabled']
+    assert 'account_qr' not in d.account_preview(store.upi())

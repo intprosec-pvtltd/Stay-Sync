@@ -74,6 +74,7 @@ class ProviderInvoice(Base):
 def record(provider, operation, outcome, *, user_id=None, property_id=None,
            units=1, retry=False, session=None, latency_ms=None):
     """Record a provider attempt, excluding payloads, phone numbers and device tokens."""
+    if provider=='twilio':raise ValueError('Retired SMS transport')
     if outcome not in {'accepted', 'delivered', 'failed'} or units < 1:
         raise ValueError('Invalid provider usage')
     if session is not None:

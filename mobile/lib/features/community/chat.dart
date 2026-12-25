@@ -356,7 +356,7 @@ class ChatPage extends StatefulWidget {
           dropdownColor:Theme.of(context).appBarTheme.backgroundColor,
           style:TextStyle(color:Theme.of(context).appBarTheme.foregroundColor,fontSize:15,fontWeight:FontWeight.w700),
           iconEnabledColor:Theme.of(context).appBarTheme.foregroundColor,
-          value:a.rows('properties').any((p)=>p['id']==communityPropertyId)?communityPropertyId:0,
+          value:a.rows('properties').any((p)=>p['id']==communityPropertyId&&p['archived']!=true)?communityPropertyId:null,
           underline:const SizedBox.shrink(),
           items:a.rows('properties').where((p)=>p['archived']!=true).map((p)=>DropdownMenuItem<int>(value:p['id'] as int,child:Text('${p['name']}',overflow:TextOverflow.ellipsis))).toList(),
           onChanged:(pid){if(pid==null)return;setState((){selectedPropertyId=pid;messages=[];loading=true;reply=null;editing=null;});load(forceScroll:true);},
@@ -369,6 +369,8 @@ class ChatPage extends StatefulWidget {
       ]))
     ]),
     actions:[
+      if(const {'resident','owner'}.contains(a.profile['role']))IconButton(tooltip:'Food polls',onPressed:()=>openPage(context,'mealPolls'),icon:const Icon(Icons.poll_outlined)),
+      if(const {'resident','owner'}.contains(a.profile['role']))IconButton(tooltip:'Private messages',onPressed:()=>openPage(context,'privateChat'),icon:const Icon(Icons.chat_outlined)),
       IconButton(
         tooltip:'Notifications',
         onPressed:()=>openPage(context,'notifications'),

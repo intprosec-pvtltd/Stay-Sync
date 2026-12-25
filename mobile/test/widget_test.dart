@@ -16,7 +16,7 @@ class FakeApi extends ApiClient {
     dynamic>? body
   })async {
     if(path=='/v3/phone/login')return {
-      'token':'test'
+      'token':'test','user':fixture['profile'], 'tenant_id':fixture['profile']?['tenant']?['id']
     };
     if(path=='/v3/state')return fixture;
     return {

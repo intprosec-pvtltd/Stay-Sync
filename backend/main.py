@@ -154,14 +154,19 @@ def login(data:Credentials,session:Session=Depends(db)):
  if strict_phone_login():raise HTTPException(410,'Sign in using your mobile number and password.')
  u=session.scalar(select(User).where(User.email==data.email.strip().lower()))
  return issue_login(u,data.password,session)
-def issue_login(u,password,session):
+def issue_login(u,password,session,expected_role=None):
  if not u or not passwords.verify(password,u.password_hash):raise HTTPException(401,'Invalid credentials')
  if not _platform_user_enabled(session,u.id):raise HTTPException(403,'Account disabled by platform administrator')
+ if u.role not in ('owner','manager','staff','resident'):raise HTTPException(403,'Account type is not supported.')
+ # Check the account type only AFTER verifying the password. A selected role
+ # can restrict access but can never create, change or elevate the stored role.
+ if expected_role and u.role not in ({'owner','manager'} if expected_role=='owner' else {'staff','manager'} if expected_role=='staff' else {'resident'}):
+  raise HTTPException(403,'This sign-in is for a different account type. Select the correct sign-in option. Residents must use their owner-issued credentials.')
  if 'meta' in globals():
   onboard=meta(session,u.tenant_id,'onboarding',u.id)
   if onboard.get('must_change') and onboard.get('expires',0)<datetime.now(timezone.utc).timestamp():raise HTTPException(403,'Temporary password expired. Request new access from your PG owner.')
  token=jwt.encode({'sub':str(u.id),'tenant':u.tenant_id,'iat':datetime.now(timezone.utc).timestamp(),'jti':os.urandom(16).hex(),'exp':datetime.now(timezone.utc)+timedelta(hours=24)},SECRET,algorithm='HS256')
- return {'token':token,'user':{'id':u.id,'name':u.name,'role':u.role,'room':u.room},'tenant_id':u.tenant_id}
+ return {'token':token,'user':{'id':u.id,'name':u.name,'role':u.role,'room':u.room,'must_change_password':bool(meta(session,u.tenant_id,'onboarding',u.id).get('must_change'))},'tenant_id':u.tenant_id}
 @app.get('/api/me')
 def me(u:User=Depends(current),session:Session=Depends(db)):
  t=session.get(Tenant,u.tenant_id)
@@ -217,7 +222,12 @@ def payment_methods(u:User=Depends(current),session:Session=Depends(db)):
 @app.put('/api/payment-methods')
 def update_payment_methods(data:BankUpdate,u:User=Depends(current),session:Session=Depends(db)):
  role(u,'owner');t=session.get(Tenant,u.tenant_id)
- for k,v in data.model_dump(exclude_unset=True).items():setattr(t,k,v)
+ changes=data.model_dump(exclude_unset=True)
+ for k,v in changes.items():setattr(t,k,v)
+ if 'upi_id' in changes:
+  from v3_api import meta,put
+  put(session,u.tenant_id,'primary_property',0,{**meta(session,u.tenant_id,'primary_property',0),'upi':t.upi_id})
+  put(session,u.tenant_id,'property_payment',0,{**meta(session,u.tenant_id,'property_payment',0),'upi_id':t.upi_id})
  session.commit();return {'ok':True,'warning':'In production require step-up authentication and audit log'}
 @app.post('/api/payments',status_code=201)
 def submit_payment(data:PaymentSubmission,u:User=Depends(current),session:Session=Depends(db)):
@@ -351,6 +361,12 @@ app.include_router(short_stay_admin)
 Base.metadata.create_all(engine)
 
 # Restore the property-link API expected by Explore and the existing owner dashboard.
+from private_chat import router as private_chat_router
+app.include_router(private_chat_router)
+from meal_polls import router as meal_polls_router
+app.include_router(meal_polls_router)
+Base.metadata.create_all(engine)
+
 from explore_bridge import router as explore_bridge_router
 app.include_router(explore_bridge_router)
 Base.metadata.create_all(engine)

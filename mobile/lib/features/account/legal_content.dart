@@ -13,7 +13,7 @@ class LegalDocument extends StatelessWidget {
     'Who can see your data':
       'Access depends on your account role and PG. Authorized PG users see information needed for accommodation and service administration. Authorized IntProSec personnel can access records to operate and support the platform. Feedback is stored within the service for product improvement.',
     'Service providers':
-      'When configured, Twilio handles SMS delivery using the destination number and verification message. Firebase Cloud Messaging handles push delivery using device registration tokens and notification data. Email delivery uses the configured Mailjet, Resend, or SMTP provider and receives the recipient address and message. The configured hosting and storage providers process application records on behalf of IntProSec.',
+      'When configured, 2Factor handles SMS delivery using the destination number and verification message. Firebase Cloud Messaging handles push delivery using device registration tokens and notification data. Email delivery uses the configured Mailjet, Resend, or SMTP provider and receives the recipient address and message. The configured hosting and storage providers process application records on behalf of IntProSec.',
     'Storage and account requests':
       'We keep records while they are needed to operate your account, resolve disputes or meet applicable obligations. Contact info@intprosec.com to request access, correction or deletion. We may need to verify your identity and coordinate with your PG. Records required for accounting, security or other obligations may be retained for the applicable period.',
   };

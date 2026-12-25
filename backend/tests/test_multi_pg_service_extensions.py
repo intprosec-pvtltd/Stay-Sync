@@ -53,11 +53,11 @@ def test_pg_specific_meals_joining_codes_and_payment_accounts():
     assert south_payment['upi_id'] == 'south@upi'
     assert north_payment['bank_account'] != south_payment['bank_account']
 
-    def invited_resident(pg):
+    def invited_resident(pg, phone):
         resident_email = f'resident-ext-{uuid.uuid4().hex}@test.pg'
         invitation = req('POST', '/v3/residents/invite', owner, {
             'name': 'Resident Example', 'email': resident_email,
-            'phone': '9876543210', 'property_id': pg,
+            'phone': phone, 'property_id': pg,
         }, 201)
         temp = invitation['temporary_password']
         first_session = login(resident_email, temp)
@@ -66,8 +66,8 @@ def test_pg_specific_meals_joining_codes_and_payment_accounts():
         })
         return login(resident_email, 'NewSecure123!')
 
-    north = invited_resident(pg1)
-    south = invited_resident(pg2)
+    north = invited_resident(pg1, '9876543211')
+    south = invited_resident(pg2, '9876543212')
     north_state = req('GET', '/v3/state', north)
     south_state = req('GET', '/v3/state', south)
     assert north_state['identity_onboarding']['needs_submission'] is True

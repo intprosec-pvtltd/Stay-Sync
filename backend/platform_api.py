@@ -228,7 +228,7 @@ def _property(s, tenant_id, prop_id):
             V3Document.tenant_id == tenant_id,
             V3Document.kind == 'property',
             V3Document.key == str(prop_id),
-        ))
+        ).with_for_update())
         if not doc or doc.payload.get('archived'):
             raise HTTPException(404, 'Property not found for owner')
         return doc.payload
@@ -263,7 +263,7 @@ def _owner_counts(s, t):
     exclusions.update(r.id for r in residents if not _user_out(s,r)['is_active'])
     if V3_AVAILABLE:
         primary_meta = v3_meta(s, t.id, 'primary_property', 0)
-        properties = [{'id': 0, 'name': primary_meta.get('name', t.name), 'address': primary_meta.get('address',''), 'active':True}]
+        properties = [] if primary_meta.get('deleted') else [{'id': 0, 'name': primary_meta.get('name', t.name), 'address': primary_meta.get('address',''), 'active':True}]
         for d in s.scalars(select(V3Document).where(V3Document.tenant_id == t.id, V3Document.kind == 'property')).all():
             if d.payload.get('archived', False):
                 continue
@@ -283,7 +283,7 @@ def _owner_counts(s, t):
     unassigned_rooms = len([r for r in rooms if room_assignments.get(r.id) not in ids])
     unassigned_residents = len([r for r in residents if resident_assignments.get(r.id) not in ids])
     total_beds = sum(r.beds for r in rooms)
-    return {'properties':result, 'pg_count':len(properties), 'total_rooms':len(rooms), 'total_beds':total_beds, 'total_residents':len(residents), 'billable_residents':len(residents)-len(exclusions), 'unassigned_rooms':unassigned_rooms, 'unassigned_residents':unassigned_residents, 'occupancy_percent':round(len(residents)/total_beds*100,1) if total_beds else None, 'rooms': [{'id':r.id,'name':r.name,'beds':r.beds,'property_id':room_assignments.get(r.id)} for r in rooms], 'residents':[{'id':r.id,'name':r.name,'email':r.email,'room':r.room,'property_id':resident_assignments.get(r.id),'monthly_rent':str(v3_meta(s,t.id,'resident_meta',r.id).get('monthly_rent','0')),'billable':r.id not in exclusions} for r in residents]}
+    return {'properties':result, 'pg_count':len(properties), 'total_rooms':len(rooms), 'total_beds':total_beds, 'total_residents':len(residents), 'billable_residents':len(residents)-len(exclusions), 'unassigned_rooms':unassigned_rooms, 'unassigned_residents':unassigned_residents, 'occupancy_percent':round(sum(1 for r in residents if r.room and r.id not in exclusions)/total_beds*100,1) if total_beds else None, 'rooms': [{'id':r.id,'name':r.name,'beds':r.beds,'property_id':room_assignments.get(r.id)} for r in rooms], 'residents':[{'id':r.id,'name':r.name,'email':r.email,'room':r.room,'property_id':resident_assignments.get(r.id),'monthly_rent':str(v3_meta(s,t.id,'resident_meta',r.id).get('monthly_rent','0')),'billable':r.id not in exclusions} for r in residents]}
 
 
 def _billable_owner_count(s, tenant_id):

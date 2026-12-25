@@ -9,7 +9,7 @@ if(!$MobileOnly){
         # Test against temporary SQLite, never the production database. Restore process environment afterward.
         $scratch=Join-Path $env:TEMP ('StaySync_QA_'+[guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $scratch|Out-Null
-        $envNames=@('STAYSYNC_ENV','DATABASE_URL','SECRET_KEY','PHONE_OTP_SECRET','DEMO_SEED','PUSH_ENABLED','TRIAL_ENFORCEMENT_ENABLED','COMEIN_PRIVATE_STORAGE','COMEIN_CHAT_STORAGE','STAYSYNC_SUBSCRIPTION_DB','STAYSYNC_SUBSCRIPTION_MEDIA_DIR','ALLOW_LEGACY_EMAIL_REGISTRATION','TWILIO_ACCOUNT_SID','TWILIO_AUTH_TOKEN','TWILIO_FROM_NUMBER','TWILIO_MESSAGING_SERVICE_SID')
+        $envNames=@('STAYSYNC_ENV','DATABASE_URL','SECRET_KEY','PHONE_OTP_SECRET','DEMO_SEED','PUSH_ENABLED','TRIAL_ENFORCEMENT_ENABLED','COMEIN_PRIVATE_STORAGE','COMEIN_CHAT_STORAGE','STAYSYNC_SUBSCRIPTION_DB','STAYSYNC_SUBSCRIPTION_MEDIA_DIR','ALLOW_LEGACY_EMAIL_REGISTRATION','TWOFACTOR_API_KEY','TWOFACTOR_PEID','TWOFACTOR_REGISTER_CTID','TWOFACTOR_RESET_CTID')
         $saved=@{};foreach($name in $envNames){$saved[$name]=[Environment]::GetEnvironmentVariable($name,'Process')}
         try {
             $env:STAYSYNC_ENV='development'
@@ -17,7 +17,7 @@ if(!$MobileOnly){
             $env:PHONE_OTP_SECRET='isolated-local-qa-otp-secret-never-use-in-production'
             $env:DEMO_SEED='false';$env:PUSH_ENABLED='0';$env:TRIAL_ENFORCEMENT_ENABLED='false'
             $env:ALLOW_LEGACY_EMAIL_REGISTRATION='false'
-            $env:TWILIO_ACCOUNT_SID='';$env:TWILIO_AUTH_TOKEN='';$env:TWILIO_FROM_NUMBER='';$env:TWILIO_MESSAGING_SERVICE_SID=''
+            $env:TWOFACTOR_API_KEY='';$env:TWOFACTOR_PEID='';$env:TWOFACTOR_REGISTER_CTID='';$env:TWOFACTOR_RESET_CTID=''
             $files=@(Get-ChildItem -File -Filter 'test_*.py')+@(Get-ChildItem '.\tests' -File -Filter 'test_*.py')
             foreach($file in $files){
                 $dir=Join-Path $scratch $file.BaseName;New-Item -ItemType Directory -Path $dir -Force|Out-Null

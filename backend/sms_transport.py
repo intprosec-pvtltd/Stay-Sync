@@ -1,68 +1,82 @@
-"""Twilio Messages transport; safe diagnostics without customer data or credentials."""
-import base64
+"""2Factor DLT-approved transactional SMS. No credentials or messages in diagnostics."""
 import json
-from urllib.error import HTTPError, URLError
+import os
+import re
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
-
-_ACCEPTED = frozenset({'accepted', 'queued', 'sending', 'sent', 'delivered', 'scheduled'})
-_MAX_RESPONSE = 65536
-
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.error import HTTPError, URLError
 
 class SmsDeliveryError(Exception):
     def __init__(self, category, http_status=None, provider_code=None):
         super().__init__('SMS provider request failed')
-        self.category = category
-        self.http_status = http_status
-        self.provider_code = provider_code
+        self.category=category
+        self.http_status=http_status
+        self.provider_code=provider_code
 
-
-def _payload(response):
-    try:
-        raw = response.read(_MAX_RESPONSE + 1)
-        if len(raw) > _MAX_RESPONSE:
-            return None
-        value = json.loads(raw)
-        return value if isinstance(value, dict) else None
-    except (ValueError, UnicodeError, OSError):
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):
         return None
 
+def urlopen(request, timeout):
+    return build_opener(NoRedirect()).open(request,timeout=timeout)
 
-def _code(payload, key):
-    value = (payload or {}).get(key)
-    # Restrict diagnostics to numeric provider error identifiers, not raw messages.
-    return value if type(value) is int and 10000 <= value <= 999999 else None
+def configuration():
+    key=os.getenv('TWOFACTOR_API_KEY','').strip()
+    sender=os.getenv('TWOFACTOR_SENDER_ID','INPRSC').strip()
+    peid=os.getenv('TWOFACTOR_PEID','').strip()
+    if not key or key.lower().startswith(('replace','example')) or not re.fullmatch(r'[A-Z]{6}',sender) or not re.fullmatch(r'[0-9]{10,25}',peid):
+        raise SmsDeliveryError('invalid_configuration')
+    return key,sender,peid
 
+def template(purpose,code,body=None):
+    if purpose not in ('register','reset','support','enroll'):
+        raise SmsDeliveryError('missing_template')
+    prefix='TWOFACTOR_'+purpose.upper()
+    ctid=os.getenv(prefix+'_CTID','').strip()
+    text=os.getenv(prefix+'_TEXT','')
+    if not re.fullmatch(r'[0-9]{10,25}',ctid):
+        raise SmsDeliveryError('missing_template')
+    # Only use operator-approved content. Support's historical text requires its own DLT approval.
+    if body is not None:
+        if purpose!='support' or os.getenv('TWOFACTOR_SUPPORT_BODY_APPROVED')!='1':
+            raise SmsDeliveryError('missing_template')
+        return ctid,body
+    if text.count('{otp}')!=1 or not text.strip():
+        raise SmsDeliveryError('missing_template')
+    return ctid,text.replace('{otp}',code)
 
-def submit_sms(sid, token, sender, service, phone, code, *, body=None):
-    fields = {'To': phone, 'Body': body or f'Stay Sync verification code: {code}. Valid for 5 minutes. Do not share this code.'}
-    fields['MessagingServiceSid' if service else 'From'] = service or sender
-    req = Request(f'https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json',
-                  data=urlencode(fields).encode(),
-                  headers={'Authorization': 'Basic ' + base64.b64encode(f'{sid}:{token}'.encode()).decode(),
-                           'Content-Type': 'application/x-www-form-urlencoded'}, method='POST')
+def validate_templates():
+    configuration()
+    for purpose in ('register','reset'):
+        template(purpose,'000000')
+
+def submit_sms(api_key,sender,peid,ctid,phone,code,*,body):
+    if not re.fullmatch(r'\+91[6-9][0-9]{9}',phone) or not re.fullmatch(r'[0-9]{6}',code):
+        raise SmsDeliveryError('invalid_destination')
+    req=Request('https://2factor.in/API/R1/',data=urlencode({
+        'module':'TRANS_SMS','apikey':api_key,'to':phone[1:],
+        'from':sender,'msg':body,'peid':peid,'ctid':ctid
+    }).encode(),headers={'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},method='POST')
     try:
-        with urlopen(req, timeout=15) as response:
-            status = response.status
-            payload = _payload(response)
-            if not 200 <= status < 300:
-                raise SmsDeliveryError('http_rejected', status, _code(payload, 'code'))
-            if payload is None:
-                raise SmsDeliveryError('invalid_response', status)
-            message_status = payload.get('status')
-            if not isinstance(message_status, str) or message_status not in _ACCEPTED or payload.get('error_code') is not None:
-                raise SmsDeliveryError('message_rejected', status, _code(payload, 'error_code'))
-            return message_status
+        with urlopen(req,timeout=15) as response:
+            raw=response.read(65537)
+            if len(raw)>65536:raise SmsDeliveryError('invalid_response')
+            status=getattr(response,'status',200)
+            if not 200<=status<300:raise SmsDeliveryError('http_rejected',status)
     except HTTPError as exc:
-        try:
-            payload = _payload(exc)
-            raise SmsDeliveryError('http_rejected', exc.code, _code(payload, 'code')) from None
-        finally:
-            exc.close()
-    except (URLError, OSError, TimeoutError):
+        raise SmsDeliveryError('http_rejected',exc.code) from None
+    except (URLError,OSError,TimeoutError):
         raise SmsDeliveryError('transport_failure') from None
-    except SmsDeliveryError:
-        raise
-    except Exception:
-        # Preserve fail-closed behavior even on an unexpected transport/response error.
-        raise SmsDeliveryError('unexpected_transport_failure') from None
+    except SmsDeliveryError:raise
+    except Exception:raise SmsDeliveryError('unexpected_transport_failure') from None
+    try:payload=json.loads(raw)
+    except (ValueError,UnicodeError):raise SmsDeliveryError('invalid_response') from None
+    if not isinstance(payload,dict) or payload.get('Status')!='Success':
+        raise SmsDeliveryError('message_rejected')
+    # Provider acceptance is not proof of handset delivery.
+    return 'accepted'
+
+def send_code(phone,code,purpose):
+    key,sender,peid=configuration()
+    ctid,body=template(purpose,code)
+    return submit_sms(key,sender,peid,ctid,phone,code,body=body)

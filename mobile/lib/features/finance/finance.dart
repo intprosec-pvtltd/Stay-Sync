@@ -406,6 +406,11 @@ class _RentCheckoutPageState extends State<RentCheckoutPage>{
       ]))]);
   }
 }
+Widget configuredAccountQr(dynamic value) {
+  if(value is! String||!value.startsWith('data:image/png;base64,'))return const SizedBox.shrink();
+  try{return Center(child:Image.memory(base64Decode(value.split(',').last),width:220,height:220,fit:BoxFit.contain,errorBuilder:(_,_,_)=>const Text('QR image unavailable. Verify your UPI ID.')));}
+  catch(_){return const Text('QR image unavailable. Verify your UPI ID.');}
+}
 class _ResidentOwnerPaymentPreview extends StatelessWidget {
   const _ResidentOwnerPaymentPreview();
   @override Widget build(BuildContext context){
@@ -421,7 +426,8 @@ class _ResidentOwnerPaymentPreview extends StatelessWidget {
       if(upi.isNotEmpty)Text('UPI: $upi',style:TextStyle(fontSize:12,color:secondaryText(context))),
       if(bank.isNotEmpty)Text('Bank: $bank',style:TextStyle(fontSize:12,color:secondaryText(context))),
       if('${d['bank_account']??''}'.trim().isNotEmpty)Text('Account: ${d['bank_account']}',style:TextStyle(fontSize:12,color:secondaryText(context))),
-      if(d['qr_file_id'] is int) Padding(padding:const EdgeInsets.symmetric(vertical:10),
+      if(d['account_qr'] is String)configuredAccountQr(d['account_qr'])
+      else if(d['qr_file_id'] is int) Padding(padding:const EdgeInsets.symmetric(vertical:10),
         child:FutureBuilder<Uint8List>(
           future:app.api.download('/v3/files/${d['qr_file_id']}'),
           builder:(context,snapshot){
@@ -429,7 +435,7 @@ class _ResidentOwnerPaymentPreview extends StatelessWidget {
             if(snapshot.hasError||snapshot.data==null) return const Text('QR not available. View owner payment details.',style:TextStyle(fontSize:12));
             return Center(child:Image.memory(snapshot.data!,width:170,height:170,fit:BoxFit.contain));
           })),
-      if(d['qr_file_id']==null)Text('No QR uploaded yet. Request payment details from your owner.',style:TextStyle(fontSize:12,color:secondaryText(context))),
+      if(d['qr_file_id']==null&&d['account_qr']==null)Text('No QR uploaded yet. Request payment details from your owner.',style:TextStyle(fontSize:12,color:secondaryText(context))),
       Text('Check the recipient in your UPI app before paying.',style:TextStyle(fontSize:11,color:secondaryText(context))),
     ])]);
   }
@@ -988,8 +994,12 @@ int id)async{
     for(final c in controls.values)c.dispose();
     super.dispose();
   }@override Widget build(BuildContext context){
-    final app=AppScope.of(context),
-    pid=selectedPaymentProperty??app.propertyId??0;
+    final app=AppScope.of(context);
+    final requested=selectedPaymentProperty??app.propertyId??0;
+    final selected=app.find('properties',requested);
+    final activeProperties=app.rows('properties').where((p)=>p['archived']!=true).toList();
+    if(app.owner&&activeProperties.isEmpty)return const PageBody(title:'Owner payment details',children:[EmptyState('Add a property to configure payment details.')]);
+    final pid=app.owner&&(selected==null||selected['archived']==true)?(activeProperties.first['id'] as num).toInt():requested;
     final methods=(app.data['property_payment_methods'] as List? ?? const []);
     final d=app.owner
       ? (methods.where((x)=>x is Map && x['property_id']==pid).isNotEmpty
@@ -1011,7 +1021,9 @@ int id)async{
         Text(app.owner?'Payment destination for this PG':'Pay directly to your PG owner',
           style:const TextStyle(fontWeight:FontWeight.w800, fontSize:16)),
         const SizedBox(height:10),
-        if('${d['upi_id']??''}'.trim().isNotEmpty)...[
+        if('${d['upi_id']??''}'.trim().isEmpty)
+          const ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.account_balance_wallet_outlined),title:Text('UPI ID'),subtitle:Text('Not configured'))
+        else ...[
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.account_balance_wallet_outlined),
@@ -1028,7 +1040,11 @@ int id)async{
         if('${d['bank_name']??''}'.trim().isNotEmpty)Text('Bank: ${d['bank_name']}'),
         if('${d['bank_account']??''}'.trim().isNotEmpty)Text('Account: ${d['bank_account']}')else if('${d['bank_account_masked']??''}'.trim().isNotEmpty)Text('Account: ${d['bank_account_masked']}'),
         if('${d['ifsc']??''}'.trim().isNotEmpty)Text('IFSC: ${d['ifsc']}'),
-        if(d['qr_file_id'] is int)Padding(padding:const EdgeInsets.only(top:14),
+        if(d['account_qr'] is String)...[
+          const SizedBox(height:12),
+          const Text('Scan owner UPI QR',style:TextStyle(fontWeight:FontWeight.w800)),
+          configuredAccountQr(d['account_qr']),
+        ]else if(d['qr_file_id'] is int)Padding(padding:const EdgeInsets.only(top:14),
           child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           const Text('Scan owner UPI QR',style:TextStyle(fontWeight:FontWeight.w800)),
           const SizedBox(height:8),
@@ -1041,7 +1057,7 @@ int id)async{
                 child:Image.memory(snapshot.data!,width:220,height:220,fit:BoxFit.contain)));
             }),
           ])),
-        if(d['qr_file_id']==null)Padding(padding:const EdgeInsets.only(top:12),
+        if(d['qr_file_id']==null&&d['account_qr']==null)Padding(padding:const EdgeInsets.only(top:12),
           child:Text(app.owner?'No UPI QR uploaded for this PG yet. Use the Upload QR button below.':
           'No QR image uploaded yet. Contact your PG owner for payment details.',
           style:TextStyle(color:secondaryText(context)))),
@@ -1060,6 +1076,7 @@ int id)async{
         },
         child:Text(editing?'Close bank / UPI editor':
           (d['upi_id']==null && d['bank_name']==null ? 'Add bank account / UPI details':'Edit bank account / UPI details'))),
+        const SizedBox(height:12),
         FilledButton.icon(
           onPressed:busy?null:()async{
             setState(()=>busy=true);

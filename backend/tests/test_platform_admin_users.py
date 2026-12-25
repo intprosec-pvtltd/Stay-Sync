@@ -1,4 +1,4 @@
-"""Run separately from backend: python -m pytest -q tests/test_platform_admin_users.py
+﻿"""Run separately from backend: python -m pytest -q tests/test_platform_admin_users.py
 Uses temporary SQLite; never accesses production or local pg_dev.db.
 """
 from pathlib import Path
@@ -28,7 +28,7 @@ def test_profile_and_user_management(tmp_path, monkeypatch):
     profile = c.put('/api/platform/profile', headers=headers, json={'name':'Renamed Admin', 'email':'newadmin@test.invalid', 'current_password':'correct-password-123'})
     assert profile.status_code == 200, profile.text
     assert profile.json()['email'] == 'newadmin@test.invalid'
-    owner = c.post('/api/platform/owners', headers=headers, json={'business_name':'Test PG', 'owner_name':'Owner', 'owner_email':'owner@test.invalid', 'temporary_password':'temporary-password-123'})
+    owner = c.post('/api/platform/owners', headers=headers, json={'business_name':'Test PG', 'owner_name':'Owner', 'owner_email':'owner@test.invalid', 'temporary_password':'Qa-Temporary-Password9!'})
     assert owner.status_code == 201, owner.text
     users = c.get('/api/platform/users', headers=headers)
     assert users.status_code == 200
@@ -43,7 +43,8 @@ def test_profile_and_user_management(tmp_path, monkeypatch):
     ok = c.put(f'/api/platform/users/{u["id"]}', headers=headers, json=data)
     assert ok.status_code == 200, ok.text
     assert ok.json()['name']=='Owner Updated'
-    pw = c.post('/api/platform/profile/password', headers=headers, json={'current_password':'correct-password-123', 'new_password':'different-new-password-123'})
+    pw = c.post('/api/platform/profile/password', headers=headers, json={'current_password':'correct-password-123', 'new_password':'Qa-New-Password9!'})
     assert pw.status_code == 200, pw.text
     assert c.post('/api/platform/auth/login',json={'email':'newadmin@test.invalid','password':'correct-password-123'}).status_code == 401
-    assert c.post('/api/platform/auth/login',json={'email':'newadmin@test.invalid','password':'different-new-password-123'}).status_code == 200
+    assert c.post('/api/platform/auth/login',json={'email':'newadmin@test.invalid','password':'Qa-New-Password9!'}).status_code == 200
+

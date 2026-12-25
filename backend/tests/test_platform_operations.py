@@ -30,7 +30,9 @@ def actors(monkeypatch):
     monkeypatch.setenv('PLATFORM_ADMIN_JWT_SECRET', 'test-admin-secret-32-characters-only')
     monkeypatch.setenv('TRIAL_ENFORCEMENT_ENABLED', 'false')
     monkeypatch.setenv('PUSH_ENABLED', '0')
-    monkeypatch.setattr(phone_auth, 'sms_config', lambda: ('fake', 'fake', 'fake', ''))
+    monkeypatch.setenv('TWOFACTOR_SUPPORT_CTID','12345678901234567')
+    monkeypatch.setenv('TWOFACTOR_SUPPORT_BODY_APPROVED','1')
+    monkeypatch.setattr(phone_auth, 'sms_config', lambda: ('fake', 'INPRSC', '12345678901234567'))
     marker = uuid.uuid4().hex
     phones = [f'+1500{int(marker[:8], 16) % 10000000:07d}',
               f'+1600{int(marker[:8], 16) % 10000000:07d}']
