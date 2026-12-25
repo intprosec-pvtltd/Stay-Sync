@@ -33,8 +33,8 @@ workflows:
       - name: Build Stay Sync Manage IPA
         script: |
           flutter build ipa --release \
-            --build-name=1.0.0 \
-            --build-number="$BUILD_NUMBER" \
+            --build-name=1.0.5 \
+            --build-number=6028 \
             --dart-define=API_URL=https://manage-api.intprosec.com \
             --export-options-plist="$HOME/export_options.plist"
 

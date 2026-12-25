@@ -1,7 +1,7 @@
 name: pg_resident
 publish_to: none
 description: COME.in owner, resident and maintenance mobile application
-version: 1.0.4+6027
+version: 1.0.5+6028
 environment:
   sdk: '>=3.8.0 <4.0.0'
 dependencies:
