@@ -124,7 +124,7 @@ dynamic>> scopedInvoices(AppController app){
         return Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
       children:[
         Row(children:[
-          Expanded(child:Text(app.owner?'${app.find('residents',i['resident_id']as int)?['name']??'Resident'}':'${i['period']}',
+          Expanded(child:Text(app.owner?'${i['resident_name']??app.find('residents',i['resident_id']as int)?['name']??'Resident'}':'${i['period']}',
           style:const TextStyle(fontWeight:FontWeight.w800))),
           StatusPill(invoiceReviewStatus(i,payments))
         ]),
@@ -473,7 +473,7 @@ class PaymentsPage extends StatelessWidget {
           StatusPill(p['status']=='pending'?'Verification pending':'${p['status']}')
         ]),
         const SizedBox(height:10),
-        Text(app.owner?'${app.find('residents',p['resident_id']as int)?['name']??'Resident'}':'Reference: ${p['reference']}',
+        Text(app.owner?'${p['resident_name']??app.find('residents',p['resident_id']as int)?['name']??'Resident'}':'Reference: ${p['reference']}',
         style:const TextStyle(fontWeight:FontWeight.w700,
         fontSize:12)),
         Text('${p['reference']} · ${p['created_at']}',

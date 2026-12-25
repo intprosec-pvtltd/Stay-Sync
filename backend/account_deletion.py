@@ -146,13 +146,109 @@ def admin_delete(user_id: int, data: EraseConfirm, admin: AdminUser = Depends(_r
     if not target: raise HTTPException(404, 'Account not found')
     return erase(s, target, data.confirm_email, actor=admin)
 
+
+def remove_linked_resident(session, user, confirm_email):
+    """Remove active resident access while preserving referenced history."""
+    from main import passwords
+    from secrets import token_urlsafe
+
+    if user.role != 'resident':
+        raise HTTPException(404, 'Resident not found')
+
+    if confirm_email.strip().lower() != user.email.lower():
+        raise HTTPException(
+            422, 'Enter the exact account email to confirm deletion'
+        )
+
+    access = session.get(PlatformUserAccess, user.id)
+
+    if access is None:
+        session.add(PlatformUserAccess(
+            user_id=user.id, is_active=0
+        ))
+    else:
+        access.is_active = 0
+
+    # Release active allocation and authentication bindings.
+    from platform_api import ResidentAssignment
+    from phone_auth import VerifiedPhone, PhoneResetGrant
+    from push_notifications import PushDevice, PushDelivery, PushPermission
+    from v3_api import meta
+
+    assignment = dict(meta(
+        session, user.tenant_id, 'resident_meta', user.id
+    ))
+
+    assignment['bed'] = 0
+    assignment['property_id'] = 0
+
+    put(session, user.tenant_id, 'resident_meta', user.id, assignment)
+
+    session.execute(delete(ResidentAssignment).where(
+        ResidentAssignment.resident_id == user.id
+    ))
+
+    session.execute(delete(PhoneResetGrant).where(
+        PhoneResetGrant.user_id == user.id
+    ))
+
+    session.execute(delete(VerifiedPhone).where(
+        VerifiedPhone.user_id == user.id
+    ))
+
+    session.execute(delete(PushPermission).where(
+        PushPermission.user_id == user.id
+    ))
+
+    devices = session.scalars(select(PushDevice).where(
+        PushDevice.user_id == user.id
+    )).all()
+
+    for device in devices:
+        session.execute(delete(PushDelivery).where(
+            PushDelivery.device_id == device.id
+        ))
+        session.delete(device)
+
+    # Retain the user ID for existing financial and audit references.
+    from uuid import uuid4
+
+    # Release the original login email without changing historical IDs.
+    user.email = f"removed-{user.id}-{uuid4().hex}@accounts.invalid"
+    user.role = 'former_resident'
+    user.room = ''
+    user.password_hash = passwords.hash(token_urlsafe(48))
+
+    put(session, user.tenant_id, 'deleted_account', user.id, {
+        'deleted_at': now().timestamp(),
+        'retained_history': True
+    })
+
+    session.commit()
+
+    return {
+        'deleted': True,
+        'user_id': user.id,
+        'history_retained': True,
+        'access_revoked': True
+    }
+
+
 @router.get('/api/v3/residents/{resident_id}/deletion-review')
 def owner_preview(resident_id: int, u: User = Depends(current), s: Session = Depends(db)):
     if u.role != 'owner': raise HTTPException(403, 'PG owner access required')
     target = s.get(User, resident_id)
     if not target or target.tenant_id != u.tenant_id or target.role != 'resident':
         raise HTTPException(404, 'Resident not found')
-    return preview_user(s, target)
+    result = preview_user(s, target)
+    result['eligible'] = True
+    result['history_retained'] = bool(result['blockers'])
+    result['message'] = (
+        'Resident access will be revoked and linked history retained.'
+        if result['blockers']
+        else 'Eligible for permanent deletion.'
+    )
+    return result
 
 @router.delete('/api/v3/residents/{resident_id}')
 def owner_delete(resident_id: int, data: EraseConfirm, u: User = Depends(current), s: Session = Depends(db)):
@@ -162,4 +258,7 @@ def owner_delete(resident_id: int, data: EraseConfirm, u: User = Depends(current
     if not target:
         raise HTTPException(404, 'Resident not found')
     owner_audit(s, u, 'permanent_resident_deletion', {'resident_id': target.id})
+    blockers, _, _ = review(s, target)
+    if blockers:
+        return remove_linked_resident(s, target, data.confirm_email)
     return erase(s, target, data.confirm_email)

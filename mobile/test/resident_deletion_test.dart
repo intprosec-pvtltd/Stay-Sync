@@ -5,9 +5,10 @@ import 'package:pg_resident/core/api_client.dart';
 import 'package:pg_resident/features/management/management.dart';
 
 class ResidentApi extends ApiClient {
-  ResidentApi({this.eligible = true});
+  ResidentApi({this.eligible = true, this.historyRetained = false});
 
   final bool eligible;
+  final bool historyRetained;
   final data = <String, dynamic>{
     'profile': {'id': 1, 'role': 'owner', 'tenant': {'id': 1}},
     'residents': [
@@ -21,7 +22,7 @@ class ResidentApi extends ApiClient {
     String method = 'GET',
     Map<String, dynamic>? body,
   }) async {
-    if (path == '/v3/residents/7/deletion-review') return {'eligible': eligible};
+    if (path == '/v3/residents/7/deletion-review') return {'eligible': eligible, 'history_retained': historyRetained};
     if (path == '/v3/residents/7' && method == 'DELETE') {
       expect(body, {'confirm_email': 'qa@example.test'});
       deletes++;
@@ -40,7 +41,7 @@ Future<void> showResidents(WidgetTester tester, ResidentApi api) async {
   );
   await tester.tap(find.byTooltip('Actions for QA Resident'));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('Delete resident permanently'));
+  await tester.tap(find.text('Remove resident'));
   await tester.pumpAndSettle();
 }
 
@@ -62,11 +63,32 @@ void main() {
     expect(find.text('No matching residents.'), findsOneWidget);
   });
 
-  testWidgets('Linked records stop deletion before confirmation', (tester) async {
+  testWidgets('Ineligible resident stops removal before confirmation', (tester) async {
     final api = ResidentApi(eligible: false);
     await showResidents(tester, api);
-    expect(find.text('Linked records prevent this resident from being deleted.'), findsOneWidget);
-    expect(find.text('Permanently delete resident?'), findsNothing);
+    expect(find.text('This resident cannot be removed. Contact support if the issue persists.'), findsOneWidget);
+    expect(find.text('Remove resident?'), findsNothing);
     expect(api.deletes, 0);
+  });
+
+  testWidgets('Owner can remove resident with retained history', (tester) async {
+    final api = ResidentApi(historyRetained: true);
+    await showResidents(tester, api);
+
+    expect(find.text('Remove resident?'), findsOneWidget);
+
+    final email = find.widgetWithText(TextField, 'Resident email');
+    final confirm = find.widgetWithText(TextButton, 'Delete permanently');
+
+    expect(tester.widget<TextButton>(confirm).onPressed, isNull);
+
+    await tester.enterText(email, 'qa@example.test');
+    await tester.pump();
+
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+
+    expect(api.deletes, 1);
+    expect(find.text('No matching residents.'), findsOneWidget);
   });
 }

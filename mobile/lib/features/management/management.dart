@@ -455,7 +455,7 @@ Future<bool> _deleteResident(BuildContext context, AppController app,
     final review = await app.api.request('$path/deletion-review');
     if (!context.mounted) return false;
     if (review is! Map || review['eligible'] != true) {
-      feedback(context, 'Linked records prevent this resident from being deleted.');
+      feedback(context, 'This resident cannot be removed. Contact support if the issue persists.');
       return false;
     }
 
@@ -464,13 +464,13 @@ Future<bool> _deleteResident(BuildContext context, AppController app,
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Permanently delete resident?'),
+          title: const Text('Remove resident?'),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text("${resident['name']} will lose access. This action cannot be undone."),
+              Text("${resident['name']} will lose access. Their room and bed will be released. Required financial history will be retained."),
               const SizedBox(height: 12),
               Text('Type $email to confirm.'),
               TextField(
@@ -552,7 +552,7 @@ class ResidentsPage extends StatefulWidget {
             tooltip: 'Actions for ${r['name']}',
             onSelected: (_) => _deleteResident(context, app, r),
             itemBuilder: (_) => const [
-              PopupMenuItem(value: 'delete', child: Text('Delete resident permanently')),
+              PopupMenuItem(value: 'delete', child: Text('Remove resident')),
             ],
           )
         else
@@ -625,7 +625,7 @@ class ResidentsPage extends StatefulWidget {
       if(app.profile['role']=='owner')
         OutlinedButton.icon(
           icon:const Icon(Icons.delete_forever_outlined),
-          label:const Text('Delete resident permanently'),
+          label:const Text('Remove resident'),
           onPressed: () async {
             final deleted = await _deleteResident(context, app, r);
             if (deleted && context.mounted) Navigator.pop(context);

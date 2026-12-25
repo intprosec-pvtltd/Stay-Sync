@@ -411,6 +411,10 @@ def update_platform_user(user_id: int, data: PlatformUserIn,
     user = s.get(User, user_id)
     if not user:
         raise HTTPException(404, 'User not found')
+    if user.role == 'former_resident':
+        raise HTTPException(
+            409, 'Removed resident accounts cannot be reactivated'
+        )
     email = _email(data.email)
     if s.scalar(select(User).where(User.email == email, User.id != user.id)):
         raise HTTPException(409, 'Email already in use')

@@ -169,8 +169,8 @@ async function deleteResident(resident){
   try{
     const path='/v3/residents/'+resident.id;
     const review=await api(path+'/deletion-review');
-    if(!review.eligible)throw Error('This resident has linked records that prevent permanent deletion.');
-    const email=window.prompt(`Permanently delete ${resident.name}? This cannot be undone. Type ${resident.email} to confirm.`);
+    if(!review.eligible)throw Error('This resident cannot be removed. Contact support if the issue persists.');
+    const email=window.prompt(`Remove ${resident.name}? Access will be revoked, occupancy released and required financial history retained. Type ${resident.email} to confirm.`);
     if(email===null)return;
     if(email.trim().toLowerCase()!==resident.email.toLowerCase())throw Error('Enter the exact resident email to confirm deletion.');
     await api(path,{method:'DELETE',body:JSON.stringify({confirm_email:email.trim()})});
