@@ -1,3 +1,7 @@
+import 'stay_sync_ai_mark.dart';
+import 'dart:async';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'home_tour.dart';
 import '../../core/localization.dart';
 import 'package:flutter/material.dart';
 import '../../app/controller.dart';
@@ -13,12 +17,62 @@ String comeinGreeting(DateTime now) {
 }
 class Dashboard extends StatefulWidget {
   const Dashboard({
-    super.key
+    super.key,this.forceGuide=false,this.navKey
   });
+  final bool forceGuide;
+  final GlobalKey? navKey;
   @override State<Dashboard> createState() => _DashboardState();
 }
 class _DashboardState extends State<Dashboard> {
   bool showRent = true;
+  final keys=<String,GlobalKey>{for(final name in ['notifications','guide','copilot','verification','properties','subscription','reviews','polls','chat','balance','dues','rooms','residents','complaints','notices'])name:GlobalKey()};
+  bool running=false;
+  Timer? timer;
+  bool guideScheduled=false;
+  @override void didChangeDependencies(){
+    super.didChangeDependencies();
+    final profile=AppScope.of(context).profile;
+    if(guideScheduled||(!widget.forceGuide&&(profile['tenant']?['id']==null||profile['id']==null)))return;
+    guideScheduled=true;
+    timer=Timer(const Duration(seconds:2),()=>autoGuide(0));
+  }
+  @override void dispose(){timer?.cancel();super.dispose();}
+  String preference(AppController app)=>'home_tour_v1:${app.api.baseUrl}:${app.profile['tenant']?['id']}:${app.profile['id']}:${app.profile['role']}';
+  Future<void> autoGuide(int attempt)async{
+    if(!mounted)return;
+    if(ModalRoute.of(context)?.isCurrent!=true||!TickerMode.valuesOf(context).enabled){if(attempt<12)timer=Timer(const Duration(seconds:2),()=>autoGuide(attempt+1));return;}
+    final app=AppScope.read(context);
+    try{final prefs=await SharedPreferences.getInstance();if(!mounted)return;if(widget.forceGuide||prefs.getBool(preference(app))!=true)await guide();}catch(_){}
+  }
+  Future<void> guide()async{
+    if(running||!mounted)return;
+    running=true;
+    final app=AppScope.read(context);
+    final key=preference(app);
+    final steps=<TourStep>[
+      TourStep(keys['notifications']!,'Notifications','Read alerts and important PG updates.'),
+      TourStep(keys['guide']!,'Home tour','Restart this walkthrough whenever you need help.'),
+      TourStep(keys['copilot']!,'Stay Sync AI','Tap the Stay Sync AI icon to ask questions. Drag it anywhere on Home to move it.'),
+      if(!app.owner&&!app.staff)TourStep(keys['verification']!,'Identity proof','Submit or check your photo and identity document.'),
+      if(app.owner)TourStep(keys['properties']!,'Manage properties','Add or edit your PG locations and view rooms.'),
+      if(app.profile['role']=='owner')TourStep(keys['subscription']!,'My subscription','Check your plan and billing status.'),
+      if(!app.staff)TourStep(keys['reviews']!,'Property reviews','View or submit accommodation feedback.'),
+      if(const {'owner','resident'}.contains(app.profile['role']))TourStep(keys['polls']!,'Food polls','Vote on meals or prepare for resident headcounts.'),
+      if(app.profile['role']=='resident')TourStep(keys['chat']!,'Private chat','Message your PG owner directly.'),
+      TourStep(keys['balance']!,app.staff?'Tasks':app.owner?'Rent collected':'Rent balance',app.staff?'Open assigned maintenance tasks.':app.owner?'Review collected rent, expenses and reports. Tap the eye to hide amounts.':'View outstanding rent and payment options.'),
+      if(app.owner)...[
+        TourStep(keys['dues']!,'Rent pending','Review outstanding invoices and collections.'),
+        TourStep(keys['rooms']!,'Vacant beds','Open rooms and check capacity.'),
+        TourStep(keys['residents']!,'Residents','Manage resident details and access.'),
+        TourStep(keys['complaints']!,'Open issues','Review and update maintenance requests.'),
+      ],
+      TourStep(keys['notices']!,'Announcements','Tap a notice to view the full update.'),
+      if(widget.navKey!=null)TourStep(widget.navKey!,'Navigation',app.staff?'Home, Tasks and Profile.':app.owner?'Home, Manage, Community, Reports and Account.':'Home, Explore, Community and Profile.'),
+    ];
+    try{await presentHomeTour(context,steps);await (await SharedPreferences.getInstance()).setBool(key,true);}finally{running=false;}
+  }
+  Widget target(String name,Widget child)=>KeyedSubtree(key:keys[name],child:child);
+
   @override Widget build(BuildContext context){
     final app=AppScope.of(context);
     final inv=app.rows('invoices').where((i)=>!app.owner||i[
@@ -51,13 +105,25 @@ class _DashboardState extends State<Dashboard> {
     final issues=app.rows('complaints').where((r)=>r[
       'status'
     ]!='resolved').length;
-    return PageBody(title:'',homeHeader:true,
+    return PageBody(title:'',homeHeader:true,eager:true,notificationKey:keys['notifications'],
     refresh:app.refresh,
+    floatingPreferenceKey:'stay_sync_ai_position_v1:${app.api.baseUrl}:${app.profile['tenant']?['id']}:${app.profile['id']}',
+    floatingActionButton:FloatingActionButton(
+      key:keys['copilot'],
+      heroTag:null,
+      tooltip:'Stay Sync AI',
+      shape:const CircleBorder(),
+      backgroundColor:Theme.of(context).colorScheme.surface,
+      elevation:3,
+      onPressed:()=>openPage(context,'copilot'),
+      child:const StaySyncAiMark(size:37),
+    ),
     actions:[
-
+      if(widget.forceGuide)IconButton(tooltip:'Back',onPressed:()=>Navigator.maybePop(context),icon:const Icon(Icons.close)),
+      target('guide',IconButton(tooltip:'Home tour',icon:const Icon(Icons.flag_outlined),onPressed:guide)),
     ],
     children:[
-      const OfficialBrand(width:155),
+      const Center(child:OfficialBrand(width:155)),
       if(!app.owner)Text(app.staff?tr(context,'YOUR ASSIGNED WORK'):tr(context,'WELCOME HOME'),
       style:TextStyle(color:secondaryText(context),
       fontSize:12,
@@ -72,16 +138,15 @@ class _DashboardState extends State<Dashboard> {
       style:TextStyle(fontSize:14,
       color:secondaryText(context))),
       const SizedBox(height:14),
-      if(!app.owner && !app.staff) Padding(
+      if(!app.owner && !app.staff) target('verification',Padding(
         padding: const EdgeInsets.only(top: 12),
         child: FeatureTile(
           title: 'Complete resident verification',
-          subtitle: 'Submit a passport photo and masked identity document',
           icon: Icons.badge_outlined,
           onTap: () => openPage(context, 'identityProof'),
         ),
-      ),
-      if(app.owner)Padding(
+      )),
+      if(app.owner)target('properties',Padding(
         padding:const EdgeInsets.only(bottom:14),
         child:Material(
           color:Theme.of(context).brightness==Brightness.dark?Theme.of(context).cardColor:const Color(0xFFF4EBF6),
@@ -108,26 +173,25 @@ class _DashboardState extends State<Dashboard> {
             ),
           ),
         ),
-      ),
-      if(app.profile['role']=='owner') Padding(
+      )),
+      if(app.profile['role']=='owner') target('subscription',Padding(
         padding:const EdgeInsets.only(bottom:14),
         child:FeatureTile(
           title:'My Subscription',
-          subtitle:'View bills and payments',
           icon:Icons.qr_code_2,
           onTap:()=>openPage(context,'ownerSubscription'),
         ),
-      ),
-      if(const {'owner','manager','resident'}.contains(app.profile['role']))FeatureTile(title:app.profile['role']=='resident'?'Review your PG':'Property reviews',subtitle:'Accommodation feedback',icon:Icons.reviews_outlined,onTap:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const PropertyReviewsPage()))),
+      )),
+      if(const {'owner','manager','resident'}.contains(app.profile['role']))target('reviews',FeatureTile(title:app.profile['role']=='resident'?'Review your PG':'Property reviews',icon:Icons.reviews_outlined,onTap:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const PropertyReviewsPage())))),
       const SizedBox(height:14),
-      if(const {'owner','resident'}.contains(app.profile['role']))FeatureTile(title:'Food polls',subtitle:'Daily meal headcount',icon:Icons.poll_outlined,onTap:()=>openPage(context,'mealPolls')),
-      if(app.profile['role']=='resident')FeatureTile(title:'Chat with PG owner',subtitle:'Private messages',icon:Icons.chat_outlined,onTap:()=>openPage(context,'privateChat')),
-      if(app.staff)HeroCard(label:'Assigned maintenance requests',
+      if(const {'owner','resident'}.contains(app.profile['role']))target('polls',FeatureTile(title:'Food polls',icon:Icons.restaurant_outlined,onTap:()=>openPage(context,'mealPolls'))),
+      if(app.profile['role']=='resident')target('chat',FeatureTile(title:'Chat with PG owner',icon:Icons.chat_outlined,onTap:()=>openPage(context,'privateChat'))),
+      target('balance',app.staff?HeroCard(label:'Assigned maintenance requests',
       value:'$issues',
       detail:'Keep residents informed with progress updates.',
       child:FilledButton.tonal(onPressed:()=>openPage(context,
       'complaints'),
-      child:const Text('View assigned tasks')))else HeroCard(label:app.owner?'Rent collected':'Your rent balance',
+      child:const Text('View tasks'))):HeroCard(label:app.owner?'Rent collected':'Your rent balance',
       value:app.owner && !showRent ? '₹ •••••' : inr(app.owner?collected:billed-collected),
       detail:app.owner?'${billed==0?0:(collected/billed*100).round()}% collected · ${showRent?inr(billed-collected):'₹ •••••'} outstanding':tr(context,inv.isEmpty?'No invoices yet':'Pay directly to your PG owner'),
       trailing:app.owner?IconButton(tooltip:showRent?'Hide financial amounts':'Show financial amounts',
@@ -155,7 +219,7 @@ class _DashboardState extends State<Dashboard> {
         ])
       ]):FilledButton.tonal(onPressed:()=>openPage(context,
       'rent'),
-      child:Text(tr(context,'View rent & payment →')))),
+      child:Text(tr(context,'View rent & payment →'))))),
       if(app.owner)Wrap(spacing:12,
       runSpacing:12,
       children:[
@@ -180,7 +244,7 @@ class _DashboardState extends State<Dashboard> {
         Icons.handyman_outlined,
         'complaints')
       ]),
-      const SectionTitle('Latest announcements'),
+      target('notices',const SectionTitle('Announcements')),
       for(final n in app.rows('notices').where((n)=>n[
         'status'
       ]!='archived').take(2))Surface(onTap:()=>openPage(context,
@@ -205,7 +269,7 @@ class _DashboardState extends State<Dashboard> {
   String label,
   String value,
   IconData icon,
-  String route)=>SizedBox(width:MediaQuery.sizeOf(context).width<350 || MediaQuery.textScalerOf(context).scale(14)>19 ? MediaQuery.sizeOf(context).width-36 : (MediaQuery.sizeOf(context).width-48)/2,
+  String route)=>target(route,SizedBox(width:MediaQuery.sizeOf(context).width<350 || MediaQuery.textScalerOf(context).scale(14)>19 ? MediaQuery.sizeOf(context).width-36 : (MediaQuery.sizeOf(context).width-48)/2,
   child:Surface(onTap:()=>openPage(context,
   route),
   child:Column(crossAxisAlignment:CrossAxisAlignment.start,
@@ -220,7 +284,7 @@ class _DashboardState extends State<Dashboard> {
     Text(tr(context,label),
     style:TextStyle(color:secondaryText(context),
     fontSize:13))
-  ])));
+  ]))));
 } class FeatureMenu extends StatelessWidget {
   const FeatureMenu({
     super.key
@@ -309,8 +373,8 @@ class _DashboardState extends State<Dashboard> {
               Icon(e.$3,color:Theme.of(context).colorScheme.primary,size:27),
               const SizedBox(height:14),
               Text(tr(context,e.$2),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:13)),
-              const SizedBox(height:8),
-              Text(tr(context,'Open →'),style:TextStyle(color:secondaryText(context),fontSize:11))
+              const SizedBox(height:4),
+              const Icon(Icons.chevron_right,size:16)
             ])))
           ])
         ]);

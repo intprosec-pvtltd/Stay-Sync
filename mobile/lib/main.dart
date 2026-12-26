@@ -1,3 +1,4 @@
+import 'core/mobile_update.dart';
 import 'core/push_notifications.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' as foundation;
@@ -99,7 +100,12 @@ Future<void> main() async {
         locale:Locale(controller.languageCode),
         supportedLocales:const [Locale('en'),Locale('hi'),Locale('ta'),Locale('te'),Locale('kn'),Locale('ml')],
         localizationsDelegates:const [GlobalMaterialLocalizations.delegate,GlobalWidgetsLocalizations.delegate,GlobalCupertinoLocalizations.delegate],
-        builder:(context,child)=>Listener(behavior:HitTestBehavior.translucent,onPointerDown:(_)=>controller.renewOnActivity(),child:child),
+        builder:(context,child){
+          final workspace=Listener(behavior:HitTestBehavior.translucent,onPointerDown:(_)=>controller.renewOnActivity(),child:child);
+          // Injected controllers are used for isolated UI tests and previews.
+          // Production bootstrap always uses the release policy.
+          return widget.controller==null?MobileUpdateGate(client:controller.api,child:workspace):workspace;
+        },
         home:controller.restoring?const SplashScreen():!controller.onboardingSeen?const WelcomeScreen():!controller.signedIn?const SignInScreen():controller.profile['must_change_password']==true?const FirstLoginPasswordPage():controller.profile['role']=='resident' && (controller.data['identity_onboarding'] as Map?)?['needs_submission']==true?const IdentityProofPage():needsPropertyOnboarding(controller)?const PropertyOnboardingPage():SubscriptionAccessGate(controller:controller)));
   }
 

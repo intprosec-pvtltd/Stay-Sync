@@ -1,0 +1,566 @@
+[
+  {
+    "title": "About Stay Sync Manage",
+    "route": "home",
+    "roles": [
+      "owner",
+      "manager",
+      "resident",
+      "staff"
+    ],
+    "keywords": "app platform features overview dashboard home",
+    "answer": "Stay Sync Manage connects PG owners, residents and staff. Home shows your key actions and updates. Use the bottom navigation to switch between Home, tools, community (where available), and Account."
+  },
+  {
+    "title": "Properties",
+    "route": "properties",
+    "roles": [
+      "owner",
+      "manager"
+    ],
+    "keywords": "pg property floors location add delete edit setup",
+    "answer": "Manage → Properties. Select a property to view or edit it, or add a new PG. Set the floor count before creating rooms."
+  },
+  {
+    "title": "Rooms & beds",
+    "route": "rooms",
+    "roles": [
+      "owner",
+      "manager"
+    ],
+    "keywords": "room beds allocation vacant occupancy floor add",
+    "answer": "Manage → Rooms & beds. Select a room to view its capacity and allocate available beds. Dedicated short-stay rooms cannot be allocated to monthly residents."
+  },
+  {
+    "title": "Residents",
+    "route": "residents",
+    "roles": [
+      "owner",
+      "manager"
+    ],
+    "keywords": "resident tenant invite add delete kyc verification rent due",
+    "answer": "Manage → Residents. Add residents, set rent and due day, view details and review identity proof. Deleting access retains financial history."
+  },
+  {
+    "title": "Rent collection",
+    "route": "dues",
+    "roles": [
+      "owner",
+      "manager"
+    ],
+    "keywords": "rent dues outstanding invoice collection payment amount monthly",
+    "answer": "Manage → Dues & collections. Select a resident or invoice to view outstanding rent, due date and payment status."
+  },
+  {
+    "title": "My rent & receipts",
+    "route": "rent",
+    "roles": [
+      "resident"
+    ],
+    "keywords": "rent pay payment due invoice balance receipt upi monthly",
+    "answer": "Explore → My rent & receipts (or Home → View rent). Open the invoice to see the amount due, payment options and receipts. Pay the PG owner directly."
+  },
+  {
+    "title": "Payment verification",
+    "route": "payments",
+    "roles": [
+      "owner",
+      "manager"
+    ],
+    "keywords": "verify payment proof transaction receipt approve reject",
+    "answer": "Manage → Payment verification. Open the reported transaction, verify it independently and record approval or rejection."
+  },
+  {
+    "title": "Expenses",
+    "route": "expenses",
+    "roles": [
+      "owner",
+      "manager"
+    ],
+    "keywords": "expense cost spending add expenditure",
+    "answer": "Manage → Expenses. Add or review property expenses for the selected period."
+  },
+  {
+    "title": "Reports & analytics",
+    "route": "reports",
+    "roles": [
+      "owner",
+      "manager"
+    ],
+    "keywords": "report analytics revenue cashflow collection occupancy export",
+    "answer": "Reports shows rent collection, expenses and financial summaries. Select the reporting period."
+  },
+  {
+    "title": "Team & staff",
+    "route": "staff",
+    "roles": [
+      "owner",
+      "manager"
+    ],
+    "keywords": "staff team manager maintenance employee invite",
+    "answer": "Manage → Team & staff. Add and manage staff accounts and their assignments."
+  },
+  {
+    "title": "Short stay requests",
+    "route": "shortStay",
+    "roles": [
+      "owner"
+    ],
+    "keywords": "short stay guest booking beds per bed approve cancel checkout explore",
+    "answer": "Manage → Short Stay Requests. Configure room rates and per-bed inventory, review requests, then approve, check in or check out guests. Availability is based on dates and beds; existing private-room terms stay intact."
+  },
+  {
+    "title": "Bookings & allocation",
+    "route": "booking",
+    "roles": [
+      "owner",
+      "manager"
+    ],
+    "keywords": "booking allocate monthly resident assignment",
+    "answer": "Manage → Bookings & allocation. Review bookings and room assignments. For temporary guests, use Short Stay Requests."
+  },
+  {
+    "title": "UPI & bank details",
+    "route": "paymentMethods",
+    "roles": [
+      "owner",
+      "manager"
+    ],
+    "keywords": "upi qr bank payment settings setup",
+    "answer": "Manage → UPI & bank details, or Account → Payment setup & QR. Configure the appropriate property payment account."
+  },
+  {
+    "title": "My subscription",
+    "route": "ownerSubscription",
+    "roles": [
+      "owner"
+    ],
+    "keywords": "subscription plan trial billing invoice renew pricing charge gst owner head people monthly tax rate cost 29 18",
+    "answer": "Home → My Subscription. New subscription charges count each active owner and active billable resident once per organization: owner charge = active owners × ₹29; resident charge = active billable residents × ₹29. Add these two amounts, subtract any approved discount, then add 18% GST on the combined subtotal. Example: one owner and ten residents = ₹29 + ₹290 = ₹319; GST ₹57.42; total ₹376.42 per month. The app displays both charge lines separately. Beds and PG counts are not charged. Free trials and resident exclusions remain. Review the estimate, choose a billing period, and complete billing details before payment. Issued invoices are unchanged."
+  },
+  {
+    "title": "Complaints & maintenance",
+    "route": "complaints",
+    "roles": [
+      "owner",
+      "manager",
+      "resident",
+      "staff"
+    ],
+    "keywords": "complaint issue repair maintenance ticket request tasks",
+    "answer": "Use Complaints (staff: Tasks). Residents can report issues, owners and managers can review and assign them, and staff can update assigned requests."
+  },
+  {
+    "title": "Facility outages",
+    "route": "facilities",
+    "roles": [
+      "owner",
+      "manager",
+      "resident"
+    ],
+    "keywords": "facility outage water power wifi internet electricity",
+    "answer": "Open tools → Facility outages for property service updates."
+  },
+  {
+    "title": "Announcements",
+    "route": "announcements",
+    "roles": [
+      "owner",
+      "manager",
+      "resident"
+    ],
+    "keywords": "announcement notice post news",
+    "answer": "Open Announcements or select a notice on Home to see the complete message."
+  },
+  {
+    "title": "Food menu",
+    "route": "meals",
+    "roles": [
+      "owner",
+      "manager",
+      "resident"
+    ],
+    "keywords": "menu food meals dishes breakfast lunch dinner",
+    "answer": "Open tools → Food menu to view the PG meal schedule."
+  },
+  {
+    "title": "Food polls",
+    "route": "mealPolls",
+    "roles": [
+      "owner",
+      "resident"
+    ],
+    "keywords": "food poll vote breakfast lunch dinner having skipping meal headcount",
+    "answer": "Home → Food polls. Select a date and meal. Residents choose Having or Skipping before the deadline. Owners choose a property, publish polls and see confirmed meal counts."
+  },
+  {
+    "title": "Community chat",
+    "route": "community",
+    "roles": [
+      "owner",
+      "manager",
+      "resident"
+    ],
+    "keywords": "chat group community messages discussion",
+    "answer": "Use the Community tab for your property discussion. Share only information appropriate for the group."
+  },
+  {
+    "title": "Private chat",
+    "route": "privateChat",
+    "roles": [
+      "owner",
+      "resident"
+    ],
+    "keywords": "private chat owner resident message dm",
+    "answer": "Open Private chat to message your PG owner or resident privately."
+  },
+  {
+    "title": "My accommodation",
+    "route": "accommodation",
+    "roles": [
+      "resident"
+    ],
+    "keywords": "accommodation room bed property pg details",
+    "answer": "Explore → My accommodation to view your assigned PG and room."
+  },
+  {
+    "title": "Identity verification",
+    "route": "identityProof",
+    "roles": [
+      "resident"
+    ],
+    "keywords": "kyc aadhaar photo identity document proof verification",
+    "answer": "Account → Submit identity proof. Upload your passport photo and masked identity document for owner review."
+  },
+  {
+    "title": "Profile & settings",
+    "route": "account",
+    "roles": [
+      "owner",
+      "manager",
+      "resident",
+      "staff"
+    ],
+    "keywords": "profile account settings language theme logout",
+    "answer": "Open the Account or Profile tab. Edit your profile, change language, appearance, notification settings or sign out."
+  },
+  {
+    "title": "Edit profile",
+    "route": "profileEditor",
+    "roles": [
+      "owner",
+      "manager",
+      "resident",
+      "staff"
+    ],
+    "keywords": "edit profile name email phone mobile number login change update verification otp contact photo",
+    "answer": "Account → Edit profile. To change your sign-in mobile, select Change login mobile, enter your current password and new mobile number, then verify the SMS code. Sign in with the new number. The alternate contact field changes only contact details."
+  },
+  {
+    "title": "Change password",
+    "route": "password",
+    "roles": [
+      "owner",
+      "manager",
+      "resident",
+      "staff"
+    ],
+    "keywords": "password change reset forgot security",
+    "answer": "Account → Change password. If you cannot sign in, use Forgot password on the login screen and verify your mobile number."
+  },
+  {
+    "title": "Appearance",
+    "route": "appearance",
+    "roles": [
+      "owner",
+      "manager",
+      "resident",
+      "staff"
+    ],
+    "keywords": "appearance theme dark light",
+    "answer": "Account → Appearance. Select your preferred light, dark or system theme."
+  },
+  {
+    "title": "Notifications",
+    "route": "notifications",
+    "roles": [
+      "owner",
+      "manager",
+      "resident",
+      "staff"
+    ],
+    "keywords": "notification alert reminder push",
+    "answer": "Open Notifications to view alerts. Use Account → Notification preferences to manage settings."
+  },
+  {
+    "title": "Notification preferences",
+    "route": "notificationSettings",
+    "roles": [
+      "owner",
+      "manager",
+      "resident",
+      "staff"
+    ],
+    "keywords": "notification preference permission enable disable",
+    "answer": "Account → Notification preferences. Manage alerts and device permissions."
+  },
+  {
+    "title": "Help & support",
+    "route": "support",
+    "roles": [
+      "owner",
+      "manager",
+      "resident",
+      "staff"
+    ],
+    "keywords": "help support ticket problem contact",
+    "answer": "Account → Help & support. Raise a ticket and track replies from the support team."
+  },
+  {
+    "title": "Account assistance",
+    "route": "supportAccess",
+    "roles": [
+      "owner",
+      "manager",
+      "resident",
+      "staff"
+    ],
+    "keywords": "technical assistance authorize revoke support access",
+    "answer": "Account → Account Assistance. Review and authorize temporary technical access only when necessary."
+  },
+  {
+    "title": "Privacy & terms",
+    "route": "legal",
+    "roles": [
+      "owner",
+      "manager",
+      "resident",
+      "staff"
+    ],
+    "keywords": "privacy policy legal terms data",
+    "answer": "Account → Terms & privacy to read the applicable policies."
+  },
+  {
+    "title": "Property reviews",
+    "route": "propertyReviews",
+    "roles": [
+      "owner",
+      "manager",
+      "resident"
+    ],
+    "keywords": "review rating feedback pg",
+    "answer": "Home or Account → Property reviews. View accommodation feedback or submit your own review if you are a resident."
+  },
+  {
+    "title": "Home guided tour",
+    "route": "homeGuide",
+    "roles": [
+      "owner",
+      "manager",
+      "resident",
+      "staff"
+    ],
+    "keywords": "tour guide walkthrough home buttons",
+    "answer": "Tap the flag next to the notification bell on Home, or open Account → Home tour to restart the walkthrough of home controls."
+  },
+  {
+    "title": "Stay Sync AI",
+    "route": "copilot",
+    "roles": [
+      "owner",
+      "manager",
+      "resident",
+      "staff"
+    ],
+    "keywords": "stay sync ai copilot assistant question guide how bot",
+    "answer": "Stay Sync AI explains app features and supports conversational questions. PG owners can ask for live operational reports about vacancies, residents, rent, expenses, complaints and short stays. Reports are read-only, scoped to the signed-in owner organization, and use actual backend records. Live report answers and their context are not sent to the AI provider. Other roles retain role-scoped app guidance. Use AI options to start, reopen or delete chats; saved chats expire seven days after creation. Live owner reports work even if the external language model is offline."
+  },
+  {
+    "title": "Owner property setup",
+    "route": "properties",
+    "roles": [
+      "owner"
+    ],
+    "keywords": "signup onboarding setup first login property name city address floors",
+    "answer": "After registering, verify your mobile number and sign in. Enter the PG name, city, full address and floor count in the mandatory property setup form, then save. Later changes are under Manage → Properties."
+  },
+  {
+    "title": "Add or remove rooms and floors",
+    "route": "rooms",
+    "roles": [
+      "owner",
+      "manager"
+    ],
+    "keywords": "create delete remove floor room bed capacity",
+    "answer": "Manage → Properties or Rooms & beds. Select the PG and floor, then add a room and its bed capacity. Review any resident assignments and short-stay reservations before confirming deletion. When adding a room, the first active property is selected automatically; switch PGs if needed."
+  },
+  {
+    "title": "Invite residents",
+    "route": "residents",
+    "roles": [
+      "owner",
+      "manager"
+    ],
+    "keywords": "invite create resident account temporary password mobile phone",
+    "answer": "Manage → Residents → Add resident. Enter the resident’s details, assign the appropriate property/room and rent settings, then share the generated temporary credentials securely with that resident. The first active PG is preselected; changing the PG resets room and bed selection."
+  },
+  {
+    "title": "Resident access and removal",
+    "route": "residents",
+    "roles": [
+      "owner",
+      "manager"
+    ],
+    "keywords": "reset access delete resident deactivate remove account temporary password",
+    "answer": "Manage → Residents → select the resident. Reset access if sign-in details need replacing, or use the deletion action after reviewing the impact. Financial history remains retained."
+  },
+  {
+    "title": "Resident rent configuration",
+    "route": "residents",
+    "roles": [
+      "owner",
+      "manager"
+    ],
+    "keywords": "monthly rent due date due day invoice automatic billing configure amount",
+    "answer": "Manage → Residents → select a resident and open rent settings. Set the monthly amount and due day, and enable automatic invoice generation where appropriate. Review the details before saving."
+  },
+  {
+    "title": "Resident identity review",
+    "route": "residents",
+    "roles": [
+      "owner",
+      "manager"
+    ],
+    "keywords": "identity proof review kyc aadhaar passport photo approve reject",
+    "answer": "Manage → Residents → select the resident → identity proof. Review the submitted document and photo according to PG policy, then approve or reject with a reason. Handle identity data securely."
+  },
+  {
+    "title": "Submit payment proof",
+    "route": "rent",
+    "roles": [
+      "resident"
+    ],
+    "keywords": "upload payment proof receipt reference transaction submit",
+    "answer": "Open My rent & receipts, choose the invoice and payment option. Complete the payment to your PG owner, then submit the required reference or proof. A reported transaction is not verified until the owner confirms it."
+  },
+  {
+    "title": "Guest availability and approval",
+    "route": "shortStay",
+    "roles": [
+      "owner"
+    ],
+    "keywords": "guest approve request shared bed six beds capacity availability reserve",
+    "answer": "Manage → Short Stay Requests. Set a dedicated multi-bed room to per-bed booking, then review pending guest requests. Approval checks each requested night and reserves only the requested beds. Six beds minus one confirmed guest leaves five available."
+  },
+  {
+    "title": "Switch existing rooms to per-bed",
+    "route": "shortStay",
+    "roles": [
+      "owner"
+    ],
+    "keywords": "convert switch private room whole room all beds individual rate price",
+    "answer": "Open Manage → Short Stay → Switch to per-bed on an eligible private multi-bed room. Resolve current requests/stays and cleaning first. Confirm the rate for one bed per night, then save. Existing private booking terms are not rewritten."
+  },
+  {
+    "title": "Guest check-in and checkout",
+    "route": "shortStay",
+    "roles": [
+      "owner"
+    ],
+    "keywords": "check in checkout cancel no show guest clean ready deposit refund",
+    "answer": "Open Short Stay Requests, select a booking and use the relevant action. Record actual payments and deposit before check-in. Settle charges before checkout; then clean used beds and mark them ready. Cancellation releases the reservation. Record refunds only after the real transfer."
+  },
+  {
+    "title": "Guest stay extensions and meals",
+    "route": "shortStay",
+    "roles": [
+      "owner"
+    ],
+    "keywords": "extend extension extra nights meal upgrade guest messages approve",
+    "answer": "Open the guest booking under Short Stay Requests. Review requested extensions or meal upgrades and confirm disclosed charges. Extensions are accepted only when capacity remains available for the extra dates."
+  },
+  {
+    "title": "Publish and close meal polls",
+    "route": "mealPolls",
+    "roles": [
+      "owner"
+    ],
+    "keywords": "publish create poll deadline close prepare food headcount",
+    "answer": "Home → Food polls. Select a property, date and meal. Create the poll and choose the voting deadline in India time. Review Having, Skipping and Pending totals and close voting when appropriate."
+  },
+  {
+    "title": "Change a meal response",
+    "route": "mealPolls",
+    "roles": [
+      "resident"
+    ],
+    "keywords": "vote change having skipping breakfast lunch dinner food response",
+    "answer": "Home → Food polls → choose the date and meal. Tap Having or Skipping. You may change your saved response until the poll closes."
+  },
+  {
+    "title": "Report a maintenance issue",
+    "route": "complaints",
+    "roles": [
+      "resident"
+    ],
+    "keywords": "new complaint report issue leak electricity maintenance upload",
+    "answer": "Explore → My complaints. Use the new complaint action, describe the issue and attach evidence if needed. Track status in My complaints."
+  },
+  {
+    "title": "Update assigned maintenance",
+    "route": "complaints",
+    "roles": [
+      "staff",
+      "owner",
+      "manager"
+    ],
+    "keywords": "assign task resolve complaint progress maintenance requests resident name room bed location reporter details",
+    "answer": "Open Complaints (staff: Tasks), select a request, then review Reported by, resident name, room, bed and PG. Owners and managers can assign staff; assigned staff can update status and progress. A legacy or former resident record can have unavailable room details."
+  },
+  {
+    "title": "Account notification inbox",
+    "route": "notifications",
+    "roles": [
+      "owner",
+      "manager",
+      "resident",
+      "staff"
+    ],
+    "keywords": "read dismiss clear notification alert inbox",
+    "answer": "Tap the notification bell. Open an alert to view its linked screen. Dismiss an individual alert or clear the inbox when appropriate."
+  },
+  {
+    "title": "Property food menu management",
+    "route": "meals",
+    "roles": [
+      "owner",
+      "manager"
+    ],
+    "keywords": "create update food menu meal schedule weekly",
+    "answer": "Manage → Food menu. Select the property and update the applicable meal schedule. Food polls are separate and track meal attendance."
+  },
+  {
+    "title": "Account support tickets",
+    "route": "support",
+    "roles": [
+      "owner",
+      "manager",
+      "resident",
+      "staff"
+    ],
+    "keywords": "raise create reply support ticket issue track",
+    "answer": "Account → Help & support. Open a new ticket for an application problem, include relevant non-sensitive details and follow up in the existing ticket."
+  },
+  {
+    "title": "Update the app",
+    "route": "account",
+    "roles": [
+      "owner",
+      "manager",
+      "resident",
+      "staff"
+    ],
+    "keywords": "new version latest build update google play apple app store mandatory optional",
+    "answer": "When an update notification appears, tap Update now to open the app store. If optional, Later keeps the current build temporarily; a mandatory update must be installed to continue."
+  }
+]

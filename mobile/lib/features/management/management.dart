@@ -1,3 +1,4 @@
+import 'property_defaults.dart';
 import '../../core/email_validation.dart';
 import '../auth/phone_verification.dart';
 import '../../core/display_photo.dart';
@@ -38,7 +39,7 @@ Widget propertySelector(BuildContext context){
   @override Widget build(BuildContext context){
     final app=AppScope.of(context);
     return PageBody(title:'Your properties',
-    subtitle:'A home for every new chapter.',
+    
     refresh:app.refresh,
     children:[
       for(final p in app.rows('properties'))Surface(onTap:()=>openPage(context,
@@ -610,7 +611,7 @@ class ResidentsPage extends StatefulWidget {
         subtitle:'View documents uploaded by this resident and approve or reject',
         icon:Icons.assignment_ind_outlined,
         onTap:()=>openPage(context,'residentProofReview',id:id)),
-      if(app.profile['role']=='owner'&&r['is_active']!=false)FeatureTile(title:'Private message',subtitle:'Chat privately with this resident',icon:Icons.chat_outlined,onTap:()=>openPage(context,'privateChat',id:id)),
+      if(app.profile['role']=='owner'&&r['is_active']!=false)FeatureTile(title:'Private message',icon:Icons.chat_outlined,onTap:()=>openPage(context,'privateChat',id:id)),
       if(app.profile['role']=='owner'&&r['is_active']!=false)FeatureTile(title:'Reissue temporary login',
         subtitle:'Generate new one-time resident access details',icon:Icons.lock_reset,
         onTap:()async{
@@ -636,7 +637,7 @@ class ResidentsPage extends StatefulWidget {
       title:Text('${i['period']} · ${inr(i['amount'])}'),
       subtitle:Text('Due ${i['due_date']} · Balance ${inr(i['outstanding'])}'))),
       FeatureTile(title:'Send rent reminder',
-      subtitle:'In-app notification to this resident',
+      
       icon:Icons.notifications_outlined,
       onTap:()=>perform(context,
       ()=>app.mutate('/v3/reminders/$id'),
@@ -654,7 +655,7 @@ class ResidentsPage extends StatefulWidget {
   @override Widget build(BuildContext context){
     final app=AppScope.of(context);
     return PageBody(title:'Team & staff',
-    subtitle:'People who keep things running.',
+    
     children:[
       propertySelector(context),
       for(final s in app.rows('staff').where((r)=>app.propertyId==null ||
@@ -824,17 +825,26 @@ class _OwnerInviteResidentPageState extends State<OwnerInviteResidentPage> {
   final name=TextEditingController(),email=TextEditingController(),phone=TextEditingController(),rent=TextEditingController(text:'0');
   final rentStart=TextEditingController();
   bool autoMonthlyRent=false;
-  int propertyId=0,bed=0,rentDueDay=1;String room='';bool busy=false;String? error;
+  int propertyId=-1,bed=0,rentDueDay=1;String room='';bool busy=false;String? error;
   bool _propertyInitialized=false;
   @override void didChangeDependencies(){
     super.didChangeDependencies();
-    if(!_propertyInitialized){final app=AppScope.of(context);final active=app.rows('properties').where((p)=>p['archived']!=true).toList();propertyId=active.any((p)=>p['id']==app.propertyId)?app.propertyId!:(active.isEmpty?0:active.first['id'] as int);_propertyInitialized=true;}
+    if(!_propertyInitialized){final app=AppScope.of(context);final first=firstCreationProperty(app.rows('properties'));if(first!=null){propertyId=first;_propertyInitialized=true;}}
   }
   @override void dispose(){name.dispose();email.dispose();phone.dispose();rent.dispose();rentStart.dispose();super.dispose();}
   Future<void> submit() async {
     if(busy||!form.currentState!.validate())return;
-    setState(()=>busy=true);
     final app=AppScope.of(context);
+    if(!activeCreationProperties(app.rows('properties')).any((p)=>p['id']==propertyId)){
+      setState(()=>error='Select an active PG property.');
+      return;
+    }
+    final selectedRooms=app.rows('rooms').where((r)=>(r['property_id']??0)==propertyId&&r['name']==room).toList();
+    if(room.isNotEmpty&&(selectedRooms.isEmpty||bed<0||bed>(selectedRooms.first['beds'] as num).toInt())||room.isEmpty&&bed!=0){
+      setState(()=>error='Room or bed availability has changed. Select the room and bed again.');
+      return;
+    }
+    setState(()=>busy=true);
     try{
       final data=await app.api.request('/v3/residents/invite',method:'POST',body:{'name':name.text.trim(),'email':email.text.trim(),
         'phone':phone.text.trim(),'monthly_rent':rent.text.trim(),'rent_due_day':rentDueDay,
@@ -846,12 +856,12 @@ class _OwnerInviteResidentPageState extends State<OwnerInviteResidentPage> {
   }
   @override Widget build(BuildContext context){
     final app=AppScope.of(context);
-    final properties=app.rows('properties').where((p)=>p['archived']!=true).toList();
+    final properties=activeCreationProperties(app.rows('properties'));
     if(properties.isEmpty)return const PageBody(title:'Create resident account',children:[EmptyState('Add an active PG property before inviting a resident.')]);
     final rooms=app.rows('rooms').where((r)=>(r['property_id']??0)==propertyId).toList();
     final matching=rooms.where((r)=>r['name']==room).toList();
     final capacity=matching.isEmpty?0:(matching.first['beds'] as num).toInt();
-    return PageBody(title:'Create resident account',subtitle:'Create a login for your resident.',children:[
+    return PageBody(title:'Create resident account',children:[
       Surface(child:Form(key:form,child:Column(children:[
         TextFormField(controller:name,decoration:const InputDecoration(labelText:'Resident full name'),validator:(v)=>(v??'').trim().length<2?'Enter a name':null),
         const SizedBox(height:12),
@@ -901,19 +911,21 @@ class _OwnerInviteResidentPageState extends State<OwnerInviteResidentPage> {
         const SizedBox(height:12),
         DropdownButtonFormField<int>(initialValue:rentDueDay,decoration:const InputDecoration(labelText:'Monthly rent due day'),items:[for(var day=1;day<=31;day++)DropdownMenuItem(value:day,child:Text('Day $day'))],onChanged:busy?null:(v)=>setState(()=>rentDueDay=v??1)),
         const SizedBox(height:12),
-        DropdownButtonFormField<int>(isExpanded:true,initialValue:properties.any((p)=>p['id']==propertyId)?propertyId:null,validator:(v)=>v==null?'Select a PG property':null,
+        if(properties.length==1&&properties.first['id']==propertyId)
+          ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.apartment_outlined),title:Text('${properties.first['name']}'),subtitle:const Text('PG property'))
+        else DropdownButtonFormField<int>(key:ValueKey('invite-property-$propertyId'),isExpanded:true,initialValue:properties.any((p)=>p['id']==propertyId)?propertyId:null,validator:(v)=>v==null?'Select a PG property':null,
           decoration:const InputDecoration(labelText:'PG property'),
           items:properties.map((p)=>DropdownMenuItem<int>(value:(p['id'] as num).toInt(),child:Text('${p['name']}',overflow:TextOverflow.ellipsis))).toList(),
-          onChanged:(v)=>setState((){propertyId=v??0;room='';bed=0;})),
+          onChanged:busy?null:(v)=>setState((){propertyId=v??-1;room='';bed=0;})),
         const SizedBox(height:12),
-        DropdownButtonFormField<String>(isExpanded:true,initialValue:room,
+        DropdownButtonFormField<String>(key:ValueKey('invite-room-$propertyId'),isExpanded:true,initialValue:rooms.any((r)=>r['name']==room)?room:'',
           decoration:const InputDecoration(labelText:'Room (optional)'),
           items:[const DropdownMenuItem(value:'',child:Text('Assign later')),
             for(final r in rooms)DropdownMenuItem(value:'${r['name']}',child:Text('${r['name']}'))],
-          onChanged:(v)=>setState((){room=v??'';bed=0;})),
+          onChanged:busy?null:(v)=>setState((){room=v??'';bed=0;})),
         if(room.isNotEmpty)...[
           const SizedBox(height:12),
-          DropdownButtonFormField<int>(initialValue:bed,decoration:const InputDecoration(labelText:'Bed number'),
+          DropdownButtonFormField<int>(key:ValueKey('invite-bed-$propertyId-$room'),initialValue:bed<=capacity?bed:0,decoration:const InputDecoration(labelText:'Bed number'),
             items:[const DropdownMenuItem(value:0,child:Text('Assign later')),
               for(var i=1;i<=capacity;i++)DropdownMenuItem(value:i,child:Text('Bed $i'))],onChanged:(v)=>setState(()=>bed=v??0)),
         ],

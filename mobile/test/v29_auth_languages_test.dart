@@ -80,7 +80,7 @@ void main() {
     ));
     expect(find.byType(LanguagePicker), findsNothing);
     expect(find.text('உங்கள் கணக்கை உருவாக்குங்கள்'), findsOneWidget);
-    expect(find.byType(TextFormField), findsNWidgets(6));
+    expect(find.byType(TextFormField), findsNWidgets(5));
     expect(tester.takeException(), isNull);
   });
 }

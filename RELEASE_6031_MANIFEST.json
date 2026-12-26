@@ -1,0 +1,97 @@
+{
+  "release": 6031,
+  "version": "1.0.8",
+  "base_release": 6030,
+  "base_archive": "StaySync_Manage_Release_6030_Complete_Source.zip",
+  "base_archive_sha256": "88cbf567e00fc18c0a3e7823a565a35579af5c502df3963227f03d05ca1c3568",
+  "updated_files": [
+    "backend/.env.example",
+    "backend/copilot.py",
+    "backend/copilot_knowledge.json",
+    "codemagic.yaml",
+    "mobile/lib/app/router.dart",
+    "mobile/lib/core/design.dart",
+    "mobile/lib/features/dashboard/copilot_page.dart",
+    "mobile/lib/features/dashboard/dashboard.dart",
+    "mobile/pubspec.yaml"
+  ],
+  "new_files": [
+    "AI_CONFIGURATION_6031.md",
+    "QA_6031.md",
+    "RELEASE_6031.md",
+    "RELEASE_6031_MANIFEST.json",
+    "backend/tests/test_release_6031.py",
+    "mobile/lib/features/dashboard/floating_ai.dart",
+    "mobile/test/release_6031_test.dart",
+    "scripts/qa_copilot_model.py"
+  ],
+  "deleted_files": [],
+  "checksums": {
+    "backend/.env.example": {
+      "base_sha256": "f7826b327baef757d4c619f535ecf4b8fee8b530939ec18b38332d79aaf69757",
+      "incoming_sha256": "5fe6f7d000e658b817fb0405065f100dea4ac115557cfabb1b5bfc61d7ff1735"
+    },
+    "backend/copilot.py": {
+      "base_sha256": "bb1020fddab68034ee96d4b4c41022c32107d6316d09c26669c53e1835362346",
+      "incoming_sha256": "d81453ce3bb725088b6856c8c6cfcb17294392355e42be85dd39eed93ba787c7"
+    },
+    "backend/copilot_knowledge.json": {
+      "base_sha256": "09e1f25c7a54415d976ccc5ba29fca0b0f04461a63e01e6fd02be788d3f86294",
+      "incoming_sha256": "ee49693a0b5e0450580c426dd23b26443757d48cabc59f8b5e82d0b87a0a89de"
+    },
+    "codemagic.yaml": {
+      "base_sha256": "2c4135f0969fbbcd60b5bc07c665e743fa30d4fb00c70f56c738cf8ff49cbe3a",
+      "incoming_sha256": "c73908be54feb8e3514f5a30bdf11427acfa591ca3f1be967ed9889b0bd52bf6"
+    },
+    "mobile/lib/app/router.dart": {
+      "base_sha256": "105b5e3e589999e0ed22a5749e2c1b6a064c62caab3b7a1fd2949492b5fe9df2",
+      "incoming_sha256": "856d981e5d4f53c26916bb1e4386d0a30fb5c514231d31d757e7420efd00b121"
+    },
+    "mobile/lib/core/design.dart": {
+      "base_sha256": "22c713f1d2cfbd0685f8b0712486851ef6170deec602f0c4d6282405c2ef124c",
+      "incoming_sha256": "973057bf72aea5643453fa301a2b0da883bc546af55e569642f3c0c66c879756"
+    },
+    "mobile/lib/features/dashboard/copilot_page.dart": {
+      "base_sha256": "f7ccd2073283b4c6c1d4a2a7b44bb8c6b7558e1f62e08ea0a1d21d0bb81181df",
+      "incoming_sha256": "1be80f8c0f7c866d848f70772448fc19d06a21bbe4f7831a594f76a3f93e6a0b"
+    },
+    "mobile/lib/features/dashboard/dashboard.dart": {
+      "base_sha256": "50dbbc07896a2c83a19b20647e9c9ebcfb1e4b2aec444b0b59cb25f4f4f40eab",
+      "incoming_sha256": "cd8535e998ee5af74e9be7bb354caef2afe8e6ebc39b209c385677e5be9733c5"
+    },
+    "mobile/pubspec.yaml": {
+      "base_sha256": "db1489f75949265b9ce0fdf1ae2abec31b2cc2b5c2a703a64ef93bccc847987d",
+      "incoming_sha256": "46f97e9c91485bd3a7b1e215d16a05a65bc0f8d7e79103924892aa8e18c62b4b"
+    },
+    "AI_CONFIGURATION_6031.md": {
+      "base_sha256": null,
+      "incoming_sha256": "03202ae90fc328ac3b8675bac69951f157377f7c78a1d051d26168fc296b3610"
+    },
+    "QA_6031.md": {
+      "base_sha256": null,
+      "incoming_sha256": "7e03165e7f539152cea0f683d696bb9680d5eadff1829db18701d24730acfe62"
+    },
+    "RELEASE_6031.md": {
+      "base_sha256": null,
+      "incoming_sha256": "c2bfb980d060204d26f65b2c6e5c7c4a733da5340d1421e29dfa5439dfc0e068"
+    },
+    "backend/tests/test_release_6031.py": {
+      "base_sha256": null,
+      "incoming_sha256": "e1739fbd200631672b906742c72cf0c60d4cf08aded3e111f130bb924303c6cb"
+    },
+    "mobile/lib/features/dashboard/floating_ai.dart": {
+      "base_sha256": null,
+      "incoming_sha256": "0760ef533a02d25bff84a8dbd6a7f74c427f6934b77bf53f157dc98e86bc0971"
+    },
+    "mobile/test/release_6031_test.dart": {
+      "base_sha256": null,
+      "incoming_sha256": "05b56b714452d20aca1321f75b5a3cba1dbd54c3a6c2fa12df7dcd4978964bd3"
+    },
+    "scripts/qa_copilot_model.py": {
+      "base_sha256": null,
+      "incoming_sha256": "eb8d654a7cfae890cc6e9f66352402470f403884d9522ee98227b978bd13ca54"
+    }
+  },
+  "base_file_count": 451,
+  "manifest_hash_note": "Manifest does not contain its own digest."
+}

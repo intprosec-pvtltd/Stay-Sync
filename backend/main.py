@@ -126,6 +126,12 @@ def _platform_user_enabled(session, user_id):
  row = session.execute(_select(table.c.is_active).where(table.c.user_id == user_id)).first()
  return bool(row[0]) if row is not None else True
 
+def property_setup_pending(session,user):
+ if user.role!='owner' or 'meta' not in globals():return False
+ if not meta(session,user.tenant_id,'property_setup_required',user.id).get('required'):return False
+ p=meta(session,user.tenant_id,'primary_property',0)
+ return p.get('floor_count') is None or len(str(p.get('city','')).strip())<2 or len(str(p.get('address','')).strip())<5
+
 def current(request:Request,authorization:Optional[str]=Header(None),session:Session=Depends(db)):
  if not authorization or not authorization.startswith('Bearer '):raise HTTPException(401,'Login required')
  try: payload=jwt.decode(authorization[7:],SECRET,algorithms=['HS256']); user=session.get(User,int(payload['sub']))
@@ -143,6 +149,9 @@ def current(request:Request,authorization:Optional[str]=Header(None),session:Ses
    allowed=path in ('/api/v3/state','/api/v3/logout','/api/v3/session/renew','/api/v3/login-status','/api/v3/password','/api/me','/api/v3/profile') or path.startswith('/api/identity/')
    if not allowed and identity_progress(session,user)['needs_submission']:
     raise HTTPException(403,'Submit your photograph and identity proof before using the app.')
+  if property_setup_pending(session,user):
+   allowed={'/api/v3/state','/api/v3/login-status','/api/v3/property-onboarding','/api/v3/logout','/api/v3/session/renew','/api/v3/push-tokens','/api/v3/push-permission','/api/trial/me'}
+   if request.url.path not in allowed:raise HTTPException(403,'Complete your PG property setup before using the workspace.')
  return user
 def role(u,*roles):
  if u.role not in roles:raise HTTPException(403,'Insufficient permission')
@@ -205,10 +214,16 @@ def tickets(u:User=Depends(current),session:Session=Depends(db)):
  query=select(Ticket).where(Ticket.tenant_id==u.tenant_id)
  if u.role=='resident':query=query.where(Ticket.resident_id==u.id)
  if u.role=='staff':query=query.where(Ticket.assigned_to==u.id)
- return [{'id':t.id,'resident_id':t.resident_id,'category':t.category,'description':t.description,'status':t.status,'assigned_to':t.assigned_to} for t in session.scalars(query.order_by(Ticket.id.desc())).all()]
+ from v3_api import complaint_out
+ return [complaint_out(session,u,t) for t in session.scalars(query.order_by(Ticket.id.desc())).all()]
 @app.post('/api/tickets',status_code=201)
 def ticket_create(data:NewTicket,u:User=Depends(current),session:Session=Depends(db)):
- role(u,'resident');t=Ticket(tenant_id=u.tenant_id,resident_id=u.id,**data.model_dump());session.add(t);session.commit();return {'id':t.id}
+ role(u,'resident');t=Ticket(tenant_id=u.tenant_id,resident_id=u.id,**data.model_dump());session.add(t);session.flush()
+ from v3_api import complaint_location,put,iso,now,alert,property_name
+ location=complaint_location(session,u);pid=location['property_id']
+ put(session,u.tenant_id,'ticket_meta',t.id,{**location,'history':[{'status':'submitted','note':'Complaint submitted','at':iso(now())}]})
+ alert(session,u,'New complaint',f'{property_name(session,u,pid)} · Complaint #{t.id} · {t.category}','complaints',audience='owners',property_id=pid,entity_id=t.id)
+ session.commit();return {'id':t.id}
 @app.patch('/api/tickets/{ticket_id}')
 def ticket_update(ticket_id:int,data:TicketUpdate,u:User=Depends(current),session:Session=Depends(db)):
  role(u,'owner','manager','staff');t=tenant_get(session,Ticket,ticket_id,u.tenant_id)
@@ -436,4 +451,26 @@ Base.metadata.create_all(engine)
 
 from explore_bridge import router as explore_bridge_router
 app.include_router(explore_bridge_router)
+from app_release import router as app_release_router
+from copilot import router as copilot_router, history_cleanup_worker
+app.include_router(app_release_router)
+app.include_router(copilot_router)
 Base.metadata.create_all(engine)
+
+
+@app.on_event('startup')
+async def start_copilot_history_cleanup():
+    import asyncio
+    app.state.copilot_history_task = asyncio.create_task(history_cleanup_worker())
+
+
+@app.on_event('shutdown')
+async def stop_copilot_history_cleanup():
+    import asyncio
+    task = getattr(app.state, 'copilot_history_task', None)
+    if task:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass

@@ -15,7 +15,7 @@ router = APIRouter(tags=['Account erasure'])
 
 # Only empty, pure access/assignment data is safe to delete with an account.
 _SAFE_ROWS = {'platform_user_access', 'platform_resident_assignments',
-              'platform_billing_exclusions', 'staysync_push_devices', 'staysync_verified_phones', 'staysync_phone_reset_grants'}
+              'platform_billing_exclusions', 'staysync_push_devices', 'staysync_verified_phones', 'staysync_phone_reset_grants', 'staysync_copilot_threads'}
 # These documents store account-local preferences/metadata, not content history.
 _SAFE_DOCUMENT_KINDS = {'profile', 'onboarding', 'resident_meta', 'security', 'staff_meta', 'app_feedback', 'legal_acceptance'}
 
@@ -209,6 +209,21 @@ def remove_linked_resident(session, user, confirm_email):
             PushDelivery.device_id == device.id
         ))
         session.delete(device)
+
+    # AI chat is account-local ephemeral data, not financial history.
+    from copilot import CopilotThread
+    session.execute(delete(CopilotThread).where(
+        CopilotThread.user_id == user.id, CopilotThread.tenant_id == user.tenant_id))
+
+    # Location snapshots are unnecessary after resident erasure. Keep complaint
+    # history and property association, but remove the former room/bed identity.
+    from main import Ticket
+    ticket_ids=[str(v) for v in session.scalars(select(Ticket.id).where(
+        Ticket.tenant_id==user.tenant_id,Ticket.resident_id==user.id))]
+    if ticket_ids:
+        for document in session.scalars(select(Document).where(Document.tenant_id==user.tenant_id,
+            Document.kind=='ticket_meta',Document.key.in_(ticket_ids))):
+            document.payload={k:v for k,v in document.payload.items() if k not in ('reported_room','reported_bed')}
 
     # Retain the user ID for existing financial and audit references.
     from uuid import uuid4

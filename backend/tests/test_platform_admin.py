@@ -56,15 +56,17 @@ def test_platform_admin_isolated_and_billing(tmp_path, monkeypatch):
     assert properties_by_id[p1.json()['id']]['residents']==1
     assert properties_by_id[p2.json()['id']]['beds']==3
     assert properties_by_id[p2.json()['id']]['residents']==0
-    assert detail['subscription']['estimated_monthly']=='29.00'
+    assert detail['subscription']['estimated_monthly']=='68.44'
     assert c.put(f'/api/platform/owners/{tid}/subscription',headers=auth,json={'price_per_resident':'29.00','status':'active','trial_until':'','billing_notes':'launch offer'}).status_code==200
     active=c.get(f'/api/platform/owners/{tid}',headers=auth).json()['subscription']
     assert active['effective_status']=='paid' and 'paid_until' in active
+    from test_direct_upi import config,profile
+    main.subscription_store.save_setting('qa','tax',config());main.subscription_store.save_profile(str(tid),profile())
     i=c.post(f'/api/platform/owners/{tid}/invoices',headers=auth,json={'period':'2026-11'})
     assert i.status_code==201,i.text
-    assert i.json()['amount_cents']==2900 and i.json()['residents']==1
+    assert i.json()['amount_cents']==6844 and i.json()['residents']==1
     assert c.post(f'/api/platform/owners/{tid}/invoices',headers=auth,json={'period':'2026-11'}).status_code==409
-    assert c.get('/api/platform/overview',headers=auth).json()['invoiced_total']=='29.00'
+    assert c.get('/api/platform/overview',headers=auth).json()['invoiced_total']=='68.44'
     # Newly created temporary credentials must have a future expiry.
     from v3_api import meta as v3_meta
     from datetime import datetime, timezone

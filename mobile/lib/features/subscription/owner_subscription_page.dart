@@ -85,6 +85,31 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
  Future<void> startTrial()=>run(() async {await call('/trial/start',post:true);await fetch();});
  Future<void> selectTerm(int n)=>run(() async {final q=await call('/me/quote?months=$n');if(mounted)setState((){months=n;quote=q;});});
  String money(dynamic paise)=>paise is num?'₹${(paise/100).toStringAsFixed(2)}':'—';
+ // Server-provided split amounts are reused for quotes and issued snapshots.
+ Widget chargeLines(Map value,{bool total=false}){
+  final term=value['months']??1;
+  String formula(String kind,String rate)=>"${value[kind]} × ${money(value[rate])}${term==1?'':' × $term months'}";
+  Widget line(String title,dynamic amount)=>Padding(
+   padding:const EdgeInsets.symmetric(vertical:4),
+   child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Expanded(child:Text(title)),const SizedBox(width:12),
+    Text(money(amount),style:const TextStyle(fontWeight:FontWeight.w600)),
+   ]),
+  );
+  return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+   if(value['owner_charge_cents']!=null&&value['resident_charge_cents']!=null)...[
+    line("Owners (${formula('owners','owner_rate_cents')})",value['owner_charge_cents']),
+    line("Residents (${formula('residents','resident_rate_cents')})",value['resident_charge_cents']),
+   ],
+   if((value['discount_cents'] as num? ?? 0)>0)...[
+    line('Gross subtotal',value['gross_cents']),
+    line('Approved discount',-(value['discount_cents'] as num)),
+   ],
+   line('Subtotal before GST',value['subtotal_cents']),
+   line('GST (18%)',value['gst_cents']),
+   if(total)...[const Divider(),line('Total including GST',value['amount_cents'])],
+  ]);
+ }
  String label(int n)=>n==1?'Monthly':n==3?'Quarterly':'Annual';
  String status(dynamic value)=>switch('$value'){'paid'=>'Paid','pending'=>'Under review','approved'=>'Verified','rejected'=>'Not verified','unpaid'=>'Payment due',_=> '$value'.replaceAll('_',' ')};
  Widget card(Widget child)=>Card(elevation:0,margin:const EdgeInsets.only(bottom:12),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:BorderSide(color:Theme.of(context).colorScheme.outlineVariant)),child:Padding(padding:const EdgeInsets.all(18),child:child));
@@ -103,8 +128,8 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
  }
  Future<void> createInvoice() async {
   final q=quote;final period=data?['current_period'];
-  if(q==null||q['amount_cents'] is! int||q['amount_cents']<=0||period==null)return;
-  final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Confirm subscription'),content:Text('${label(months)} plan\n${data?['billable_residents']} residents\nTotal payable: ${money(q['amount_cents'])}\nManual renewal. No automatic debit.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Continue'))]));
+  if(q==null||q['supplier_required']==true||q['profile_required']==true||q['amount_cents'] is! int||q['amount_cents']<=0||period==null)return;
+  final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Confirm subscription'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${label(months)} plan'),const SizedBox(height:8),chargeLines(q,total:true),const SizedBox(height:8),const Text('Manual renewal. No automatic debit.')])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Continue'))]));
   if(confirm!=true||!mounted)return;
   await run(() async {final i=await call('/me/invoice/$period?months=$months&expected_amount_cents=${q['amount_cents']}',post:true);await fetch();if(data?['upi']?['enabled']==true&&i['status']!='paid'){final id='${i['id']}';final o=await call('/me/direct-order/$id',post:true);if(mounted)setState((){invoiceId=id;order=o;utr.clear();proof=null;});}});
  }
@@ -124,6 +149,7 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
   return card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
    Row(children:[Expanded(child:Text('${i['period']}${end==i['period']?'':' – $end'}',style:const TextStyle(fontWeight:FontWeight.w700))),Chip(label:Text(pending?'Under review':status(i['status'])))]),
    Text(money(i['amount_cents']),style:Theme.of(context).textTheme.headlineSmall),
+   if(i['tax_snapshot'] is Map&&i['tax_snapshot']['owner_charge_cents']!=null)chargeLines(i['tax_snapshot'] as Map),
    if(i['tax_snapshot']!=null)TextButton.icon(onPressed:busy?null:()=>document(id),icon:const Icon(Icons.download_outlined),label:const Text('Download invoice')),
    if(pending)const Text('We are verifying your payment. Please do not pay again.') else if(!paid)...[
     if(data?['upi']?['enabled']==true&&invoiceId!=id)FilledButton(onPressed:busy?null:()=>checkout(id),child:const Text('Pay now')) else if(data?['upi']?['enabled']!=true)const Text('Corporate UPI is not enabled. Ask Stay Sync support to enable the subscription payment account.'),
@@ -166,7 +192,7 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
          'paid_expired'||'trial_expired'=>'Expired','suspended'=>'Suspended',
          _=>'Not subscribed',
         })),
-        Text("${d['billable_residents']??0} billable residents"),
+        Text("${d['billable_users']??0} billable people"),
         if(entitlement?['paid_until']!=null)Text("Access until ${entitlement!['paid_until']}"),
         if(state=='trial_active')Text("${entitlement?['days_remaining']??0} trial days remaining"),
         if(state=='pending')FilledButton(onPressed:busy?null:startTrial,child:const Text('Start free trial')),
@@ -191,7 +217,7 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
 
  @override Widget build(BuildContext context){
   if (_iosStatusOnly) return _iosSubscriptionStatus(context);
-  final d=data;final q=quote;final theme=Theme.of(context);final invoices=(d?['invoices'] as List?)??[];final payments=(d?['payments'] as List?)??[];final plans=(d?['plans'] as List?)??[];final count=(d?['billable_residents'] as num?)?.toInt()??0;final period=d?['current_period'];final legacy=d?['legacy_invoice'] as Map?;final entitlement=d?['entitlement'] as Map?;final state=entitlement?['status'];
+  final d=data;final q=quote;final theme=Theme.of(context);final invoices=(d?['invoices'] as List?)??[];final payments=(d?['payments'] as List?)??[];final plans=(d?['plans'] as List?)??[];final count=(d?['billable_users'] as num?)?.toInt()??0;final period=d?['current_period'];final legacy=d?['legacy_invoice'] as Map?;final entitlement=d?['entitlement'] as Map?;final state=entitlement?['status'];
   final currentBills=invoices.where((i)=>'${i['id']}'==invoiceId&&order!=null&&i['status']=='unpaid'&&!payments.any((p)=>'${p['invoice_id']}'==invoiceId&&p['status']=='pending')).toList();
   final account=(d?['upi'] as Map?)??{};
   final covered=d?['current_covered']==true||invoices.any((i)=>i['period']==period)||legacy?['period']==period;
@@ -202,9 +228,9 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
     Text('Your plan',style:theme.textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.bold)),const SizedBox(height:10),
     card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
      Row(children:[Expanded(child:Text('${count==0?'Stay Sync Manage':plan?['name']??'Stay Sync Manage'}',style:theme.textTheme.titleLarge?.copyWith(fontWeight:FontWeight.bold))),if(state!=null)Chip(label:Text(switch(state){'paid'=>'Active','trial_active'=>'Free trial','paid_expired'||'trial_expired'=>'Expired','suspended'=>'Suspended',_=>'Not subscribed'}))]),
-     Text('$count billable residents'),if(entitlement?['paid_until']!=null)Text('Access until ${entitlement!['paid_until']}'),if(state=='trial_active')Text('${entitlement?['days_remaining']} trial days remaining'),
-     const SizedBox(height:16),Text(plan?['rate_cents']==null?'Custom pricing':'${money(plan?['rate_cents'])} / resident',style:theme.textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800)),const Text('Per month'),
-     if(count==0)const Text('Starting rate. No billable residents; nothing to pay right now.') else if(q?['custom_required']==true)const Text('Contact support for a custom quotation.'),
+     Text("$count billable people · ${d['billable_owners']??0} owners + ${d['billable_residents']??0} residents"),if(entitlement?['paid_until']!=null)Text('Access until ${entitlement!['paid_until']}'),if(state=='trial_active')Text('${entitlement?['days_remaining']} trial days remaining'),
+     const SizedBox(height:16),Text(plan?['rate_cents']==null?'Custom pricing':'${money(plan?['rate_cents'])} / person',style:theme.textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800)),const Text('Per month + 18% GST'),
+     if(count==0)const Text('Starting rate. No billable people; nothing to pay right now.') else if(q?['custom_required']==true)const Text('Contact support for a custom quotation.'),
     ])),
     TextButton.icon(onPressed:busy?null:editBilling,icon:const Icon(Icons.receipt_long_outlined),label:const Text('Billing details')),
     Text('Subscription payment',style:theme.textTheme.titleLarge?.copyWith(fontWeight:FontWeight.bold)),
@@ -222,10 +248,15 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
       const Text('Account reference only. Use the QR with the issued invoice amount when payment is due.'),
     ])),
     if(state=='pending')card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Try Stay Sync free for ${entitlement?['trial_days']??15} days',style:theme.textTheme.titleMedium),const Text('One trial per organization. No automatic debit.'),FilledButton(onPressed:busy?null:startTrial,child:const Text('Start free trial'))])),
+    if((covered||state=='suspended')&&count>0&&d['estimate'] is Map)card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     Text('Projected monthly charge',style:theme.textTheme.titleMedium),
+     chargeLines(d['estimate'] as Map,total:true),const Text('Estimate only · not an issued bill'),
+    ])),
     if(!covered&&count>0&&state!='suspended'&&q?['custom_required']!=true)card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
      Text('Choose billing period',style:theme.textTheme.titleMedium?.copyWith(fontWeight:FontWeight.bold)),const SizedBox(height:10),
      Wrap(spacing:8,children:[for(final n in [1,3,12])ChoiceChip(label:Text(label(n)),selected:months==n,onSelected:busy?null:(_)=>selectTerm(n))]),const SizedBox(height:12),
-     if(q?['profile_required']==true)...[const Text('Add billing details to see your final total.'),FilledButton(onPressed:busy?null:editBilling,child:const Text('Continue'))]else...[Text('Total payable',style:theme.textTheme.bodySmall),Text(money(q?['amount_cents']),style:theme.textTheme.headlineMedium?.copyWith(fontWeight:FontWeight.w800)),const Text('Manual renewal · no automatic debit'),const SizedBox(height:10),SizedBox(width:double.infinity,child:FilledButton(onPressed:busy||q?['amount_cents']==null||q?['amount_cents']==0?null:createInvoice,child:const Text('Continue to payment')))],
+     if(q!=null)...[chargeLines(q),if(q['profile_required']==true||q['supplier_required']==true)Text("Estimated total ${money(q['amount_cents'])}")],
+     if(q?['supplier_required']==true)const Text('Contact support: supplier tax registration is not configured.') else if(q?['profile_required']==true)...[const Text('Add billing details before issuing an invoice.'),FilledButton(onPressed:busy?null:editBilling,child:const Text('Continue'))]else...[Text('Total payable',style:theme.textTheme.bodySmall),Text(money(q?['amount_cents']),style:theme.textTheme.headlineMedium?.copyWith(fontWeight:FontWeight.w800)),const Text('Manual renewal · no automatic debit'),const SizedBox(height:10),SizedBox(width:double.infinity,child:FilledButton(onPressed:busy||q?['amount_cents']==null||q?['amount_cents']==0?null:createInvoice,child:const Text('Continue to payment')))],
     ])),
     Text(currentBills.isNotEmpty?'Other invoices':'Billing history',style:theme.textTheme.titleLarge?.copyWith(fontWeight:FontWeight.bold)),const SizedBox(height:8),
     if(invoices.isEmpty&&legacy==null)card(const Text('No invoices yet.')),
@@ -233,7 +264,7 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
     for(final i in invoices.where((i)=>!currentBills.contains(i)))bill(i as Map,payments),
     if(payments.isNotEmpty)card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Payment activity',style:TextStyle(fontWeight:FontWeight.bold)),for(final p in payments)ListTile(contentPadding:EdgeInsets.zero,title:Text(status(p['status'])),subtitle:Text('${p['submitted_at']??''}'))])),
     Text('Compare plans',style:theme.textTheme.titleLarge?.copyWith(fontWeight:FontWeight.bold)),const SizedBox(height:8),
-    for(final p in plans)card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Row(children:[Expanded(child:Text('${p['name']}',style:theme.textTheme.titleMedium?.copyWith(fontWeight:FontWeight.bold))),if(p['id']==plan?['id']&&count>0)const Chip(label:Text('Your tier'))]),Text(p['max_residents']==null?'${p['min_residents']}+ residents':'${p['min_residents']}–${p['max_residents']} residents'),const SizedBox(height:6),Text(p['rate_cents']==null?'Contact sales':'${money(p['rate_cents'])} / resident / month',style:theme.textTheme.titleMedium),const Text('All included Manage features')])),
+    for(final p in plans)card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Row(children:[Expanded(child:Text('${p['name']}',style:theme.textTheme.titleMedium?.copyWith(fontWeight:FontWeight.bold))),if(p['id']==plan?['id']&&count>0)const Chip(label:Text('Your tier'))]),Text(p['max_residents']==null?'${p['min_residents']}+ people':'${p['min_residents']}–${p['max_residents']} people'),const SizedBox(height:6),Text(p['rate_cents']==null?'Contact sales':'${money(p['rate_cents'])} / person / month',style:theme.textTheme.titleMedium),const Text('All included Manage features')])),
     if(plans.isNotEmpty)card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Included in every plan',style:theme.textTheme.titleMedium?.copyWith(fontWeight:FontWeight.bold)),for(final f in (plans.first['features'] as List? ?? []))Padding(padding:const EdgeInsets.only(top:8),child:Row(children:[Icon(Icons.check_circle_outline,size:18,color:theme.colorScheme.primary),const SizedBox(width:8),Expanded(child:Text('$f'))]))])),
     Text(d['pricing']?['tax_enabled']==true?(d['pricing']?['prices_include_tax']==true?'Displayed rates include applicable taxes.':'Applicable taxes are added at checkout.'):'Final payable amount is shown before payment.',style:const TextStyle(fontSize:12)),const SizedBox(height:14),
    ],if(busy)const Center(child:Padding(padding:EdgeInsets.all(12),child:CircularProgressIndicator()))

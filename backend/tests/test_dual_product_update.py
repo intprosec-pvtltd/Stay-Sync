@@ -43,10 +43,13 @@ def test_bridge_session_and_direct_upi(monkeypatch):
     with SessionLocal.begin() as s:s.add(AdminUser(email=marker+'a@example.test',name='QA Admin',password_hash=passwords.hash(pw)))
     admin={'Authorization':'Bearer '+call('POST','/api/platform/auth/login',json={'email':marker+'a@example.test','password':pw})['access_token']}
     base='/api/owner-subscriptions';call('PUT',base+'/admin/direct-upi',200,admin,json={'upi_id':'qa@example','payee':'QA only','enabled':True})
+    from test_direct_upi import config,profile
+    call('PUT',base+'/admin/tax',200,admin,json=config())
+    call('POST',base+'/me/billing-profile',200,auth,json=profile())
     period=call('GET',base+'/me',200,auth)['current_period']
     invoice=call('POST',base+'/me/invoice/'+period+'?months=3',200,auth)
     order=call('POST',base+'/me/direct-order/'+invoice['id'],200,auth)
-    assert order['amount_cents']==8700 and order['upi_uri'].startswith('upi://pay?')
+    assert order['amount_cents']==20532 and order['upi_uri'].startswith('upi://pay?')
     assert call('POST',base+'/me/direct-order/'+invoice['id'],200,auth)['reference']==order['reference']
     payment=call('POST',base+'/me/direct-payment',200,auth,json={'invoice_id':invoice['id'],'utr':'QAUTR123456'})
     assert payment['status']=='pending' and call('GET',base+'/me',200,auth)['invoices'][0]['status']=='unpaid'

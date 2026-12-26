@@ -27,15 +27,25 @@ import direct_upi as direct
 
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_QR_BYTES = 2 * 1024 * 1024
-FIXED_RESIDENT_RATE_CENTS = 2900  # Legacy compatibility only; new quotes use resident slabs.
+FIXED_OWNER_RATE_CENTS = 2900
+FIXED_RESIDENT_RATE_CENTS = 2900
 GST_BASIS_POINTS = 1800
 
-def calculate_invoice(residents: int, owners: int=0, gst_basis_points: int=0) -> dict:
-    """Default estimate for legacy display only. Authoritative checkout uses stored settings."""
-    rate=direct.resident_rate(residents)
-    subtotal=residents*(rate or 0)
+def calculate_invoice(residents: int, owners: int=0, gst_basis_points: int=GST_BASIS_POINTS) -> dict:
+    """Fixed subscription base for each active, eligible person; paise only."""
+    if not all(isinstance(n,int) and n>=0 for n in (residents,owners)):
+        raise ValueError('Invalid billable count')
+    count=residents+owners
+    owner_charge=owners*FIXED_OWNER_RATE_CENTS
+    resident_charge=residents*FIXED_RESIDENT_RATE_CENTS
+    subtotal=owner_charge+resident_charge
     gst=(subtotal*gst_basis_points+5000)//10000
-    return {'residents':residents,'owners':owners,'billable_users':residents,'resident_rate_cents':rate,'custom_required':rate is None,'subtotal_cents':subtotal,'gst_basis_points':gst_basis_points,'gst_cents':gst,'amount_cents':subtotal+gst}
+    return {'residents':residents,'owners':owners,'billable_users':count,
+            'owner_rate_cents':FIXED_OWNER_RATE_CENTS,'resident_rate_cents':FIXED_RESIDENT_RATE_CENTS,
+            'owner_charge_cents':owner_charge,'resident_charge_cents':resident_charge,
+            'gross_cents':subtotal,'discount_cents':0,'months':1,'custom_required':False,
+            'subtotal_cents':subtotal,'gst_basis_points':gst_basis_points,
+            'gst_cents':gst,'amount_cents':subtotal+gst}
 
 
 def utcnow() -> str:
@@ -175,7 +185,10 @@ class BillingStore:
             self.audit(db,owner,'billing_profile_updated',owner,{})
         return value
 
-    def tax(self,db=None):return self.setting('tax',direct.TaxConfig().model_dump(),db)
+    def tax(self,db=None):
+        # Enforce the new policy without rewriting historical configuration or invoices.
+        return {**self.setting('tax',direct.TaxConfig().model_dump(),db),
+                'enabled':True,'rate_bps':GST_BASIS_POINTS,'inclusive':False}
     def upi(self):
         # Respect explicit administrator disable. If no direct configuration
         # was ever saved, an explicitly enabled legacy corporate QR with valid
@@ -199,34 +212,59 @@ class BillingStore:
             return True
 
     def pricing(self):
-        return {'slabs':self.setting('slabs',direct.DEFAULT_SLABS),'bed_rate':'0.00','owner_rate':'0.00','resident_rate':'29.00','gst_rate_percent':str(self.tax()['rate_bps']/100),'tax_enabled':self.tax()['enabled'],'prices_include_tax':self.tax()['inclusive']}
+        return {'slabs':[{'max':n,'rate':FIXED_RESIDENT_RATE_CENTS} for n in (60,150,250,500)],
+                'bed_rate':'0.00','owner_rate':rupees(FIXED_OWNER_RATE_CENTS),'resident_rate':rupees(FIXED_RESIDENT_RATE_CENTS),
+                'owner_rate_cents':FIXED_OWNER_RATE_CENTS,'resident_rate_cents':FIXED_RESIDENT_RATE_CENTS,
+                'gst_rate_percent':'18.00','tax_enabled':True,'prices_include_tax':False,
+                'policy':'flat_per_active_person'}
     def set_pricing(self,actor,bed_rate,resident_rate):
-        raise ValueError('Use subscription slab settings; historical fixed pricing is retired')
+        raise ValueError('Subscription rate is fixed at ₹29 per active billable person plus 18% GST')
     def plan_catalog(self, owner):
-        """Volume tiers share the existing feature entitlement; prices are admin controlled."""
-        names=['Starter','Growth','Business','Scale']
+        """Volume labels retain their feature entitlement; every tier is ₹29/person."""
+        names=['Starter','Growth','Business','Scale','Enterprise']
         features=['Property, rooms and resident management','Rent, dues and payment tracking','Staff and daily operations','Community, announcements and complaints','Reports and expense tracking','Short-stay management where available','Support and account security']
         plans=[];minimum=1
-        for index,slab in enumerate(self.setting('slabs',direct.DEFAULT_SLABS)):
-            plans.append({'id':names[index].lower(),'name':names[index],'min_residents':minimum,'max_residents':slab['max'],'rate_cents':slab['rate'],'features':features})
-            minimum=slab['max']+1
-        plans.append({'id':'enterprise','name':'Enterprise','min_residents':minimum,'max_residents':None,'rate_cents':self.setting('custom:'+owner,None),'features':features})
+        for name,maximum in zip(names,(60,150,250,500,None)):
+            plans.append({'id':name.lower(),'name':name,'min_residents':minimum,'max_residents':maximum,
+                          'rate_cents':FIXED_RESIDENT_RATE_CENTS,'features':features})
+            if maximum is not None:minimum=maximum+1
         return plans
 
     def quote(self,owner,residents,owners=0,db=None,strict=False,months=1):
         if db is None:
             with self.connect() as c:return self.quote(owner,residents,owners,c,strict,months)
-        rate=direct.resident_rate(residents,self.setting('slabs',direct.DEFAULT_SLABS,db),self.setting('custom:'+owner,None,db))
         if months not in (1,3,12):raise ValueError('Choose monthly, quarterly or annual billing')
+        result=calculate_invoice(residents,owners)
         tax=self.tax(db);profile=self.profile(owner,db)
-        gross=residents*(rate or 0)*months
+        # Preserve previously authorized discounts. Historical invoices are immutable.
+        owner_charge=result['owner_charge_cents']*months
+        resident_charge=result['resident_charge_cents']*months
+        gross=owner_charge+resident_charge
         discount_bps=self.setting('discount:'+owner,0,db)
         discount=(gross*discount_bps+5000)//10000
-        result={'residents':residents,'owners':owners,'billable_users':residents,'resident_rate_cents':rate,'custom_required':rate is None,'profile_required':bool(tax['enabled'] and not profile),'months':months,'gross_cents':gross,'discount_cents':discount}
-        if rate is None or result['profile_required']:
-            if strict:raise ValueError('Custom quotation or GST billing profile required')
-            return result|{'subtotal_cents':gross-discount,'amount_cents':None,'gst_cents':None}
-        return result|direct.tax_breakdown(gross-discount,tax,profile)
+        net=gross-discount
+        gst=(net*GST_BASIS_POINTS+5000)//10000
+        try:direct.tax_values(direct.TaxConfig(**tax));supplier_required=False
+        except (HTTPException,ValueError):supplier_required=True
+        result.update(months=months,owner_charge_cents=owner_charge,resident_charge_cents=resident_charge,
+                      gross_cents=gross,discount_cents=discount,
+                      profile_required=not bool(profile),supplier_required=supplier_required,
+                      gst_basis_points=GST_BASIS_POINTS,subtotal_cents=net,gst_cents=gst,amount_cents=net+gst,
+                      quote_available=bool(profile) and not supplier_required)
+        if result['profile_required'] or supplier_required:
+            if strict:
+                raise ValueError('GST billing profile required' if result['profile_required'] else 'Supplier GST registration must be configured by the administrator')
+            return result
+        tax_details=direct.tax_breakdown(net,tax,profile)
+        # Subscription GST is rounded once on the combined net subtotal. Allocate
+        # a possible one-paise component residual so the displayed estimate,
+        # confirmed invoice and UPI amount agree exactly (even with discounts).
+        if profile['state']==tax['state']:
+            tax_details['sgst_cents']=gst-tax_details['cgst_cents']
+        else:
+            tax_details['igst_cents']=gst
+        tax_details.update(gst_cents=gst,amount_cents=net+gst)
+        return result|tax_details
     def snapshot(self,invoice_id,db=None):
         if db is None:
             with self.connect() as c:return self.snapshot(invoice_id,c)
@@ -384,7 +422,7 @@ class BillingStore:
                 if legacy_guard and legacy_guard(owner_id,covered):raise ValueError('Existing legacy invoice for this owner/month; do not double bill')
             breakdown = self.quote(owner_id,residents,owners,db,strict=True,months=months)
             breakdown['period_end']=periods[-1]
-            if not breakdown['amount_cents']:raise ValueError('No billable residents; no payment due')
+            if not breakdown['amount_cents']:raise ValueError('No billable people; no payment due')
             amount = breakdown['amount_cents']
             if expected_amount_cents is not None and expected_amount_cents != amount:
                 raise ValueError('Price changed. Review the updated price before continuing.')
@@ -602,17 +640,19 @@ def create_router(store:BillingStore, principal_dependency:Callable, count_provi
 
     @router.put('/admin/tax')
     def configure_tax(body:direct.TaxConfig,p=Depends(admin)):
+        if not body.enabled or body.rate_bps!=GST_BASIS_POINTS or body.inclusive:
+            raise HTTPException(422,'GST is fixed at 18% exclusive for new subscriptions')
         return store.save_setting(p['id'],'tax',direct.tax_values(body))
 
     @router.put('/admin/slabs')
     def configure_slabs(body:direct.SlabConfig,p=Depends(admin)):
-        if any(not 1<=r<=1000000 for r in body.rates):raise HTTPException(422,'Invalid paise rates')
-        return store.save_setting(p['id'],'slabs',[{'max':n,'rate':r} for n,r in zip([60,150,250,500],body.rates)])
+        if any(r!=FIXED_RESIDENT_RATE_CENTS for r in body.rates):raise HTTPException(422,'All tiers are fixed at ₹29 per person')
+        return store.pricing()['slabs']
 
     @router.put('/admin/custom-rate/{owner_id}')
     def custom_rate(owner_id:str,rate:int,p=Depends(admin)):
-        if not owner_id.isdigit() or not 1<=rate<=1000000:raise HTTPException(422,'Invalid owner or rate')
-        return store.save_setting(p['id'],'custom:'+owner_id,rate)
+        if not owner_id.isdigit() or rate!=FIXED_RESIDENT_RATE_CENTS:raise HTTPException(422,'Subscription rate is fixed at ₹29 per person')
+        return FIXED_RESIDENT_RATE_CENTS
 
     @router.post('/me/billing-profile')
     def save_profile(body:direct.BillingProfile,p=Depends(owner)):
@@ -624,7 +664,7 @@ def create_router(store:BillingStore, principal_dependency:Callable, count_provi
         estimate=store.quote(p['owner_id'],residents,owners)
         current_period=datetime.now(direct.IST).strftime('%Y-%m')
         with store.connect() as con:covered=bool(con.execute('SELECT 1 FROM ss_reserved_periods WHERE owner_id=? AND period=?',(p['owner_id'],current_period)).fetchone())
-        return {'plans':store.plan_catalog(p['owner_id']),'entitlement':entitlement_provider(p['owner_id']) if entitlement_provider else None,'pricing':store.pricing(),'qr':store.qr(),'upi':direct.account_preview(store.upi()),'billing_profile':store.profile(p['owner_id']),'billable_residents':residents,'billable_owners':owners,'billable_users':residents,'current_period':current_period,'current_covered':covered,'estimate':estimate,'beds':beds,'invoices':store.invoices(p['owner_id']),'legacy_invoice':legacy_invoice_provider(p['owner_id']) if legacy_invoice_provider else None,'payments':store.submissions(p['owner_id'])}
+        return {'plans':store.plan_catalog(p['owner_id']),'entitlement':entitlement_provider(p['owner_id']) if entitlement_provider else None,'pricing':store.pricing(),'qr':store.qr(),'upi':direct.account_preview(store.upi()),'billing_profile':store.profile(p['owner_id']),'billable_residents':residents,'billable_owners':owners,'billable_users':residents+owners,'current_period':current_period,'current_covered':covered,'estimate':estimate,'beds':beds,'invoices':store.invoices(p['owner_id']),'legacy_invoice':legacy_invoice_provider(p['owner_id']) if legacy_invoice_provider else None,'payments':store.submissions(p['owner_id'])}
 
     @router.post('/me/direct-order/{invoice_id}')
     def create_direct_order(invoice_id:str,p=Depends(owner)):
@@ -639,7 +679,7 @@ def create_router(store:BillingStore, principal_dependency:Callable, count_provi
             if not i or (p['role']=='owner' and i['owner_id']!=p['owner_id']):raise HTTPException(404,'Invoice not found')
             snap=store.snapshot(invoice_id,con)
             if not snap:raise HTTPException(409,'Historical invoice lacks tax snapshot; use existing records')
-            return direct.pdf_document(snap['invoice_number'],i['created_at'],f"Manage subscription {i['period']} through {snap.get('period_end',i['period'])} | {i['residents']} residents",snap,i['status'])
+            return direct.pdf_document(snap['invoice_number'],i['created_at'],f"Manage subscription {i['period']} through {snap.get('period_end',i['period'])} | {i['residents']} residents, {i['owners']} owners",snap,i['status'])
 
     @router.get('/admin/gst-report')
     def gst_report(p=Depends(admin)):
@@ -653,7 +693,8 @@ def create_router(store:BillingStore, principal_dependency:Callable, count_provi
     def quote(months:int=1,p=Depends(owner)):
         if months not in (1,3,12):raise HTTPException(422,'Invalid duration')
         beds,residents=count_provider(p['owner_id'])
-        return store.quote(p['owner_id'],residents,months=months)
+        owners=owner_count_provider(p['owner_id']) if owner_count_provider else 1
+        return store.quote(p['owner_id'],residents,owners,months=months)
 
     @router.post('/admin/reconcile-statement')
     def statement(body:direct.StatementInput,p=Depends(admin)):

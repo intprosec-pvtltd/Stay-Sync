@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../app/controller.dart';
 import '../app/router.dart' show openPage;
 import 'app_theme.dart';
+import '../features/dashboard/floating_ai.dart';
 String inr(dynamic value)=>NumberFormat.currency(locale:'en_IN',
 symbol:'₹',
 decimalDigits:0).format(amount(value));
@@ -50,14 +51,24 @@ class Attribution extends StatelessWidget {
             semanticLabel:'IntProSec company logo'),
         ]))));
 }
-AppBar workspaceAppBar(BuildContext context,String title,{List<Widget> actions=const [],bool homeHeader=false}) => AppBar(
+AppBar workspaceAppBar(BuildContext context,String title,{List<Widget> actions=const [],bool homeHeader=false,Key? notificationKey}) => AppBar(
     backgroundColor:homeHeader?(Theme.of(context).brightness==Brightness.dark?Theme.of(context).scaffoldBackgroundColor:workspaceBackground):null,
     foregroundColor:homeHeader?Theme.of(context).colorScheme.onSurface:null,
     iconTheme:homeHeader?IconThemeData(color:Theme.of(context).colorScheme.onSurface):null,
     actionsIconTheme:homeHeader?IconThemeData(color:Theme.of(context).colorScheme.onSurface):null,
     surfaceTintColor:homeHeader?Colors.transparent:null,
-    systemOverlayStyle:homeHeader?SystemUiOverlayStyle(statusBarColor:Colors.transparent,statusBarIconBrightness:Theme.of(context).brightness==Brightness.dark?Brightness.light:Brightness.dark,statusBarBrightness:Theme.of(context).brightness):null,
-    toolbarHeight: title.isEmpty ? 48 : null, title:Text(tr(context,title),
+    elevation:homeHeader?0:null,
+    scrolledUnderElevation:homeHeader?0:null,
+    systemOverlayStyle:homeHeader?SystemUiOverlayStyle(
+      statusBarColor:Theme.of(context).brightness==Brightness.dark?Theme.of(context).scaffoldBackgroundColor:workspaceBackground,
+      statusBarIconBrightness:Theme.of(context).brightness==Brightness.dark?Brightness.light:Brightness.dark,
+      statusBarBrightness:Theme.of(context).brightness,
+      systemNavigationBarColor:Theme.of(context).brightness==Brightness.dark?Theme.of(context).scaffoldBackgroundColor:workspaceBackground,
+      systemNavigationBarIconBrightness:Theme.of(context).brightness==Brightness.dark?Brightness.light:Brightness.dark,
+      systemNavigationBarContrastEnforced:false):null,
+    automaticallyImplyLeading:!homeHeader,
+    toolbarHeight:title.isEmpty?48:null,
+    title:Text(tr(context,title),
     maxLines:1,overflow:TextOverflow.ellipsis,
     style:const TextStyle(fontWeight:FontWeight.w800,
     fontSize:22)),
@@ -68,6 +79,7 @@ AppBar workspaceAppBar(BuildContext context,String title,{List<Widget> actions=c
           final app=AppScope.of(bellContext);
           final unread=app.rows('notifications').where((n)=>n['read']!=true).length;
           return IconButton(
+            key:notificationKey,
             tooltip:unread==0?'Notifications':'$unread unread notifications',
             onPressed:()=>openPage(bellContext,'notifications'),
             icon:Badge(
@@ -87,46 +99,51 @@ class PageBody extends StatelessWidget {
     required this.children,
     this.subtitle,
     this.homeHeader=false,
+    this.eager=false,
+    this.notificationKey,
+    this.floatingActionButton,
+    this.floatingPreferenceKey,
     this.actions=const [
     ],
     this.refresh
   });
   final String title;
-  final bool homeHeader;
+  final bool homeHeader,eager;
+  final Key? notificationKey;
+  final Widget? floatingActionButton;
+  final String? floatingPreferenceKey;
   final String? subtitle;
   final List<Widget> children,
   actions;
   final Future<void> Function()? refresh;
   @override Widget build(BuildContext context){
     final dark=Theme.of(context).brightness==Brightness.dark;
-    final list=ListView(padding:const EdgeInsets.fromLTRB(18,
-    14,
-    18,
-    30),
-    physics:const AlwaysScrollableScrollPhysics(),
-    children:[
+    final content=<Widget>[
       if(subtitle!=null)Padding(padding:const EdgeInsets.only(bottom:18),
-      child:Text(tr(context,subtitle!),
-      style:TextStyle(color:secondaryText(context),
-      fontSize:14,height:1.45))),
+      child:Text(tr(context,subtitle!),style:TextStyle(color:secondaryText(context),fontSize:14,height:1.45))),
       ...children
-    ]);
-    return Scaffold(backgroundColor:dark?Theme.of(context).scaffoldBackgroundColor:workspaceBackground,appBar:workspaceAppBar(context,title,actions:actions,homeHeader:homeHeader),
-    body:SafeArea(top:false,
-    child:refresh==null?list:RefreshIndicator(onRefresh:refresh!,
-    child:list)));
+    ];
+    const padding=EdgeInsets.fromLTRB(18,14,18,30);
+    final Widget list=eager?SingleChildScrollView(padding:padding,physics:const AlwaysScrollableScrollPhysics(),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:content)):
+      ListView(padding:padding,physics:const AlwaysScrollableScrollPhysics(),children:content);
+    final Widget page = refresh==null?list:RefreshIndicator(onRefresh:refresh!,child:list);
+    return Scaffold(backgroundColor:dark?Theme.of(context).scaffoldBackgroundColor:workspaceBackground,appBar:workspaceAppBar(context,title,actions:actions,homeHeader:homeHeader,notificationKey:notificationKey),
+    body:SafeArea(top:false,child:floatingActionButton==null?page:FloatingAiOverlay(
+      preferenceKey:floatingPreferenceKey??'floating_ai_position',
+      button:floatingActionButton!,child:page,
+    )));
   }
 } class Surface extends StatelessWidget {
   const Surface({
     super.key,
     required this.child,
-    this.padding=const EdgeInsets.all(17),
+    this.padding=const EdgeInsets.all(15),
     this.onTap
   });
   final Widget child;
   final EdgeInsets padding;
   final VoidCallback? onTap;
-  @override Widget build(BuildContext context)=>Card(margin:const EdgeInsets.only(bottom:12),
+  @override Widget build(BuildContext context)=>Card(margin:const EdgeInsets.only(bottom:10),
   child:InkWell(onTap:onTap,
   borderRadius:BorderRadius.circular(16),
   child:Padding(padding:padding,
@@ -250,7 +267,7 @@ class PageBody extends StatelessWidget {
     child:Icon(icon,
     color:Theme.of(context).colorScheme.primary,
     size:22)),
-    const SizedBox(width:13),
+    const SizedBox(width:11),
     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
     children:[
       Text(tr(context,title),

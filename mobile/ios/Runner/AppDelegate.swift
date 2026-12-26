@@ -14,6 +14,26 @@ import UIKit
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let messenger = engineBridge.applicationRegistrar.messenger()
 
+    let updates = FlutterMethodChannel(name: "staysync/update", binaryMessenger: messenger)
+    updates.setMethodCallHandler { call, result in
+      if call.method == "build" {
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
+        result(Int(build) ?? 0)
+      } else if call.method == "open" {
+        guard let args = call.arguments as? [String: Any],
+              let raw = args["url"] as? String,
+              let url = URL(string: raw), url.scheme == "https", url.host == "apps.apple.com",
+              url.lastPathComponent.range(of: "^id[0-9]+$", options: .regularExpression) != nil else {
+          result(FlutterError(code: "INVALID_STORE", message: "Invalid App Store URL", details: nil))
+          return
+        }
+        UIApplication.shared.open(url, options: [:]) { opened in
+          if opened { result(true) }
+          else { result(FlutterError(code: "STORE_UNAVAILABLE", message: "Cannot open App Store", details: nil)) }
+        }
+      } else { result(FlutterMethodNotImplemented) }
+    }
+
     let notifications = FlutterMethodChannel(
       name: "staysync/notifications", binaryMessenger: messenger)
     notifications.setMethodCallHandler { call, result in

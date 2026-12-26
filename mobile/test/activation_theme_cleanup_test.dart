@@ -51,15 +51,15 @@ void main() {
     await tester.pumpWidget(AppScope(controller:app,child:const MaterialApp(home:RegistrationScreen())));
     final fields=tester.widgetList<TextField>(find.byType(TextField)).toList();
     expect(fields.map((field)=>field.decoration?.hintText).toList(), [
-      'Full Name','Email','Mobile number','Password','Confirm Password','Property Name',
+      'Full Name','Email','Mobile number','Password','Confirm Password',
     ]);
     expect(fields.map((field)=>field.textInputAction).toList(), [
       TextInputAction.next,TextInputAction.next,TextInputAction.next,
-      TextInputAction.next,TextInputAction.next,TextInputAction.done,
+      TextInputAction.next,TextInputAction.done,
     ]);
     expect(fields[3].obscureText,isTrue);
     expect(fields[4].obscureText,isTrue);
-    expect(fields[5].obscureText,isFalse);
+    expect(find.text('Property Name'),findsNothing);
     expect(tester.takeException(),isNull);
   });
   test('verified hints persist separately per backend', () async {

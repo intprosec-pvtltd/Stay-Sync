@@ -6,9 +6,9 @@ import 'package:http/testing.dart';
 import 'package:pg_resident/features/subscription/owner_subscription_page.dart';
 
 Map<String,dynamic> fixture(int count,{bool needsProfile=false})=>{
- 'current_period':'2026-12','current_covered':false,'billable_residents':count,
+ 'current_period':'2026-12','current_covered':false,'billable_residents':count,'billable_owners':0,'billable_users':count,
  'pricing':{'tax_enabled':needsProfile,'prices_include_tax':false},'upi':{'enabled':false},
- 'estimate':{'amount_cents':needsProfile?null:count*2900,'profile_required':needsProfile,'custom_required':false,'resident_rate_cents':count==0?0:2900},
+ 'estimate':{'amount_cents':count*3422,'subtotal_cents':count*2900,'gst_cents':count*522,'profile_required':needsProfile,'custom_required':false,'resident_rate_cents':count==0?0:2900},
  'plans':[{'id':'starter','name':'Starter','min_residents':1,'max_residents':60,'rate_cents':2900,'features':['Property management']}],
  'entitlement':{'status':'pending','trial_days':15},'billing_profile':null,'invoices':[],'payments':[]
 };
@@ -41,8 +41,8 @@ void main(){
   addTearDown(client.close);
   await tester.pumpWidget(MaterialApp(home:OwnerSubscriptionPage(apiBase:'http://qa.test',bearerToken:'test',client:client)));
   await tester.pumpAndSettle();
-  expect(find.text('₹29.00 / resident'),findsOneWidget);
-  expect(find.text('Starting rate. No billable residents; nothing to pay right now.'),findsOneWidget);
+  expect(find.text('₹29.00 / person'),findsOneWidget);
+  expect(find.text('Starting rate. No billable people; nothing to pay right now.'),findsOneWidget);
   expect(find.text('Continue to payment'),findsNothing);
   expect(tester.takeException(),isNull);
  });

@@ -125,12 +125,23 @@ def pdf_document(number,date,description,details,status):
         for key in ('name','address','gstin','state'):
             if party.get(key):story.append(Paragraph(escape(key.upper()+': '+str(party[key])),styles['Normal']))
     story.extend([Spacer(1,10),Paragraph(escape(description),styles['Heading3']),Paragraph('SAC: '+escape(supplier.get('sac') or 'Not configured')+' | GST rate: '+f"{details.get('gst_basis_points',0)/100:g}%"+' | Place of supply: '+escape(customer.get('state') or 'Not recorded'),styles['Normal'])])
-    rows=[['Description','INR']]+[[label,f'{details.get(k,0)/100:,.2f}'] for label,k in [('Taxable/base value','subtotal_cents'),('CGST','cgst_cents'),('SGST','sgst_cents'),('IGST','igst_cents'),('Total','amount_cents')]]
+    rows=[['Description','INR']]
+    # Only use actual stored line items. Older and non-subscription documents
+    # retain their historical format, without inventing absent charges.
+    if all(isinstance(details.get(k),int) for k in ('owner_charge_cents','resident_charge_cents','owner_rate_cents','resident_rate_cents')):
+        term=details.get('months',1)
+        rows.extend([
+            [f"Owners ({details['owners']} x {details['owner_rate_cents']/100:,.2f} x {term} mo.)",f"{details['owner_charge_cents']/100:,.2f}"],
+            [f"Residents ({details['residents']} x {details['resident_rate_cents']/100:,.2f} x {term} mo.)",f"{details['resident_charge_cents']/100:,.2f}"],
+        ])
+        if details.get('discount_cents',0)>0:
+            rows.append(['Approved discount',f"-{details['discount_cents']/100:,.2f}"])
+    rows.extend([[label,f'{details.get(k,0)/100:,.2f}'] for label,k in [('Taxable/base value','subtotal_cents'),('CGST','cgst_cents'),('SGST','sgst_cents'),('IGST','igst_cents'),('Total','amount_cents')]])
     table=Table(rows,colWidths=[280,150]);table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#38204e')),('TEXTCOLOR',(0,0),(-1,0),colors.white),('ALIGN',(1,1),(-1,-1),'RIGHT'),('BOTTOMPADDING',(0,0),(-1,-1),8),('LINEABOVE',(0,-1),(-1,-1),1,colors.grey)]));story.extend([Spacer(1,10),table,Spacer(1,12),Paragraph('Reverse charge: No (subject to confirmed service classification). Computer generated record; statutory signing/e-invoicing requirements must be handled where applicable.',styles['Normal'])]);SimpleDocTemplate(b,title=heading).build(story)
     return {'filename':str(number)+'.pdf','data':base64.b64encode(b.getvalue()).decode(),'media_type':'application/pdf'}
 
 def csv_report(rows):
-    fields=['invoice_number','date','customer_gstin','place_of_supply','subtotal_cents','gst_basis_points','cgst_cents','sgst_cents','igst_cents','gst_cents','amount_cents','status']
+    fields=['invoice_number','date','customer_gstin','place_of_supply','subtotal_cents','gst_basis_points','cgst_cents','sgst_cents','igst_cents','gst_cents','amount_cents','status','owners','residents','months','owner_rate_cents','resident_rate_cents','owner_charge_cents','resident_charge_cents','gross_cents','discount_cents']
     out=io.StringIO();w=csv.DictWriter(out,fieldnames=fields,extrasaction='ignore');w.writeheader();w.writerows(rows)
     return {'filename':'gst-report.csv','data':base64.b64encode(out.getvalue().encode()).decode(),'media_type':'text/csv'}
 

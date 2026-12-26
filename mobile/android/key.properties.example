@@ -1,0 +1,6 @@
+# Copy to key.properties locally and supply your existing upload keystore.
+# Never commit or share the populated key.properties file.
+storePassword=YOUR_STORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
+keyAlias=YOUR_KEY_ALIAS
+storeFile=PATH_TO_EXISTING_UPLOAD_KEYSTORE

@@ -505,7 +505,7 @@ class PaymentsPage extends StatelessWidget {
   @override Widget build(BuildContext context){
     final app=AppScope.of(context);
     return PageBody(title:app.owner?'Payment verification':'Payment history',
-    subtitle:'Review payment status and approved receipts.',
+
     refresh:app.refresh,
     children:[
       for(final p in app.rows('payments').reversed)Surface(onTap:()=>openPage(context,
@@ -893,7 +893,7 @@ int id)async{
       'beds'
     ]as int));
     return PageBody(title:'Reports & analytics',
-    subtitle:'Income and expenses at a glance.',
+
     refresh:app.refresh,
     children:[
       propertySelector(context),

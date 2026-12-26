@@ -86,7 +86,7 @@ class _PhoneCodePageState extends State<PhoneCodePage> {
     finally { if (mounted) setState(() => busy = false); }
   }
   @override
-  Widget build(BuildContext context) => PageBody(title: 'Verify mobile number',
+  Widget build(BuildContext context) => PopScope(canPop: !busy, child: PageBody(title: 'Verify mobile number',
     subtitle: 'If eligible and SMS delivery succeeds, a six-digit code will arrive at ${widget.phone}. The code expires after five minutes.',
     children: [Surface(child: Form(key: form, child: Column(children: [
       TextFormField(controller: code, keyboardType: TextInputType.number,
@@ -105,6 +105,6 @@ class _PhoneCodePageState extends State<PhoneCodePage> {
         TextButton(onPressed: busy ? null : () => Navigator.of(context).pop(),
           child: const Text('Change mobile number')),
       ],
-    ])))]);
+    ])))]));
 }
 
