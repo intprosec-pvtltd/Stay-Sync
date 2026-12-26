@@ -85,7 +85,7 @@ class ResidentAssignment(Base):
 class Subscription(Base):
     __tablename__ = 'platform_subscriptions'
     tenant_id: Mapped[int] = mapped_column(ForeignKey('tenants.id'), primary_key=True)
-    price_per_resident: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal('39.00'))
+    price_per_resident: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal('29.00'))
     currency: Mapped[str] = mapped_column(String(3), default='INR')
     status: Mapped[str] = mapped_column(String(20), default='trial')
     trial_until: Mapped[str] = mapped_column(String(10), default='')
@@ -241,15 +241,15 @@ def _property(s, tenant_id, prop_id):
 def _subscription(s, tenant_id):
     row = s.get(Subscription, tenant_id)
     if not row:
-        row = Subscription(tenant_id=tenant_id, price_per_resident=Decimal('39.00'))
+        row = Subscription(tenant_id=tenant_id, price_per_resident=Decimal('29.00'))
         s.add(row)
         s.flush()
     return row
 
 
-# New subscriptions and new invoice snapshots use exactly INR 39/resident.
+# New subscription estimates use ₹29 per active owner and billable resident.
 # Older issued invoices are immutable financial records.
-STAYSYNC_FIXED_RESIDENT_RATE = Decimal('39.00')
+STAYSYNC_FIXED_RESIDENT_RATE = Decimal('29.00')
 
 
 def _minor(v):
@@ -289,7 +289,7 @@ def _owner_counts(s, t):
 def _billable_owner_count(s, tenant_id):
     owners=s.scalars(select(User).where(User.tenant_id==tenant_id,User.role=='owner')).all()
     return len({x.id for x in owners if not (s.get(PlatformUserAccess,x.id)
-               and s.get(PlatformUserAccess,x.id).is_active == 0)}) or 1
+               and s.get(PlatformUserAccess,x.id).is_active == 0)})
 
 
 def _invoice_total(i):
@@ -305,7 +305,7 @@ def _owner_out(s, t, detail=False):
     billed=Decimal(detail_amount['amount_cents'] or 0) / 100
     from trial_api import state as entitlement_state
     entitlement=entitlement_state(s,t.id)
-    out={'id':t.id,'business_name':t.name,'owners':[{'id':u.id,'name':u.name,'email':u.email} for u in owners], 'pg_count':c['pg_count'], 'total_beds':c['total_beds'], 'total_residents':c['total_residents'], 'billable_residents':c['billable_residents'], 'billable_owners':_billable_owner_count(s,t.id), 'occupancy_percent':c['occupancy_percent'], 'unassigned_rooms':c['unassigned_rooms'],'unassigned_residents':c['unassigned_residents'], 'subscription':{'status':sub.status,'effective_status':entitlement['status'],'paid_until':entitlement['paid_until'],'trial_expires_at':entitlement['expires_at'],'price_per_resident':_minor(Decimal(detail_amount['resident_rate_cents'] or 0)/100),'quote_available':detail_amount['amount_cents'] is not None,'trial_until':sub.trial_until,'billing_notes':sub.billing_notes,'estimated_monthly':_minor(billed),'currency':'INR'}}
+    out={'id':t.id,'business_name':t.name,'owners':[{'id':u.id,'name':u.name,'email':u.email} for u in owners], 'pg_count':c['pg_count'], 'total_beds':c['total_beds'], 'total_residents':c['total_residents'], 'billable_residents':c['billable_residents'], 'billable_owners':detail_amount['owners'], 'billable_users':detail_amount['billable_users'], 'occupancy_percent':c['occupancy_percent'], 'unassigned_rooms':c['unassigned_rooms'],'unassigned_residents':c['unassigned_residents'], 'subscription':{'status':sub.status,'effective_status':entitlement['status'],'paid_until':entitlement['paid_until'],'trial_expires_at':entitlement['expires_at'],'price_per_resident':_minor(Decimal(detail_amount['resident_rate_cents'])/100),'price_per_owner':_minor(Decimal(detail_amount['owner_rate_cents'])/100),'estimated_owner_charge':_minor(Decimal(detail_amount['owner_charge_cents'])/100),'estimated_resident_charge':_minor(Decimal(detail_amount['resident_charge_cents'])/100),'estimated_gross':_minor(Decimal(detail_amount['gross_cents'])/100),'quote_available':detail_amount['quote_available'],'profile_required':detail_amount['profile_required'],'supplier_required':detail_amount['supplier_required'],'estimated_subtotal':_minor(Decimal(detail_amount['subtotal_cents'])/100),'estimated_gst':_minor(Decimal(detail_amount['gst_cents'])/100),'estimated_discount':_minor(Decimal(detail_amount['discount_cents'])/100),'gst_rate_percent':'18.00','trial_until':sub.trial_until,'billing_notes':sub.billing_notes,'estimated_monthly':_minor(billed),'currency':'INR'}}
     if detail:
         out.update({'properties':c['properties'],'rooms':c['rooms'],'residents':c['residents']})
     return out
@@ -469,7 +469,7 @@ def platform_overview(admin:AdminUser=Depends(_requires_admin),s:Session=Depends
     new=[i for i in subscription_store.invoices() if (i['owner_id'],i['period']) not in legacy]
     collected=Decimal(sum(i['amount_cents'] for i in new if i['status']=='paid'))/100
     invoiced=Decimal(sum(i['amount_cents'] for i in new))/100
-    return {'owners':len(tenants),'pgs':sum(t['pg_count'] for t in items),'beds':sum(t['total_beds'] for t in items),'registered_residents':sum(t['total_residents'] for t in items),'billable_residents':sum(t['billable_residents'] for t in items),'estimated_monthly_revenue':_minor(sum((Decimal(t['subscription']['estimated_monthly']) for t in items),Decimal('0'))),'invoiced_total':_minor(sum((_invoice_total(i) for i in invoices if i.status not in ('void',)),Decimal('0'))+invoiced),'confirmed_collected':_minor(sum((_invoice_total(i) for i in invoices if i.status=='paid'),Decimal('0'))+collected),'outstanding':_minor(sum((_invoice_total(i) for i in invoices if i.status=='issued'),Decimal('0'))+invoiced-collected),'owner_rows':items}
+    return {'owners':len(tenants),'pgs':sum(t['pg_count'] for t in items),'beds':sum(t['total_beds'] for t in items),'registered_residents':sum(t['total_residents'] for t in items),'billable_residents':sum(t['billable_residents'] for t in items),'billable_owners':sum(t['billable_owners'] for t in items),'billable_users':sum(t['billable_users'] for t in items),'estimated_monthly_revenue':_minor(sum((Decimal(t['subscription']['estimated_monthly']) for t in items),Decimal('0'))),'invoiced_total':_minor(sum((_invoice_total(i) for i in invoices if i.status not in ('void',)),Decimal('0'))+invoiced),'confirmed_collected':_minor(sum((_invoice_total(i) for i in invoices if i.status=='paid'),Decimal('0'))+collected),'outstanding':_minor(sum((_invoice_total(i) for i in invoices if i.status=='issued'),Decimal('0'))+invoiced-collected),'owner_rows':items}
 
 
 @router.get('/owners')
@@ -494,7 +494,7 @@ def create_owner(data:OwnerCreate, admin:AdminUser=Depends(_requires_admin),s:Se
     if V3_AVAILABLE:
         # COME.in V14+ recognizes this flag in its first-login password-change flow.
         v3_put(s,t.id,'onboarding',new_owner.id,{'must_change':True, 'expires':(utcnow()+timedelta(hours=72)).timestamp()})
-    s.add(Subscription(tenant_id=t.id,price_per_resident=Decimal('39.00'),status='trial'))
+    s.add(Subscription(tenant_id=t.id,price_per_resident=Decimal('29.00'),status='trial'))
     _audit(s,admin,'create_owner',f'tenant:{t.id}')
     s.commit()
     return {'id':t.id,'owner_email':email,'message':'Owner created. Share temporary password securely and require change on first login before production.'}

@@ -7,6 +7,13 @@ import '../../core/design.dart';
 import '../../core/app_theme.dart';
 import '../finance/finance.dart';
 import '../management/management.dart';
+// The API provides the reporting resident and location at submission.
+String complaintLocation(Map<String,dynamic> row) {
+  final room = row['resident_room']?.toString() ?? '';
+  final bed = row['resident_bed'];
+  return [room.isEmpty ? 'Room unavailable' : 'Room $room',
+    if(bed != null && bed.toString() != '0') 'Bed $bed'].join(' · ');
+}
 class ComplaintsPage extends StatefulWidget {
   const ComplaintsPage({
     super.key
@@ -43,7 +50,13 @@ class ComplaintsPage extends StatefulWidget {
         style:TextStyle(color:secondaryText(context),
         fontSize:12)),
         const SizedBox(height:8),
-        Text('PG: ${app.rows('properties').firstWhere((p)=>p['id']==(r['property_id']??0),orElse:()=>{'name':app.data['accommodation']?['property']??app.profile['tenant']?['name']??'Primary PG'})['name']} · Complaint #${r['id']}',style:TextStyle(color:secondaryText(context),fontSize:11)),
+        Text('PG: ${r['resident_property_name']??app.rows('properties').firstWhere((p)=>p['id']==(r['property_id']??0),orElse:()=>{'name':app.data['accommodation']?['property']??app.profile['tenant']?['name']??'Primary PG'})['name']} · Complaint #${r['id']}',style:TextStyle(color:secondaryText(context),fontSize:11)),
+        if(app.owner||app.staff)...[
+          const SizedBox(height:8),
+          Row(children:[const Icon(Icons.person_outline,size:16),const SizedBox(width:6),
+            Expanded(child:Text("${r['resident_name']??'Resident unavailable'} · ${complaintLocation(r)}",
+              style:const TextStyle(fontSize:12,fontWeight:FontWeight.w600)))]),
+        ],
         const SizedBox(height:10),
         Text('${r['priority']??'Medium'} priority',
         style:const TextStyle(fontSize:10,
@@ -93,7 +106,7 @@ class ComplaintsPage extends StatefulWidget {
       if(mounted)setState(()=>busy=false);
     }
   } @override Widget build(BuildContext context)=>PageBody(title:'Report an issue',
-  subtitle:'Tell us what needs attention.',
+  
   children:[
     Surface(child:Form(key:form,
     child:Column(children:[
@@ -183,7 +196,7 @@ class ComplaintsPage extends StatefulWidget {
       ]as int?;
       initialized=true;
     }return PageBody(title:'${t['category']}',
-    subtitle:'Complaint #${widget.id} · ${app.rows('properties').firstWhere((p)=>p['id']==(t['property_id']??0),orElse:()=>{'name':app.data['accommodation']?['property']??app.profile['tenant']?['name']??'Primary PG'})['name']}',
+    subtitle:'Complaint #${widget.id} · ${t['resident_property_name']??app.rows('properties').firstWhere((p)=>p['id']==(t['property_id']??0),orElse:()=>{'name':app.data['accommodation']?['property']??app.profile['tenant']?['name']??'Primary PG'})['name']}',
     refresh:app.refresh,
     children:[
       Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
@@ -203,6 +216,21 @@ class ComplaintsPage extends StatefulWidget {
         ]as int),
         icon:const Icon(Icons.image_outlined),
         label:const Text('View attachment'))
+      ])),
+      if(app.owner||app.staff)Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text('Reported by',style:Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height:12),
+        Row(children:[const Icon(Icons.person_outline),const SizedBox(width:10),
+          Expanded(child:Text("${t['resident_name']??'Resident unavailable'}",style:const TextStyle(fontWeight:FontWeight.w700)))]),
+        const SizedBox(height:8),
+        Row(children:[const Icon(Icons.bed_outlined),const SizedBox(width:10),Expanded(child:Text(complaintLocation(t)))]),
+        const SizedBox(height:8),
+        Row(children:[const Icon(Icons.apartment),const SizedBox(width:10),Expanded(child:Text("${t['resident_property_name']??'PG unavailable'}"))]),
+        if(t['created_at']!=null && DateTime.tryParse(t['created_at'].toString())!=null)...[
+          const SizedBox(height:8),
+          Text('Reported: ${MaterialLocalizations.of(context).formatMediumDate(DateTime.parse(t['created_at'].toString()).toLocal())}',
+            style:Theme.of(context).textTheme.bodySmall),
+        ],
       ])),
       if(app.owner||app.staff)Surface(child:Column(children:[
         if(app.owner)DropdownButtonFormField<int>(isExpanded:true,
@@ -289,7 +317,7 @@ class ComplaintsPage extends StatefulWidget {
       'status'
     ]==filter).toList();
     return PageBody(title:'Facility updates',
-    subtitle:'Power, water, Wi-Fi and maintenance.',
+    
     refresh:app.refresh,
     children:[
       if(app.owner)propertySelector(context),
@@ -470,10 +498,10 @@ class ComplaintsPage extends StatefulWidget {
   @override Widget build(BuildContext context){
     final app=AppScope.of(context);
     return PageBody(title:'Food menu',
-    subtitle:'Weekly meals for the selected PG.',
+    
     refresh:app.refresh,
     children:[
-      if(const {'owner','resident'}.contains(app.profile['role']))FeatureTile(title:'Food polls',subtitle:'Breakfast, lunch and dinner headcount',icon:Icons.poll_outlined,onTap:()=>openPage(context,'mealPolls')),
+      if(const {'owner','resident'}.contains(app.profile['role']))FeatureTile(title:'Food polls',icon:Icons.poll_outlined,onTap:()=>openPage(context,'mealPolls')),
       if(app.owner)propertySelector(context),
       for(final m in app.scoped('meals'))Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
       children:[

@@ -181,7 +181,11 @@ def guard_room_change(s,rid):
     lock_room(s,rid)
     if dedicated(s,rid):fail(409,'Disable short stay before editing this room')
 def occupied(s,r):
-    return s.scalar(select(User.id).where(User.tenant_id==r.tenant_id,User.role=='resident',User.room==r.name).limit(1)) is not None
+    # Room identifiers are property-scoped; identical room names in different
+    # properties must not hide one another's availability.
+    pid=int(meta(s,r.tenant_id,'room_meta',r.id).get('property_id',0))
+    return any(int(meta(s,r.tenant_id,'resident_meta',u.id).get('property_id',0))==pid
+               for u in s.scalars(select(User).where(User.tenant_id==r.tenant_id,User.role=='resident',User.room==r.name)))
 
 def event(s,b,actor,action,detail=''):
     s.add(Event(booking_id=b.id,actor=actor,action=action,detail=detail))
@@ -202,9 +206,11 @@ def shared_room(s,rid):
     row=room_sharing(s,rid)
     if row is not None:return bool(row.shared)
     i=s.get(Inventory,rid)
-    # Pre-sharing inventories with open bookings must retain their agreed room-wide terms.
-    if not i or i.capacity<=1:return False
-    return not bool(s.scalar(select(Booking.id).where(Booking.room_id==rid,Booking.status.in_((*ACTIVE,'requested'))).limit(1)))
+    # An unconfigured legacy inventory defaults to individual beds. Each
+    # legacy booking retains its own room-wide snapshot, and still blocks all
+    # beds on overlapping nights; it does not force new, non-overlapping
+    # reservations into room-wide mode.
+    return bool(i and i.capacity>1)
 def shared_booking(s,b):
     row=s.get(BookingSharing,b.id);return bool(row and row.shared)
 def free_places(s,i,a,d,ignore=None):
@@ -238,7 +244,9 @@ def out(b,private=True):
     keys='id property_id room_id room_name property_name arrival departure guests food total paid refunded deposit status email_status extension checked_in checked_out rating review'.split()
     if private:keys+=['name','email','phone']
     s=object_session(b);meal=s.get(MealUpgrade,b.id) if s else None
-    extra={'shared':shared_booking(s,b) if s else False,'daily_rate':b.nightly,'meal_daily':b.food_daily,'meal_upgrade':{'status':meal.status,'start':meal.start,'end':meal.end,'amount':meal.amount} if meal else None,'deposit_due':max(0,b.deposit-b.paid+b.refunded) if b.status in ACTIVE else 0}
+    is_shared=shared_booking(s,b) if s else False
+    inventory=s.get(Inventory,b.room_id) if s and b.room_id>0 else None
+    extra={'shared':is_shared,'booking_mode':'per_bed' if is_shared else 'private_room','reserved_beds':b.guests if is_shared else (inventory.capacity if inventory and b.status in (*ACTIVE,'requested') else None),'daily_rate':b.nightly,'meal_daily':b.food_daily,'meal_upgrade':{'status':meal.status,'start':meal.start,'end':meal.end,'amount':meal.amount} if meal else None,'deposit_due':max(0,b.deposit-b.paid+b.refunded) if b.status in ACTIVE else 0}
     if b.extension and b.status=='checked_in' and b.extension>b.departure:
         extra['extension_amount']=extension_charge(span(date.fromisoformat(b.arrival),date.fromisoformat(b.departure)),span(date.fromisoformat(b.arrival),date.fromisoformat(b.extension)),b.guests,b.food,b.nightly,b.weekly,b.food_daily,extra['shared'],bool(meal and meal.status=='approved'))
     if private:extra['guest_activated']=bool(b.password_hash)
@@ -269,7 +277,8 @@ def configure(rid:int,data:InventoryInput,u:User=Depends(current),s:Session=Depe
     pid=int(meta(s,u.tenant_id,'room_meta',r.id).get('property_id',0))
     mode=room_sharing(s,rid)
     desired=data.shared if data.shared is not None else (mode.shared if mode else data.capacity>1)
-    if (desired!=bool(mode and mode.shared) or (i is not None and data.capacity!=i.capacity)) and s.scalar(select(Booking.id).where(Booking.room_id==rid,Booking.status.in_((*ACTIVE,'requested'))).limit(1)):
+    previous_mode=shared_room(s,rid) if i else desired
+    if (desired!=previous_mode or (i is not None and data.capacity!=i.capacity)) and s.scalar(select(Booking.id).where(Booking.room_id==rid,Booking.status.in_((*ACTIVE,'requested'))).limit(1)):
         fail(409,'Finish existing requests and stays before changing booking mode or capacity')
     if mode and mode.dirty_beds and (not data.enabled or desired!=mode.shared):fail(409,'Mark beds cleaned first')
     if not mode:mode=RoomSharing(room_id=rid,shared=desired,dirty_beds=0);s.add(mode)
@@ -305,7 +314,7 @@ def discover(arrival:date,departure:date,guests:int=1,food:bool=False,s:Session=
         owner=s.scalar(select(User).where(User.tenant_id==i.tenant_id,User.role=='owner').limit(1))
         if owner and _platform_user_enabled(s,owner.id):
             p=next((p for p in property_rows(s,owner) if p['id']==i.property_id and not p.get('archived')),None)
-            if p:result.append(inventory_out(i,r,p['name'])|{'tenant_id':i.tenant_id,'city':p.get('city',''),'address':p.get('address',''),'available_beds':free_places(s,i,arrival,departure),'total':quote_room(s,i,span(arrival,departure),guests,food)})
+            if p:result.append(inventory_out(i,r,p['name'])|{'tenant_id':i.tenant_id,'city':p.get('city',''),'address':p.get('address',''),'available_beds':free_places(s,i,arrival,departure),'cleaning':bool(i.cleaning),'booking_mode':'per_bed' if shared_room(s,i.room_id) else 'private_room','total':quote_room(s,i,span(arrival,departure),guests,food)})
     return result
 
 def create(s,data):
@@ -349,7 +358,7 @@ def check_booking_availability(bid:str,u:User=Depends(current),s:Session=Depends
     elif start<today() or start>today()+timedelta(days=365) or not i.min_nights<=span(start,end)<=i.max_nights:reason='Requested dates are outside current stay limits'
     elif b.guests>i.capacity:reason='Guest count exceeds room capacity'
     elif not available(s,i,start,end,guests=b.guests,shared=shared_booking(s,b)):reason='Room reserved or not ready'
-    return {'available':reason=='Available for the requested dates','reason':reason,'room_id':b.room_id,'room_name':b.room_name,'arrival':b.arrival,'departure':b.departure,'guests':b.guests,'food':b.food,'total':b.total,'deposit':b.deposit}
+    return {'available':reason=='Available for the requested dates','available_beds':free_places(s,i,start,end) if i and i.enabled and r and not occupied(s,r) else 0,'reason':reason,'room_id':b.room_id,'room_name':b.room_name,'arrival':b.arrival,'departure':b.departure,'guests':b.guests,'food':b.food,'total':b.total,'deposit':b.deposit}
 
 def send_invite(s,b,owner_id=None,reset=False):
     from guest_invitation import invitation_content
@@ -410,7 +419,7 @@ def act(bid:str,data:Action,u:User=Depends(current),s:Session=Depends(db)):
         if a=='no_show' and today()<start:fail(409,'Arrival date not reached')
         release(s,b);b.status='cancelled' if a=='cancel' else 'no_show';b.invitation_hash='';b.session_hash=''
     elif a=='check_in' and b.status=='approved':
-        if not start<=today()<end or i.cleaning or occupied(s,r) or not available(s,i,start,end,b.id,guests=b.guests,shared=shared_booking(s,b)):fail(409,'Room not ready or outside booking dates')
+        if not start<=today()<end or i.cleaning or occupied(s,r) or not available(s,i,today(),end,b.id,guests=b.guests,shared=shared_booking(s,b)):fail(409,'Room not ready or outside booking dates')
         if b.paid-b.refunded<b.deposit:fail(409,'Record the collected security deposit before check-in')
         b.status='checked_in';b.checked_in=time.time()
     elif a=='check_out' and b.status in ('checked_in','checkout_requested'):

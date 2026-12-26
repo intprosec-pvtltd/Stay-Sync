@@ -1,3 +1,4 @@
+import 'property_defaults.dart';
 import '../../core/email_validation.dart';
 import '../auth/phone_verification.dart';
 import 'package:flutter/material.dart';
@@ -220,8 +221,11 @@ class EntityForm extends StatefulWidget {
     }property=(widget.initial['property_id'] as num?)?.toInt()??(widget.kind=='resident'&&widget.id!=null?0:-1);
   } @override void didChangeDependencies(){
     super.didChangeDependencies();
-    final selected=AppScope.of(context).propertyId;
-    if(property==-1&&selected!=null&&['room','resident','staff','expense','facility','notice','meal','booking'].contains(widget.kind)){
+    final app=AppScope.of(context);
+    final selected=app.propertyId;
+    if(widget.id==null&&property==-1&&const {'room','resident'}.contains(widget.kind)){
+      property=firstCreationProperty(app.rows('properties'))??-1;
+    }else if(property==-1&&selected!=null&&['room','resident','staff','expense','facility','notice','meal','booking'].contains(widget.kind)){
       property=selected;
     }
     if(widget.kind=='expense'&&controls[
@@ -234,7 +238,11 @@ class EntityForm extends StatefulWidget {
     for(final c in controls.values)c.dispose();
     super.dispose();
   } Future<void> save()async{
-    if(!form.currentState!.validate())return;
+    if(busy||!form.currentState!.validate())return;
+    if(widget.id==null&&const {'room','resident'}.contains(widget.kind)&&!activeCreationProperties(AppScope.of(context).rows('properties')).any((p)=>p['id']==property)){
+      setState(()=>error='Select an active PG property before saving.');
+      return;
+    }
     if(widget.kind=='resident'&&autoMonthlyRent){
       if(rentStart.text.isEmpty){
         setState(()=>error='Select the rent start date.');
@@ -383,9 +391,8 @@ class EntityForm extends StatefulWidget {
 
   @override Widget build(BuildContext context){
     final app=AppScope.of(context);
-    final properties=app.rows('properties').where((p)=>p[
-      'archived'
-    ]!=true).toList();
+    final creatingAllocation=widget.id==null&&const {'room','resident'}.contains(widget.kind);
+    final properties=creatingAllocation?activeCreationProperties(app.rows('properties')):app.rows('properties').where((p)=>p['archived']!=true).toList();
     return PageBody(title:'${widget.id==null?'Add':'Edit'} ${widget.kind}',
     subtitle:'Fields marked * are required.',
     children:[
@@ -401,7 +408,9 @@ class EntityForm extends StatefulWidget {
           'notice',
           'meal'
         ].contains(widget.kind))... [
-          DropdownButtonFormField<int>(isExpanded:true,
+          if(creatingAllocation&&properties.length==1&&properties.first['id']==property)
+            ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.apartment_outlined),title:Text('${properties.first['name']}'),subtitle:const Text('PG property'))
+          else DropdownButtonFormField<int>(key:ValueKey('entity-property-$property'),isExpanded:true,
           initialValue:properties.any((p)=>p['id']==property)?property:null,
           decoration:InputDecoration(labelText:widget.kind=='facility'?'Outage affecting PG *':widget.kind=='notice'?'Publish announcement for PG *':widget.kind=='expense'?'Record expense for PG *':widget.kind=='meal'?'Publish meal menu for PG *':widget.kind=='booking'?'Enquiry for PG *':'Property'),
           hint:const Text('Choose the correct PG'),

@@ -159,7 +159,10 @@ def test_allowances_reconciliation_csv_and_revenue_overlap(actors, tmp_path, mon
         s.add(other)
         s.flush()
         other_id = other.id
+    from test_direct_upi import config,profile
+    store.save_setting('qa','tax',config())
     for tenant_id in (org_owner.tenant_id, other_id):
+        store.save_profile(str(tenant_id),profile())
         row = store.issue_invoice(str(tenant_id), month, 4, 2)
         with store.connect() as ledger:
             ledger.execute("UPDATE ss_invoices SET status='paid' WHERE id=?", (row['id'],))
@@ -183,7 +186,7 @@ def test_allowances_reconciliation_csv_and_revenue_overlap(actors, tmp_path, mon
     maps = providers(report)['google_maps']
     assert (maps['estimated_micros'], maps['variance_micros'], maps['used_free_units'],
             maps['failed'], maps['retries'], maps['budget_alert']) == (1200000, 300000, 2, 1, 1, True)
-    assert report['revenue_micros'] == 97000000
+    assert report['revenue_micros'] == 126000000  # Paid revenue excludes GST
     pg_group = next(row for row in report['breakdowns']['property'] if row['property_id'] == 240 and row['tenant_id'] == org_owner.tenant_id)
     assert pg_group['estimated_micros'] == 1200000
     assert {row['customer_status'] for row in report['usage'] if row['provider'] == 'google_maps'} == {

@@ -52,7 +52,7 @@ def owner_subscription_count(owner_id: str):
         owners = s.scalars(select(User).where(User.tenant_id == int(owner_id), User.role == 'owner')).all()
         active = [u for u in owners if (s.get(PlatformUserAccess,u.id) is None
                   or bool(s.get(PlatformUserAccess,u.id).is_active))]
-        return len({u.id for u in active}) or 1
+        return len({u.id for u in active})
 
 
 def legacy_owner_invoice(owner_id: str):

@@ -92,6 +92,15 @@ class AppController extends ChangeNotifier {
       await (await SharedPreferences.getInstance()).setStringList(_verifiedHintKey, _verifiedMobileHints);
     } catch (_) { /* A local hint failure must not invalidate a successful login. */ }
   }
+  /// A verified-number change invalidates every existing JWT. Remove the old
+  /// sign-in hint and clear the local session; the next login uses the new one.
+  Future<void> completeLoginMobileChange(String oldNumber,String newNumber,{required Object? accountId}) async {
+    if (_disposed || (signedIn && profile['id']!=accountId)) return;
+    final generation=_sessionGeneration;
+    _verifiedMobileHints = _verifiedMobileHints.where((n)=>n!=oldNumber).toList();
+    await rememberVerifiedMobile(newNumber);
+    if (!_disposed && generation==_sessionGeneration) await logout();
+  }
   Future<void> initialize() async {
     try {
     final prefs=await SharedPreferences.getInstance();

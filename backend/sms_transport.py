@@ -29,7 +29,15 @@ def configuration():
     return key,sender,peid
 
 def template(purpose,code,body=None):
-    if purpose not in ('register','reset','support','enroll'):
+    if purpose == 'change':
+        # Only approved DLT text is ever sent. By default use the existing
+        # generic mobile verification template; an explicitly configured
+        # change-specific template must have both fields configured.
+        if os.getenv('TWOFACTOR_CHANGE_CTID','').strip() or os.getenv('TWOFACTOR_CHANGE_TEXT','').strip():
+            purpose = 'change'
+        else:
+            purpose = 'register'
+    if purpose not in ('register','reset','support','enroll','change'):
         raise SmsDeliveryError('missing_template')
     prefix='TWOFACTOR_'+purpose.upper()
     ctid=os.getenv(prefix+'_CTID','').strip()
@@ -47,7 +55,7 @@ def template(purpose,code,body=None):
 
 def validate_templates():
     configuration()
-    for purpose in ('register','reset'):
+    for purpose in ('register','reset','change'):
         template(purpose,'000000')
 
 def submit_sms(api_key,sender,peid,ctid,phone,code,*,body):

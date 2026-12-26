@@ -106,11 +106,13 @@ def test_upi_bootstrap_does_not_override_admin(tmp_path,monkeypatch):
     me=c.get(root).json()
     assert me['upi']['account_qr'].startswith('data:image/png;base64,')
     assert not store.invoices('1')
+    from test_direct_upi import config,profile
+    store.save_setting('qa','tax',config());store.save_profile('1',profile())
     invoice=c.post(root+'/invoice/'+me['current_period'])
     assert invoice.status_code==200,invoice.text
     checkout=c.post(root+'/direct-order/'+invoice.json()['id'])
     assert checkout.status_code==200,checkout.text
-    assert checkout.json()['amount_cents']==2900 and checkout.json()['qr_data'].startswith('data:image/png;base64,')
+    assert checkout.json()['amount_cents']==6844 and checkout.json()['qr_data'].startswith('data:image/png;base64,')
     assert len(store.invoices('1'))==1
     store.save_setting('admin','upi',{**cfg,'enabled':False})
     assert not store.seed_corporate_upi() and not store.upi()['enabled']

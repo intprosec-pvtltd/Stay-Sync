@@ -1,0 +1,111 @@
+{
+  "release": 6032,
+  "version": "1.0.9",
+  "base_release": 6031,
+  "base_archive": "StaySync_Manage_Release_6031_Complete_Source.zip",
+  "base_archive_sha256": "ab4b8c79eb3a2d3328f01cc48a391cf3247c8cef7065f8001e227111a3245aad",
+  "updated_files": [
+    "backend/.env.example",
+    "backend/account_deletion.py",
+    "backend/copilot.py",
+    "backend/copilot_knowledge.json",
+    "backend/main.py",
+    "codemagic.yaml",
+    "mobile/lib/app/router.dart",
+    "mobile/lib/core/app_theme.dart",
+    "mobile/lib/core/design.dart",
+    "mobile/lib/features/dashboard/copilot_page.dart",
+    "mobile/lib/features/dashboard/dashboard.dart",
+    "mobile/pubspec.yaml",
+    "mobile/test/release_6031_test.dart"
+  ],
+  "new_files": [
+    "AI_CONFIGURATION_6032.md",
+    "QA_6032.md",
+    "RELEASE_6032.md",
+    "RELEASE_6032_MANIFEST.json",
+    "backend/tests/test_release_6032.py",
+    "mobile/test/release_6032_test.dart"
+  ],
+  "deleted_files": [],
+  "checksums": {
+    "backend/.env.example": {
+      "base_sha256": "5fe6f7d000e658b817fb0405065f100dea4ac115557cfabb1b5bfc61d7ff1735",
+      "incoming_sha256": "b11c99d4fb02ab7400929446d92a96c79572c988ae3c232bfdd4e83215004113"
+    },
+    "backend/account_deletion.py": {
+      "base_sha256": "9725654752efe35b5ff52f91602f7cadf1d5684a67b1c27ee89c35b557be4065",
+      "incoming_sha256": "3a82cab535f9637b046866277fe82ea2ad2d5a938ffee7ec7ffe2a3e86b9dbde"
+    },
+    "backend/copilot.py": {
+      "base_sha256": "d81453ce3bb725088b6856c8c6cfcb17294392355e42be85dd39eed93ba787c7",
+      "incoming_sha256": "462d034e5753bbede1f084fed2eaa31b5d7734c3c90c34719c661eed1aae3150"
+    },
+    "backend/copilot_knowledge.json": {
+      "base_sha256": "ee49693a0b5e0450580c426dd23b26443757d48cabc59f8b5e82d0b87a0a89de",
+      "incoming_sha256": "67a6ba05989e85344493567a8da34d0342260e301d9d58f0a6746567c03f75c7"
+    },
+    "backend/main.py": {
+      "base_sha256": "7090eeb3991afa1d69a39931ee2d2ad2baac59d2f7e7b9b14fb127bcf27910fe",
+      "incoming_sha256": "44d7f44bf9df7c62a726862605928234e1bc1c9f2a901ad524a0c8f6a26fd7ee"
+    },
+    "codemagic.yaml": {
+      "base_sha256": "c73908be54feb8e3514f5a30bdf11427acfa591ca3f1be967ed9889b0bd52bf6",
+      "incoming_sha256": "902c43398fbfda7c033d9b12ebe6b74900d9383bb05e5b0d7ff6e6305f0677eb"
+    },
+    "mobile/lib/app/router.dart": {
+      "base_sha256": "856d981e5d4f53c26916bb1e4386d0a30fb5c514231d31d757e7420efd00b121",
+      "incoming_sha256": "05d15ab810fad6a27d7c47815b33365be03d6dbdf016b09a216d0d0468df1ed4"
+    },
+    "mobile/lib/core/app_theme.dart": {
+      "base_sha256": "02518d23565722200dd450e385ff4756a0fdbd06950215ded24e7f1ea561b059",
+      "incoming_sha256": "c01cbeafa4d95bb87bc1b5c970af41934dc1f115e9804ea4ed50b5b614c9e730"
+    },
+    "mobile/lib/core/design.dart": {
+      "base_sha256": "973057bf72aea5643453fa301a2b0da883bc546af55e569642f3c0c66c879756",
+      "incoming_sha256": "950134fa69cf6e8372d301bc2fb95cbf7d31d5152dbab6cf220fa05ab9904587"
+    },
+    "mobile/lib/features/dashboard/copilot_page.dart": {
+      "base_sha256": "1be80f8c0f7c866d848f70772448fc19d06a21bbe4f7831a594f76a3f93e6a0b",
+      "incoming_sha256": "c2849153f527fc448f34169bd0cdd0965869316d60ae9cb7e48a8d814c69c6ee"
+    },
+    "mobile/lib/features/dashboard/dashboard.dart": {
+      "base_sha256": "cd8535e998ee5af74e9be7bb354caef2afe8e6ebc39b209c385677e5be9733c5",
+      "incoming_sha256": "ba9b56c1cd5438c8ef4c0fe3a8cc7e9cb3a8d46083a8b4d3a5b82ec3b86e5188"
+    },
+    "mobile/pubspec.yaml": {
+      "base_sha256": "46f97e9c91485bd3a7b1e215d16a05a65bc0f8d7e79103924892aa8e18c62b4b",
+      "incoming_sha256": "269608e919afe98a92284a7d38c1ce4f64700c597d2376b9241417ad2a7c55c5"
+    },
+    "mobile/test/release_6031_test.dart": {
+      "base_sha256": "f8bac1b5fd3a7703414cc8847d631a28be0471787d282056db4f158d6d378d07",
+      "incoming_sha256": "2e3a5319512503f2d65892adceae7d8cd7f9c04e4e7b5cdbb53dc1de65002417",
+      "alternate_base_sha256": [
+        "05b56b714452d20aca1321f75b5a3cba1dbd54c3a6c2fa12df7dcd4978964bd3"
+      ]
+    },
+    "AI_CONFIGURATION_6032.md": {
+      "base_sha256": null,
+      "incoming_sha256": "d2c0fb21fbc52c53a77a7f1b219f27ca0fd4f4d866834100239bc030b5947d03"
+    },
+    "QA_6032.md": {
+      "base_sha256": null,
+      "incoming_sha256": "a499de3a41bb119093fb476fcbfb7fafa79ebf04893b9d896f4e56c8e7a62031"
+    },
+    "RELEASE_6032.md": {
+      "base_sha256": null,
+      "incoming_sha256": "c0d3c0d8801697619c6b08cd757e9f2daf82c2b62eafccf66986416a3224b06c"
+    },
+    "backend/tests/test_release_6032.py": {
+      "base_sha256": null,
+      "incoming_sha256": "c5af158a8d3587de523d3eff7a2e5efc7e0392dbea40ce946065b32baa3d9bfc"
+    },
+    "mobile/test/release_6032_test.dart": {
+      "base_sha256": null,
+      "incoming_sha256": "052c429c04bbcf092e39832d96b6a9ba5e747a652a4ec2b4672401d80e98c1ab"
+    }
+  },
+  "note": "Manifest is verified via the complete ZIP hash; its own hash is intentionally not self-referential. One known local 6031 test-only hotfix is the primary base hash; the original archive version is accepted as an alternate.",
+  "unchanged_base_file_count": 446,
+  "complete_file_count": 465
+}

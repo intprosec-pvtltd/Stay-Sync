@@ -34,6 +34,27 @@ class MainActivity : FlutterActivity() {
     }
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "staysync/update").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "build" -> {
+                    @Suppress("DEPRECATION")
+                    val info = packageManager.getPackageInfo(packageName, 0)
+                    @Suppress("DEPRECATION")
+                    val version = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+                    result.success(version)
+                }
+                "open" -> {
+                    val uri = Uri.parse(call.argument<String>("url") ?: "")
+                    if (uri.scheme != "https" || uri.host != "play.google.com" || uri.path != "/store/apps/details" || uri.getQueryParameter("id") != packageName) {
+                        result.error("invalid", "Invalid store URL", null)
+                    } else try {
+                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        result.success(true)
+                    } catch (_: Exception) { result.error("unavailable", "Cannot open store", null) }
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "staysync/upi").setMethodCallHandler { call, result ->
             if (call.method != "open") { result.notImplemented(); return@setMethodCallHandler }
             val uri = Uri.parse(call.argument<String>("uri") ?: "")

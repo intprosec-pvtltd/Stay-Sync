@@ -233,8 +233,7 @@ class SignInScreen extends StatefulWidget {
       'name',
       'email',
       'phone',
-      'password',
-      'property_name'
+      'password'
     ])k:TextEditingController()
   };
   String role='owner';
@@ -258,7 +257,7 @@ class SignInScreen extends StatefulWidget {
       final api = AppScope.read(context).api;
       final phone = normalizeMobile(controls['phone']!.text)!;
       final data = <String,dynamic>{
-        for(final key in ['name','email','property_name']) key:controls[key]!.text.trim(),
+        for(final key in ['name','email']) key:controls[key]!.text.trim(),
         'phone':phone, 'password':controls['password']!.text, 'role':role, 'legal_version':policyVersion,
       };
       Future<void> send() async {
@@ -318,20 +317,15 @@ class SignInScreen extends StatefulWidget {
         const SizedBox(height:10),
       ],
       _AuthField(child:TextFormField(controller:confirmPassword,obscureText:!showConfirmPassword,
-        textInputAction:TextInputAction.next,
+        textInputAction:TextInputAction.done,
         decoration:InputDecoration(hintText:tr(context,'Confirm Password'),prefixIcon:const Icon(Icons.lock_outline),
           suffixIcon:IconButton(tooltip:showConfirmPassword?'Hide confirmation':'Show confirmation',
             onPressed:()=>setState(()=>showConfirmPassword=!showConfirmPassword),
             icon:Icon(showConfirmPassword?Icons.visibility_off_outlined:Icons.visibility_outlined))),
         validator:(v)=>v!=controls['password']!.text?mismatch:null)),
       const SizedBox(height:10),
-      _AuthField(child:TextFormField(controller:controls['property_name'],
-        textInputAction:TextInputAction.done,
-        decoration:InputDecoration(hintText:tr(context,'Property Name'),prefixIcon:const Icon(Icons.home_outlined)),
-        validator:(v)=>v==null||v.trim().isEmpty?requiredText:null)),
-      const SizedBox(height:10),
       Padding(padding:const EdgeInsets.symmetric(vertical:8),
-        child:Text(tr(context,'Registration is for PG owners. Residents receive their sign-in details from the owner.'),
+        child:Text(tr(context,'PG owners only. Residents sign in with owner-provided details.'),
           textAlign:TextAlign.center,style:const TextStyle(fontSize:12,color:Color(0xFF806C86)))),
       // The checkbox label expands across the screen; it never goes under the
       // Android navigation area because _AuthScaffold scrolls with safe insets.

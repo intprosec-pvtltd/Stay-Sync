@@ -1,0 +1,117 @@
+{
+  "release": 6030,
+  "version": "1.0.7",
+  "base_release": 6029,
+  "base_archive": "StaySync_Manage_Release_6029_Complete_Source.zip",
+  "base_archive_sha256": "fa14a3153dd237775490dc8b860c707a2230ddb0f889e4d9a08c637cf74857b2",
+  "updated_files": [
+    "backend/copilot_knowledge.json",
+    "backend/phone-auth.env.example",
+    "backend/phone_auth.py",
+    "backend/sms_transport.py",
+    "backend/v3_api.py",
+    "codemagic.yaml",
+    "mobile/lib/app/controller.dart",
+    "mobile/lib/core/design.dart",
+    "mobile/lib/features/account/account.dart",
+    "mobile/lib/features/auth/phone_verification.dart",
+    "mobile/lib/features/dashboard/copilot_page.dart",
+    "mobile/lib/features/dashboard/dashboard.dart",
+    "mobile/lib/features/dashboard/home_tour.dart",
+    "mobile/pubspec.yaml",
+    "mobile/test/release_6029_test.dart"
+  ],
+  "new_files": [
+    "QA_6030.md",
+    "RELEASE_6030.md",
+    "RELEASE_6030_MANIFEST.json",
+    "backend/tests/test_release_6030.py",
+    "mobile/lib/features/account/change_login_mobile.dart",
+    "mobile/test/release_6030_test.dart"
+  ],
+  "deleted_files": [],
+  "checksums": {
+    "backend/copilot_knowledge.json": {
+      "base_sha256": "385f21b97cc7c7b5b461a8e4f67c8b0ff99015877f5898ff7ef12623baef97b2",
+      "incoming_sha256": "09e1f25c7a54415d976ccc5ba29fca0b0f04461a63e01e6fd02be788d3f86294"
+    },
+    "backend/phone-auth.env.example": {
+      "base_sha256": "aa344d38d724f518a39414ad15e24ef1e2eae4bb794e2fc30e08822e1a00f993",
+      "incoming_sha256": "6e92b1fb42554699fa7a0d789fdd1a5d59a451360edb87528dd4c56e6569f263"
+    },
+    "backend/phone_auth.py": {
+      "base_sha256": "d9b7384345a867558f9cd4169f46a34603099aebe76b366f80b12699eb286e3c",
+      "incoming_sha256": "ec9800fe6bbcee6b3e9ac41d573b2e202be56b17e3b9d28dc7e5a6fa22fa3bcf"
+    },
+    "backend/sms_transport.py": {
+      "base_sha256": "fc6a6448f39b11b3994e743e19bfb3c1245aaed113f5340ea9b5df78b718d9f5",
+      "incoming_sha256": "f65fd9b518526600d69a953d6511180ae1ca40f0ac3667aa848355f32a5c2496"
+    },
+    "backend/v3_api.py": {
+      "base_sha256": "3cd059b7026f4c3313fd3198685f98c67f765ff5bb6fb8997a198968e5d3d47b",
+      "incoming_sha256": "4bb0c194fcdaf82ca81f4feea7b59571264e53e0dec718741f1a201beb4edc52"
+    },
+    "codemagic.yaml": {
+      "base_sha256": "1d942203c0848baae6aa26ab8de68a6d68543d55a8491bc97a1ec747b8b88399",
+      "incoming_sha256": "2c4135f0969fbbcd60b5bc07c665e743fa30d4fb00c70f56c738cf8ff49cbe3a"
+    },
+    "mobile/lib/app/controller.dart": {
+      "base_sha256": "c8fdf5513d80bda3345bfb9f994f59d8800ed4bc47d73914e24cbe349cfa82e1",
+      "incoming_sha256": "216171e9e7170a081819d935c65a9c326ebac7b9556da0536ba34a8cd630913c"
+    },
+    "mobile/lib/core/design.dart": {
+      "base_sha256": "c0611be2360174da6c84176bf072cf878589b2cb91c5a62a869cb6dd8d2afcd0",
+      "incoming_sha256": "22c713f1d2cfbd0685f8b0712486851ef6170deec602f0c4d6282405c2ef124c"
+    },
+    "mobile/lib/features/account/account.dart": {
+      "base_sha256": "282d6a612afe2f17c32c35c49ab7c817291d16cfb5ab9ed00db1312455579d43",
+      "incoming_sha256": "d436e14e3b70c3de3685fdb3b05a8a613661d7203b96dc17c8487a45fd55dedf"
+    },
+    "mobile/lib/features/auth/phone_verification.dart": {
+      "base_sha256": "aefedadf0bc797c0b9f7f16bf0af5b5f4f6c78eb52ca9df6ca6e9914685405b9",
+      "incoming_sha256": "19473cb4a382c5bc6e5398d8a3064b988d5831b5bfca693cc9e0d6cfe633098f"
+    },
+    "mobile/lib/features/dashboard/copilot_page.dart": {
+      "base_sha256": "df18bb2e8ad94ab86abfa25ee3c24466a18e97ed82b94dc37a4faf5b0358acbf",
+      "incoming_sha256": "f7ccd2073283b4c6c1d4a2a7b44bb8c6b7558e1f62e08ea0a1d21d0bb81181df"
+    },
+    "mobile/lib/features/dashboard/dashboard.dart": {
+      "base_sha256": "740d5cefa47022238df572409b4141050c7b087639c64f07f809622c7d0686bb",
+      "incoming_sha256": "50dbbc07896a2c83a19b20647e9c9ebcfb1e4b2aec444b0b59cb25f4f4f40eab"
+    },
+    "mobile/lib/features/dashboard/home_tour.dart": {
+      "base_sha256": "ebbb937442ea70c71ecc54cc93d648bf7dc07d865853130aeffb4e4e3abb09c8",
+      "incoming_sha256": "e4010ea45cf71413d3efd70f2329adccc8962df0d42a5e62dccf46bad8675138"
+    },
+    "mobile/pubspec.yaml": {
+      "base_sha256": "d097f9b6d3d6b770dbf5c93873351fef1e7d9f6a4f2f5e9a6c42362131445fac",
+      "incoming_sha256": "db1489f75949265b9ce0fdf1ae2abec31b2cc2b5c2a703a64ef93bccc847987d"
+    },
+    "mobile/test/release_6029_test.dart": {
+      "base_sha256": "b385672808f49093f46de3836d5d119b04196ea2faea70e6b78ce8e12ff44691",
+      "incoming_sha256": "8122393ed4abdb05fde5df51ba45ec7aff698f38d535fd2e72531886023e036d"
+    },
+    "QA_6030.md": {
+      "base_sha256": null,
+      "incoming_sha256": "7ef266c082434bf938729c75837ab40e9c91ccba1a239f40ce4ee30d9520603c"
+    },
+    "RELEASE_6030.md": {
+      "base_sha256": null,
+      "incoming_sha256": "dcf88e51df636f0ae624c18cef4c3d60be9826c1f66d07b7607f5e01fe0b5272"
+    },
+    "backend/tests/test_release_6030.py": {
+      "base_sha256": null,
+      "incoming_sha256": "9e9c1feaed7a6e74c3dc388eaeab8d8ddd1ee29096e5cda599a59ce604efd705"
+    },
+    "mobile/lib/features/account/change_login_mobile.dart": {
+      "base_sha256": null,
+      "incoming_sha256": "e67d85e2929d82014ed4eb0ce1bf625b3cdbd08e50585b2eff5a574bad63549c"
+    },
+    "mobile/test/release_6030_test.dart": {
+      "base_sha256": null,
+      "incoming_sha256": "d99a09e6f100842237ae2488b05ff37e8f66fcd87b795db312bcd35208b9eb11"
+    }
+  },
+  "base_file_count": 445,
+  "manifest_hash_note": "Manifest does not contain its own digest."
+}

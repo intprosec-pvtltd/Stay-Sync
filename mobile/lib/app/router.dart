@@ -1,3 +1,5 @@
+import '../features/dashboard/copilot_page.dart';
+import '../features/management/property_reviews.dart';
 import '../features/management/short_stay.dart';
 import '../core/push_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -6,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'controller.dart';
 import '../core/design.dart';
+import '../core/app_theme.dart' show workspaceBackground;
 import '../features/subscription/owner_subscription_page.dart';
 import '../features/dashboard/dashboard.dart';
 import '../features/management/management.dart';
@@ -49,6 +52,9 @@ Widget pageFor(String route,
   }
 })=>switch(route){
   'home'=>const Dashboard(),
+  'homeGuide'=>const Dashboard(forceGuide:true),
+  'copilot'=>const CopilotPage(),
+  'propertyReviews'=>const PropertyReviewsPage(),
   'tools'=>const FeatureMenu(),
   'properties'=>const PropertiesPage(),
   'propertyDetail'=>PropertyDetailPage(id:id??0),
@@ -113,6 +119,9 @@ String route,
   }
 }) async {
   final app=AppScope.read(context);
+  if(route=='propertyReviews'&&!const {'owner','manager','resident'}.contains(app.profile['role']))return;
+  if(route=='identityProof'&&app.profile['role']!='resident')return;
+  if(route=='accommodation'&&app.profile['role']!='resident')return;
   if(const {'privateChat','mealPolls'}.contains(route)&&!const {'owner','resident'}.contains(app.profile['role'])){feedback(context,'Only PG owners and residents can use this feature.');return;}
   if (route == 'shortStay' && !shortStayEnabled) {
     feedback(context, 'Short Stay is not available in this release.');
@@ -135,7 +144,15 @@ String route,
       ? OwnerSubscriptionPage(apiBase:app.api.baseUrl, bearerToken:app.api.token??'', currentBearerToken:()=>app.api.token)
       : pageFor(route,id:id,args:args);
   await Navigator.push<void>(context,
-      MaterialPageRoute(builder:(_)=>target));
+      route=='copilot'&&!MediaQuery.of(context).disableAnimations
+          ? PageRouteBuilder<void>(
+              pageBuilder:(_,animation,secondaryAnimation)=>target,
+              transitionDuration:const Duration(milliseconds:230),
+              reverseTransitionDuration:const Duration(milliseconds:180),
+              transitionsBuilder:(_,animation,secondaryAnimation,child)=>FadeTransition(
+                opacity:CurvedAnimation(parent:animation,curve:Curves.easeOut),
+                child:SlideTransition(position:Tween<Offset>(begin:const Offset(0,.025),end:Offset.zero).animate(CurvedAnimation(parent:animation,curve:Curves.easeOut)),child:child)))
+          : MaterialPageRoute(builder:(_)=>target));
   if(route=='ownerSubscription'&&app.signedIn){try{await app.refresh();}catch(_){/* Retain the last verified entitlement until refresh succeeds. */}}
 } Future<void> editEntity(BuildContext context,
 String kind,
@@ -209,6 +226,7 @@ class AppShell extends StatefulWidget {
     } finally { _permissionDialog = false; }
   }
 
+  final GlobalKey _navKey=GlobalKey();
   int tab=0;
   final List<int> _history = [];
   final Set<String> _visited = {};
@@ -258,7 +276,6 @@ class AppShell extends StatefulWidget {
     _visited.removeWhere((p)=>!destinations.contains(p));
     return PopScope(canPop: false, onPopInvokedWithResult: (didPop, result) { if (!didPop) _back(); },
     child: Scaffold(body:Column(children:[
-      if(refreshing)const LinearProgressIndicator(),
       if (const {'resident','owner'}.contains(app.profile['role'])) ValueListenableBuilder<String>(valueListenable:StaySyncPush.status,builder:(context,status,_) {
         if (!StaySyncPush.ready || status != 'denied') return const SizedBox.shrink();
         return SafeArea(bottom:false,child:MaterialBanner(content:const Text('Notifications are off. Enable them to avoid missing important updates.'),actions:[TextButton(onPressed:() async { if (_permissionDialog) return; await StaySyncPush.requestPermission(); if (StaySyncPush.status.value == 'denied') await StaySyncPush.openSettings(); },child:const Text('Enable'))]));
@@ -271,10 +288,13 @@ class AppShell extends StatefulWidget {
         child:const Text('Retry'))
       ])):IndexedStack(index:tab,children:[
         for(final destination in destinations) KeyedSubtree(key:ValueKey(destination),
-          child:TickerMode(enabled:destination==page,child:_visited.contains(destination)?pageFor(destination):const SizedBox.shrink()))
+          child:TickerMode(enabled:destination==page,child:_visited.contains(destination)?(destination=='home'?Dashboard(navKey:_navKey):pageFor(destination)):const SizedBox.shrink()))
       ]))
     ]),
-    bottomNavigationBar:NavigationBar(selectedIndex:tab,
+    bottomNavigationBar:NavigationBar(key:_navKey,selectedIndex:tab,
+    backgroundColor:Theme.of(context).brightness==Brightness.dark?Theme.of(context).scaffoldBackgroundColor:workspaceBackground,
+    surfaceTintColor:Colors.transparent,
+    animationDuration:Duration.zero,
     onDestinationSelected:(i)async{
       if (i != tab) setState(() { _history.add(tab); tab=i; });
       if(i==0&&!refreshing){

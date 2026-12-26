@@ -12,6 +12,7 @@ import '../../core/app_theme.dart';
 import 'app_feedback.dart';
 import '../management/property_reviews.dart';
 import 'legal_content.dart';
+import 'change_login_mobile.dart';
 class AccountPage extends StatelessWidget {
   const AccountPage({
     super.key
@@ -20,7 +21,6 @@ class AccountPage extends StatelessWidget {
     final app=AppScope.of(context),
     p=app.profile;
     return PageBody(title:'Your account',
-    subtitle:'Manage your account and settings.',
     children:[
       Semantics(
         button: true,
@@ -44,9 +44,9 @@ class AccountPage extends StatelessWidget {
       ),
       if(app.owner)...[
         const SectionTitle('Business settings'),
-        FeatureTile(title:'Payment setup & QR',subtitle:'Manage UPI, bank account and QR image',
+        FeatureTile(title:'Payment setup & QR',
           icon:Icons.qr_code_2_outlined,onTap:()=>openPage(context,'paymentMethods')),
-        FeatureTile(title:'Properties',subtitle:'View and update your PG locations',
+        FeatureTile(title:'Properties',
           icon:Icons.home_outlined,onTap:()=>openPage(context,'properties')),
       ],
       if(!app.owner && !app.staff) FeatureTile(
@@ -67,6 +67,7 @@ class AccountPage extends StatelessWidget {
       onTap:()=>openPage(context,
       item.$1)),
       const SectionTitle('Support & assistance'),
+      FeatureTile(title:'Home tour',icon:Icons.tour_outlined,onTap:()=>openPage(context,'homeGuide')),
       FeatureTile(title:'Help & support',subtitle:'Raise a ticket and track the support team’s replies',icon:Icons.support_agent,onTap:()=>openPage(context,'support')),
       if (const {'owner','resident','manager','staff'}.contains(p['role']))
         FeatureTile(title:'Account Assistance',subtitle:'Authorize temporary technical access',icon:Icons.security_outlined,onTap:()=>openPage(context,'supportAccess')),
@@ -105,7 +106,7 @@ class AccountPage extends StatelessWidget {
       final p=AppScope.of(context).profile;
       name.text='${p['name']}';
       email.text='${p['email']}';
-      phone.text='${p['phone']??''}';
+      phone.text='${p['phone']??''}'.trim();
       init=true;
     }
   }@override void dispose(){
@@ -128,13 +129,50 @@ class AccountPage extends StatelessWidget {
       decoration:const InputDecoration(labelText:'Email'),
       autovalidateMode:AutovalidateMode.onUserInteraction,
       validator:(v)=> (v??'').trim().toLowerCase() == '${AppScope.of(context).profile['email']}'.toLowerCase() ? null : emailError(v)),
-      const SizedBox(height:16),
-      TextFormField(controller:phone,
-      keyboardType:TextInputType.phone,
-      decoration:const InputDecoration(labelText:'Contact phone',helperText:'Does not change your verified login number.',helperMaxLines:3)),
-      if('${AppScope.of(context).profile['login_phone']??''}'.isNotEmpty)
-        Padding(padding:const EdgeInsets.only(top:8),child:Text('Login mobile: ${AppScope.of(context).profile['login_phone']}. Contact support to change it.',style:TextStyle(color:secondaryText(context),fontSize:12))),
-      const SizedBox(height:20),
+      const SizedBox(height:18),
+      Container(
+        padding:const EdgeInsets.all(12),
+        decoration:BoxDecoration(
+          color:Theme.of(context).colorScheme.surfaceContainerLow,
+          borderRadius:BorderRadius.circular(14),
+        ),
+        child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Row(children:[
+            const Icon(Icons.phone_android_outlined,size:20),
+            const SizedBox(width:8),
+            const Expanded(child:Text('Login mobile',style:TextStyle(fontWeight:FontWeight.w700))),
+            if('${AppScope.of(context).profile['verified_login_phone']??''}'.isNotEmpty)
+              const Icon(Icons.verified_outlined,color:successGreen,size:19),
+          ]),
+          const SizedBox(height:8),
+          Text('${AppScope.of(context).profile['login_phone']??''}'.isEmpty
+            ?'No login number assigned':'${AppScope.of(context).profile['login_phone']}',
+            style:Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height:8),
+          Align(alignment:Alignment.centerRight,child:TextButton.icon(
+            onPressed:busy?null:() {
+              final p=AppScope.read(context).profile;
+              if(name.text.trim()!='${p['name']}' || email.text.trim()!='${p['email']}' ||
+                phone.text.trim()!='${p['phone']??''}') {
+                feedback(context,'Save profile changes before changing the login number.');
+                return;
+              }
+              Navigator.push<void>(context,MaterialPageRoute(builder:(_)=>const ChangeLoginMobilePage()));
+            },
+            icon:const Icon(Icons.edit_outlined,size:17),
+            label:const Text('Change login mobile'),
+          )),
+        ]),
+      ),
+      const SizedBox(height:8),
+      ExpansionTile(
+        tilePadding:EdgeInsets.zero,
+        childrenPadding:const EdgeInsets.only(bottom:8),
+        title:const Text('Alternate contact (optional)',style:TextStyle(fontSize:14)),
+        children:[TextFormField(controller:phone,keyboardType:TextInputType.phone,
+          decoration:const InputDecoration(labelText:'Contact phone',helperText:'For PG contact only.'))],
+      ),
+      const SizedBox(height:12),
       FilledButton(onPressed:busy?null:()async{
         if(!form.currentState!.validate())return;
         setState(()=>busy=true);
@@ -267,7 +305,7 @@ class _NotificationPreferencesPageState extends State<NotificationPreferencesPag
     final app=AppScope.of(context);
     final saved=Map<String,dynamic>.from((app.profile['preferences'] as Map?)?['notifications'] as Map? ?? {});
     values??={for(final k in items.keys) k:saved[k]!=false};
-    return PageBody(title:'Notification preferences',subtitle:'Choose the updates you want to receive.',children:[
+    return PageBody(title:'Notification preferences',children:[
       Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[Icon(Icons.notifications_active_outlined,color:Theme.of(context).colorScheme.primary),const SizedBox(width:9),
           Expanded(child:Text('Stay informed, your way',style:TextStyle(fontWeight:FontWeight.w800,color:Theme.of(context).colorScheme.primary)))]),
@@ -303,7 +341,7 @@ class _NotificationPreferencesPageState extends State<NotificationPreferencesPag
     final outstanding=invoices.fold<double>(0,(total,entry)=>total+amount(entry['outstanding']));
     final last=invoices.isEmpty?null:invoices.last;
     final pgName='${room['property']??app.profile['tenant']?['name']??'Not assigned'}';
-    return PageBody(title:'My accommodation',subtitle:'Your current PG and rent information',children:[
+    return PageBody(title:'My accommodation',children:[
       Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[const Icon(Icons.apartment_outlined,color:lavender,size:32),
           const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -326,8 +364,8 @@ class _NotificationPreferencesPageState extends State<NotificationPreferencesPag
         const SizedBox(height:12),
         Text('Payments appear after confirmation.',style:TextStyle(color:secondaryText(context),fontSize:12)),
       ])),
-      FeatureTile(title:'Rent & receipts',subtitle:'View bills, payments and receipts',icon:Icons.receipt_long_outlined,onTap:()=>openPage(context,'rent')),
-      FeatureTile(title:'Facility updates',subtitle:'Water, power, maintenance and Wi-Fi',icon:Icons.water_drop_outlined,onTap:()=>openPage(context,'facilities'))
+      FeatureTile(title:'Rent & receipts',icon:Icons.receipt_long_outlined,onTap:()=>openPage(context,'rent')),
+      FeatureTile(title:'Facility updates',icon:Icons.water_drop_outlined,onTap:()=>openPage(context,'facilities'))
     ]);
   }
 }

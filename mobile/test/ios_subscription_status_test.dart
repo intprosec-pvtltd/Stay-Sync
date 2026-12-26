@@ -13,7 +13,7 @@ void main() {
     final client = MockClient((request) async {
       requests.add('${request.method} ${request.url.path}');
       return http.Response(jsonEncode({
-        'billable_residents': 12,
+        'billable_residents': 12, 'billable_owners': 1, 'billable_users': 13,
         'entitlement': {'status': 'paid', 'paid_until': '2027-01-31'},
         'invoices': [
           {'id': 'due', 'period': '2027-02', 'status': 'unpaid', 'amount_cents': 34800},

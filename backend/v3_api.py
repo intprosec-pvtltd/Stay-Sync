@@ -118,7 +118,7 @@ def security_check(u,payload,authorization,session):
  key=hashlib.sha256(authorization.encode()).hexdigest()
  if doc(session,u.tenant_id,'revoked',key) or (payload.get('jti') and doc(session,u.tenant_id,'revoked_session',payload['jti'])):raise HTTPException(401,'Session has ended. Sign in again.')
  before=meta(session,u.tenant_id,'security',u.id).get('changed_at',0)
- if payload.get('iat',0)<before:raise HTTPException(401,'Password changed. Sign in again.')
+ if payload.get('iat',0)<before:raise HTTPException(401,'Account security changed. Sign in again.')
 
 def profile_out(s,u):
  from identity_api import photo_revision
@@ -130,7 +130,8 @@ def profile_out(s,u):
 def profile(u:User=Depends(current),s:Session=Depends(db)):return profile_out(s,u)
 @router.get('/login-status')
 def login_status(u:User=Depends(current),s:Session=Depends(db)):
- return {'role':u.role,'must_change_password':bool(meta(s,u.tenant_id,'onboarding',u.id).get('must_change'))}
+ from main import property_setup_pending
+ return {'role':u.role,'must_change_password':bool(meta(s,u.tenant_id,'onboarding',u.id).get('must_change')),**({'property_setup_pending':property_setup_pending(s,u)} if meta(s,u.tenant_id,'property_setup_required',u.id).get('required') else {})}
 
 @router.patch('/profile')
 def edit_profile(data:dict,u:User=Depends(current),s:Session=Depends(db)):
@@ -457,7 +458,7 @@ def property_rows(s,u):
  from identity_api import photo_revision
  t=s.get(Tenant,u.tenant_id)
  primary={'id':0,'name':t.name,'city':'','address':'','upi':t.upi_id,'archived':False,**meta(s,u.tenant_id,'primary_property',0)}
- rows=([] if primary.get('deleted') else [primary])+[dict(d.payload,id=int(d.key)) for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='property')).all()]
+ rows=([] if primary.get('deleted') else [primary])+[dict(d.payload,id=int(d.key)) for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='property').order_by(Document.id)).all()]
  # Payment settings are authoritative when explicitly configured; older property
  # records remain a fallback (including QR-only configurations).
  return [dict(p,floors=property_floors(s,u,p['id']),upi=meta(s,u.tenant_id,'property_payment',p['id']).get('upi_id',(t.upi_id if p['id']==0 else p.get('upi',''))) or '',
@@ -612,6 +613,37 @@ def update_property_payment(data:PropertyPaymentInput,u:User=Depends(current),s:
  commit(s)
  return payment_destination(s,u,data.property_id)
 
+def complaint_location(s, u):
+ """Server-owned location snapshot; never trust client-provided identity."""
+ md=meta(s,u.tenant_id,'resident_meta',u.id)
+ pid=int(md.get('property_id',0) or 0)
+ return {'property_id':pid,'reported_room':u.room or '', 'reported_bed':md.get('bed') or None}
+
+def complaint_out(s, viewer, ticket):
+ # Only serialize a scoped ticket, and never resolve a reporter across tenants.
+ if viewer.role not in ('owner','manager','resident','staff') or ticket.tenant_id!=viewer.tenant_id or (viewer.role=='resident' and ticket.resident_id!=viewer.id) or (viewer.role=='staff' and ticket.assigned_to!=viewer.id):
+  raise HTTPException(404,'Complaint not found')
+ md=meta(s,viewer.tenant_id,'ticket_meta',ticket.id)
+ reporter=s.get(User,ticket.resident_id)
+ valid=reporter is not None and reporter.tenant_id==viewer.tenant_id and reporter.role=='resident'
+ current_location=complaint_location(s,reporter) if valid else {}
+ pid=int(md.get('property_id',current_location.get('property_id',0)) or 0)
+ # Historical complaints keep the location captured at submission; legacy
+ # tickets use the current room only when it belongs to the same PG.
+ same_property=current_location.get('property_id')==pid
+ room=md.get('reported_room',current_location.get('reported_room','') if same_property else '') if valid else ''
+ bed=md.get('reported_bed',current_location.get('reported_bed') if same_property else None) if valid else None
+ prop=meta(s,viewer.tenant_id,'primary_property' if pid==0 else 'property',pid)
+ tenant=s.get(Tenant,viewer.tenant_id)
+ property_label=prop.get('name') or (tenant.name if pid==0 and tenant else 'PG unavailable')
+ history=md.get('history',[])
+ return {**{k:v for k,v in md.items() if k not in ('reported_room','reported_bed')},'id':ticket.id,'resident_id':ticket.resident_id,'category':ticket.category,
+         'description':ticket.description,'status':ticket.status,'assigned_to':ticket.assigned_to,
+         'property_id':pid,'resident_name':reporter.name if valid else 'Former or unavailable resident',
+         'resident_room':room,'resident_bed':bed,'resident_property_name':property_label,
+         'created_at':next((x.get('at') for x in history if x.get('status')=='submitted'),None)}
+
+
 @router.get('/state')
 def state(u:User=Depends(current),s:Session=Depends(db)):
  role(u,'owner','manager','resident','staff');is_owner=u.role in ('owner','manager')
@@ -642,7 +674,7 @@ def state(u:User=Depends(current),s:Session=Depends(db)):
  accommodation_property=next((p['name'] for p in property_rows(s,u) if p['id']==resident_property),t.name)
  from identity_api import identity_progress
  identity_onboarding=identity_progress(s,u) if u.role=='resident' else None
- return {'files':[{'id':f.id,'filename':f.filename,'mime':f.mime} for f in s.scalars(select(PrivateFile).where(PrivateFile.tenant_id==u.tenant_id)) if f.author_id==u.id or is_owner or u.role=='staff' and any(meta(s,u.tenant_id,'ticket_meta',t.id).get('file_id')==f.id for t in tickets)],'profile':profile_out(s,u),'properties':property_rows(s,u) if is_owner else [],'rooms':[dict(id=r.id,name=r.name,beds=r.beds,**meta(s,u.tenant_id,'room_meta',r.id)) for r in s.scalars(select(Room).where(Room.tenant_id==u.tenant_id))] if is_owner else [],'residents':user_rows(s,u,'resident') if is_owner else [],'staff':user_rows(s,u,'staff') if is_owner else [],'invoices':[dict(invoice_out(i),resident_name=financial_names.get(i.resident_id,'Former resident')) for i in inv],'payments':[dict(id=p.id,invoice_id=p.invoice_id,resident_id=p.resident_id,resident_name=financial_names.get(p.resident_id,'Former resident'),amount=str(p.amount),reference=p.reference,status=p.status,created_at=iso(p.created_at),**payment_risk_out(s,u.tenant_id,p)) for p in pay],'complaints':[dict(id=t.id,resident_id=t.resident_id,category=t.category,description=t.description,status=t.status,assigned_to=t.assigned_to,**meta(s,u.tenant_id,'ticket_meta',t.id)) for t in tickets],'notices':[dict(id=n.id,title=n.title,body=n.body,category=n.category,status=n.status,read=n.id in notice_read,created_at=iso(n.created_at),**meta(s,u.tenant_id,'notice_meta',n.id)) for n in notices if visible_property(s,u,meta(s,u.tenant_id,'notice_meta',n.id).get('property_id',0))],'facilities':[dict(id=f.id,title=f.title,details=f.details,category=f.category,status=f.status,**meta(s,u.tenant_id,'facility_meta',f.id)) for f in facilities if visible_property(s,u,meta(s,u.tenant_id,'facility_meta',f.id).get('property_id',0))],'expenses':[dict(id=e.id,period=e.period,description=e.description,category=e.category,amount=str(e.amount),**meta(s,u.tenant_id,'expense_meta',e.id)) for e in s.scalars(select(Expense).where(Expense.tenant_id==u.tenant_id))] if is_owner else [],'bookings':[dict(d.payload,id=int(d.key)) for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='booking'))] if is_owner else [],'meals':meal_rows(s,u),'messages':chat_rows(s,u) if u.role!='staff' else [],'members':[],'identity_onboarding':identity_onboarding,'notifications':[dict(id=a.id,title=a.title,body=a.body,destination=a.destination,entity_id=meta(s,u.tenant_id,'alert_meta',a.id).get('entity_id'),property_id=meta(s,u.tenant_id,'alert_meta',a.id).get('property_id'),created_at=a.created_at,read=a.id in alert_read) for a in alerts if alert_access(s,u,a) and hidden.get(f'{u.id}:{a.id}')!=a.created_at],'payment_methods':payment_destination(s,u,resident_property) if u.role=='resident' else next((payment_destination(s,u,int(p['id'])) for p in property_rows(s,u) if not p.get('archived')), {}),'property_payment_methods':[payment_destination(s,u,int(p['id'])) for p in property_rows(s,u) if p.get('archived')!=True] if is_owner else [],'accommodation':{'property':accommodation_property,'room':u.room,**meta(s,u.tenant_id,'resident_meta',u.id)}}
+ return {'files':[{'id':f.id,'filename':f.filename,'mime':f.mime} for f in s.scalars(select(PrivateFile).where(PrivateFile.tenant_id==u.tenant_id)) if f.author_id==u.id or is_owner or u.role=='staff' and any(meta(s,u.tenant_id,'ticket_meta',t.id).get('file_id')==f.id for t in tickets)],'profile':profile_out(s,u),'properties':property_rows(s,u) if is_owner else [],'rooms':[dict(id=r.id,name=r.name,beds=r.beds,**meta(s,u.tenant_id,'room_meta',r.id)) for r in s.scalars(select(Room).where(Room.tenant_id==u.tenant_id))] if is_owner else [],'residents':user_rows(s,u,'resident') if is_owner else [],'staff':user_rows(s,u,'staff') if is_owner else [],'invoices':[dict(invoice_out(i),resident_name=financial_names.get(i.resident_id,'Former resident')) for i in inv],'payments':[dict(id=p.id,invoice_id=p.invoice_id,resident_id=p.resident_id,resident_name=financial_names.get(p.resident_id,'Former resident'),amount=str(p.amount),reference=p.reference,status=p.status,created_at=iso(p.created_at),**payment_risk_out(s,u.tenant_id,p)) for p in pay],'complaints':[complaint_out(s,u,t) for t in tickets],'notices':[dict(id=n.id,title=n.title,body=n.body,category=n.category,status=n.status,read=n.id in notice_read,created_at=iso(n.created_at),**meta(s,u.tenant_id,'notice_meta',n.id)) for n in notices if visible_property(s,u,meta(s,u.tenant_id,'notice_meta',n.id).get('property_id',0))],'facilities':[dict(id=f.id,title=f.title,details=f.details,category=f.category,status=f.status,**meta(s,u.tenant_id,'facility_meta',f.id)) for f in facilities if visible_property(s,u,meta(s,u.tenant_id,'facility_meta',f.id).get('property_id',0))],'expenses':[dict(id=e.id,period=e.period,description=e.description,category=e.category,amount=str(e.amount),**meta(s,u.tenant_id,'expense_meta',e.id)) for e in s.scalars(select(Expense).where(Expense.tenant_id==u.tenant_id))] if is_owner else [],'bookings':[dict(d.payload,id=int(d.key)) for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='booking'))] if is_owner else [],'meals':meal_rows(s,u),'messages':chat_rows(s,u) if u.role!='staff' else [],'members':[],'identity_onboarding':identity_onboarding,'notifications':[dict(id=a.id,title=a.title,body=a.body,destination=a.destination,entity_id=meta(s,u.tenant_id,'alert_meta',a.id).get('entity_id'),property_id=meta(s,u.tenant_id,'alert_meta',a.id).get('property_id'),created_at=a.created_at,read=a.id in alert_read) for a in alerts if alert_access(s,u,a) and hidden.get(f'{u.id}:{a.id}')!=a.created_at],'payment_methods':payment_destination(s,u,resident_property) if u.role=='resident' else next((payment_destination(s,u,int(p['id'])) for p in property_rows(s,u) if not p.get('archived')), {}),'property_payment_methods':[payment_destination(s,u,int(p['id'])) for p in property_rows(s,u) if p.get('archived')!=True] if is_owner else [],'accommodation':{'property':accommodation_property,'room':u.room,**meta(s,u.tenant_id,'resident_meta',u.id)}}
 
 class PropertyInput(BaseModel):
  name:str=Field(min_length=2,max_length=120)
@@ -1007,7 +1039,7 @@ def save_entity(kind,identifier,data,u,s,creating):
  elif kind=='complaint':
   safe_file(s,u,d['file_id'],'complaint');pid=int(meta(s,u.tenant_id,'resident_meta',u.id).get('property_id',0))
   r=Ticket(tenant_id=u.tenant_id,resident_id=u.id,category=d['category'],description=d['description'],status='submitted');s.add(r);s.flush();identifier=r.id
-  put(s,u.tenant_id,'ticket_meta',identifier,{'priority':d['priority'],'property_id':pid,'file_id':d['file_id'],'history':[{'status':'submitted','note':'Complaint submitted','at':iso(now())}]})
+  put(s,u.tenant_id,'ticket_meta',identifier,{'priority':d['priority'],**complaint_location(s,u),'file_id':d['file_id'],'history':[{'status':'submitted','note':'Complaint submitted','at':iso(now())}]})
   alert(s,u,'New complaint',f'{property_name(s,u,pid)} · Complaint #{identifier} · {d["category"]}: {d["description"][:120]}','complaints',audience='owners',property_id=pid,entity_id=identifier)
  audit(s,u,kind+('_create' if creating else '_update'),{'id':identifier});commit(s);return {'id':identifier}
 @router.patch('/complaints/{identifier}')

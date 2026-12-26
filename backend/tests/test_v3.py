@@ -125,7 +125,14 @@ def test_private_upload_type_and_ownership(resident,owner):
 
 def test_complaint_assignment_history_and_staff_access(owner,resident):
  tid=create('complaint',{'category':'Electrical','description':'The room fan is not working','priority':'High'},resident)
- staff=req('GET','/v3/state',owner)['staff'][0]
+ owner_state=req('GET','/v3/state',owner)
+ complaint=next(x for x in owner_state['complaints'] if x['id']==tid)
+ reporter=next(x for x in owner_state['residents'] if x['id']==complaint['resident_id'])
+ assert complaint['resident_name']==reporter['name'] and complaint['resident_room']==reporter['room']
+ assert complaint['created_at'] and complaint['resident_property_name']
+ legacy=next(x for x in req('GET','/tickets',owner) if x['id']==tid)
+ assert legacy['resident_room']==complaint['resident_room'] and legacy['resident_name']==complaint['resident_name']
+ staff=owner_state['staff'][0]
  req('PATCH',f'/v3/complaints/{tid}',owner,{'status':'in_progress','assigned_to':staff['id'],'note':'Assigned repair'})
  req('PATCH',f'/v3/complaints/{tid}',owner,{'status':'resolved','assigned_to':staff['id'],'note':'Fan repaired'})
  row=next(t for t in req('GET','/v3/state',resident)['complaints']if t['id']==tid);assert len(row['history'])==3;assert row['status']=='resolved'
@@ -279,8 +286,10 @@ def test_multi_pg_content_isolation_and_complaint_alerts():
 def test_single_plan_rate_and_preserved_historical_invoice(tmp_path):
     from staysync_subscriptions import BillingStore
     store=BillingStore(str(tmp_path/'subscriptions.db'),str(tmp_path/'payment_files'))
+    from test_direct_upi import config,profile
+    store.save_setting('qa','tax',config());store.save_profile('owner-1',profile())
     invoice=store.issue_invoice('owner-1','2026-11',beds=100,residents=2)
-    assert invoice['amount_cents']==5800
+    assert invoice['amount_cents']==10266
     assert invoice['bed_rate_cents']==0
     with pytest.raises(ValueError):
         store.set_pricing('admin',0,29)
@@ -289,4 +298,4 @@ def test_single_plan_rate_and_preserved_historical_invoice(tmp_path):
     with store.connect() as db:
         db.execute('UPDATE ss_invoices SET amount_cents=5800 WHERE id=?',(invoice['id'],))
     assert store.issue_invoice('owner-1','2026-11',beds=100,residents=2)['amount_cents']==5800
-    assert store.issue_invoice('owner-1','2026-12',beds=100,residents=3)['amount_cents']==8700
+    assert store.issue_invoice('owner-1','2026-12',beds=100,residents=3)['amount_cents']==13688
