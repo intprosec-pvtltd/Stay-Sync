@@ -103,7 +103,7 @@ def deliver_rent_reminders(session, tenant_id, today=None):
                     title,
                     body,
                     'rent',
-                    user_id=resident.id
+                    user_id=resident.id, entity_id=invoice.id
                 )
 
                 session.flush()

@@ -374,12 +374,16 @@ def help_message(s, t, body, sender):
 def help_notify(s,t,message):
     user=s.get(User,t.user_id)
     if user and user.tenant_id==t.tenant_id:
-        alert(s,user,'Stay Sync Support',message,'support',user_id=user.id)
+        alert(s,user,'Stay Sync Support',message,'support',user_id=user.id,entity_id=t.id)
 
 
 @customer_router.get('/help')
 def list_help(offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),user: User = Depends(current), s: Session = Depends(db)):
     return [help_out(s,t) for t in s.scalars(select(HelpTicket).where(HelpTicket.user_id==user.id, HelpTicket.tenant_id==user.tenant_id).order_by(HelpTicket.created_at.desc(),HelpTicket.id).offset(offset).limit(limit))]
+
+@customer_router.get('/help/{ticket_id}/notification-target')
+def help_notification_target(ticket_id:str,user:User=Depends(current),s:Session=Depends(db)):
+    return help_out(s,help_get(s,ticket_id,user))
 
 @customer_router.post('/help', status_code=201)
 def create_help(data: HelpInput, user: User = Depends(current), s: Session = Depends(db)):

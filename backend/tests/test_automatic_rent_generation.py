@@ -1,4 +1,5 @@
 from decimal import Decimal
+from datetime import date
 from uuid import uuid4
 
 import pytest
@@ -17,6 +18,7 @@ def test_automatic_generation(monkeypatch):
         'monthly_rent.current_rent_period',
         lambda: '2027-02'
     )
+    monkeypatch.setattr('monthly_rent.billing_today',lambda:date(2027,2,27))
 
     with SessionLocal.begin() as s:
 
@@ -220,6 +222,7 @@ def test_automatic_generation_rejects_noncurrent_period(
         'monthly_rent.current_rent_period',
         lambda: '2027-02'
     )
+    monkeypatch.setattr('monthly_rent.billing_today',lambda:date(2027,2,27))
 
     with SessionLocal.begin() as s:
         with pytest.raises(

@@ -6,9 +6,11 @@ from sqlalchemy import select
 from main import SessionLocal, User
 from monthly_rent import (
     current_rent_period,
+    automatic_periods,
     generate_monthly_rent,
 )
 from rent_entitlement import automatic_billing_entitlement
+from rent_reminders import billing_today
 
 
 logger = logging.getLogger('staysync.rent_scheduler')
@@ -48,6 +50,7 @@ def run_monthly_rent_scheduler():
         return result
 
     period = result['period']
+    today = billing_today()
 
     tenant_ids = candidate_tenant_ids()
 
@@ -56,7 +59,7 @@ def run_monthly_rent_scheduler():
     for tenant_id in tenant_ids:
 
         try:
-            if current_rent_period() != period:
+            if current_rent_period() != period or billing_today()!=today:
                 logger.warning(
                     'Billing period changed during scheduler execution'
                 )
@@ -79,16 +82,15 @@ def run_monthly_rent_scheduler():
 
             with SessionLocal.begin() as session:
 
-                generated = generate_monthly_rent(
-                    session,
-                    tenant_id,
-                    period,
-                    automatic=True
-                )
+                totals={'created':0,'existing':0}
+                for billing_period in automatic_periods(today):
+                    generated=generate_monthly_rent(session,tenant_id,billing_period,automatic=True)
+                    for key in totals:
+                        totals[key]+=generated[key]
 
             result['processed'] += 1
-            result['created'] += generated['created']
-            result['existing'] += generated['existing']
+            result['created'] += totals['created']
+            result['existing'] += totals['existing']
 
         except Exception:
 

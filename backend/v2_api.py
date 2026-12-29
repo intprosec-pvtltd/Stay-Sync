@@ -233,9 +233,9 @@ def get_community_attachment(attachment_id:int,u:User=Depends(current),s:Session
  role(u,'owner','manager','resident')
  a=tenant_get(s,ChatAttachment,attachment_id,u.tenant_id)
  msg=tenant_get(s,ChatMessage,a.message_id,u.tenant_id)
- from v3_api import chat_access,message_property
+ from v3_api import chat_access,message_property,meta
  chat_access(s,u,message_property(s,u,msg))
- if msg.deleted:raise HTTPException(404,'Attachment unavailable')
+ if msg.deleted or u.id in meta(s,u.tenant_id,'message_meta',msg.id).get('hidden_by',[]):raise HTTPException(404,'Attachment unavailable')
  path=CHAT_STORAGE / str(u.tenant_id) / a.storage_key
  if not path.is_file():raise HTTPException(404,'Attachment unavailable')
  return FileResponse(path,media_type=a.content_type,filename=a.filename,content_disposition_type='attachment')

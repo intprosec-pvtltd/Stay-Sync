@@ -20,7 +20,8 @@ Future<Map<String,dynamic>?> _fields(BuildContext context,String title,Map<Strin
   for(final c in controllers.values){c.dispose();}return result;
 }
 class ShortStayOwnerPage extends StatefulWidget {
-  const ShortStayOwnerPage({super.key});
+  const ShortStayOwnerPage({super.key,this.bookingId});
+  final String? bookingId;
   @override State<ShortStayOwnerPage> createState()=>_ShortStayOwnerPageState();
 }
 class _ShortStayOwnerPageState extends State<ShortStayOwnerPage>{
@@ -28,7 +29,7 @@ class _ShortStayOwnerPageState extends State<ShortStayOwnerPage>{
   @override void initState(){super.initState();WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)load();});}
   Future<void> load({String? path,String method='POST',Map<String,dynamic>? body})async{
     if(busy)return;setState((){busy=true;error=null;});final api=AppScope.read(context).api;
-    try{if(path!=null)await api.request(path,method:method,body:body);final r=await api.request('/v3/short-stay/rooms') as Map;final b=await api.request('/v3/short-stay/bookings') as List;if(mounted)setState((){rooms=r['rooms'] as List;enabled=r['platform_enabled']==true;bookings=b;moreHistory=b.length==500;});}catch(e){if(mounted)setState(()=>error='$e');}finally{if(mounted)setState(()=>busy=false);}
+    try{if(path!=null)await api.request(path,method:method,body:body);final r=await api.request('/v3/short-stay/rooms') as Map;final b=widget.bookingId==null?await api.request('/v3/short-stay/bookings') as List:[await api.request('/v3/short-stay/bookings/${Uri.encodeComponent(widget.bookingId!)}/notification-target')];if(mounted)setState((){rooms=r['rooms'] as List;enabled=r['platform_enabled']==true;bookings=b;moreHistory=b.length==500;if(widget.bookingId!=null&&b.isNotEmpty){final status=b.first['status'];filter=status=='requested'?0:const ['approved','checked_in','checkout_requested'].contains(status)?1:2;}});}catch(e){if(mounted)setState(()=>error='$e');}finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> configure(Map r,{bool perBed=false})async{
     final s=r['settings'] as Map? ?? {};
@@ -81,6 +82,7 @@ class _ShortStayOwnerPageState extends State<ShortStayOwnerPage>{
   }
   List<String> actions(Map b)=>switch(b['status']){'requested'=>[],'approved'=>[b['guest_activated']==true?'reset_guest_access':'invite','check_in',if((b['balance'] as num? ?? 0)>0)'payment','cancel','no_show'],'checked_in'=>[b['guest_activated']==true?'reset_guest_access':'invite',if((b['balance'] as num? ?? 0)>0)'payment','check_out',if('${b['extension']??''}'.isNotEmpty)...['approve_extension','reject_extension'],if(b['meal_upgrade']?['status']=='pending')...['approve_meals','reject_meals']],'checkout_requested'=>[b['guest_activated']==true?'reset_guest_access':'invite',if((b['balance'] as num? ?? 0)>0)'payment','check_out'],'completed'=>[if(_depositLimit(b)>0)'refund'],'cancelled'||'no_show'||'rejected'=>[if(_cancellationLimit(b)>0)'cancellation_refund'],_=>[]};
   Widget bookingCard(Map b)=>Card(clipBehavior:Clip.antiAlias,child:ExpansionTile(
+    initiallyExpanded:widget.bookingId==b['id'],
     tilePadding:const EdgeInsets.symmetric(horizontal:16,vertical:6),childrenPadding:const EdgeInsets.fromLTRB(16,0,16,16),
     title:Text('${b['name']} · ${b['room_name']}',style:const TextStyle(fontWeight:FontWeight.w700)),
     subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${b['property_name']} · ${b['arrival']} → ${b['departure']}'),const SizedBox(height:4),Chip(label:Text(_status(b['status'])),visualDensity:VisualDensity.compact)]),

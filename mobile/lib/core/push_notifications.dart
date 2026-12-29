@@ -25,6 +25,7 @@ class StaySyncPush {
   static bool get ready => _ready;
   static final status = ValueNotifier<String>('unknown');
   static final opened = ValueNotifier<String?>(null);
+  static int? openedEntityId, openedAlertId;
   static bool _registering = false;
   static String? _pendingIOSIdentity;
   static String? _pendingIOSSession;
@@ -67,6 +68,8 @@ class StaySyncPush {
 
   static void _handleOpen(RemoteMessage msg) {
     unawaited(_acknowledge(msg));
+    openedAlertId=int.tryParse('${msg.data['alert_id']??''}');
+    openedEntityId=int.tryParse('${msg.data['entity_id']??''}');
     opened.value = '${msg.data['destination'] ?? 'notifications'}';
   }
 
@@ -112,8 +115,9 @@ class StaySyncPush {
       _ready = true;
       await checkPermission();
       _channel.setMethodCallHandler((call) async {
-        if (call.method == 'opened') opened.value = 'notifications';
+        if (call.method == 'opened') {openedAlertId=int.tryParse('${call.arguments??''}');openedEntityId=null;opened.value = 'notifications';}
       });
+      if(Platform.isAndroid){try{final id=await _channel.invokeMethod<String>('takeOpened');if(id!=null){openedAlertId=int.tryParse(id);opened.value='notifications';}}catch(_){}}
       _initialMessage = await FirebaseMessaging.instance.getInitialMessage();
       _opened ??= FirebaseMessaging.onMessageOpenedApp.listen(_handleOpen);
       _messages??=FirebaseMessaging.onMessage.listen((msg) async {
@@ -123,7 +127,7 @@ class StaySyncPush {
         if (Platform.isIOS) return;
         final notification=msg.notification;
         if(notification==null)return;
-        try { await _channel.invokeMethod('show',{'title':notification.title??'Stay Sync Manage','body':notification.body??'New PG update', 'destination':'notifications'}); }
+        try { await _channel.invokeMethod('show',{'title':notification.title??'Stay Sync Manage','body':notification.body??'New PG update', 'destination':'notifications','alert_id':'${msg.data['alert_id']??''}'}); }
         catch (_) { /* In-app alert remains available. */ }
       });
     } catch (_) { _ready = false; status.value = 'unconfigured'; debugPrint('Stay Sync push: Firebase initialization unavailable. Check client configuration.'); }
@@ -194,6 +198,8 @@ class StaySyncPush {
         }
       } catch (_) { }
     }
+    openedEntityId=null;
+    openedAlertId=null;
     opened.value=null;
     _registeredIdentity=null;
     _pendingIOSIdentity=null;

@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from main import User, current, db, role, _platform_user_enabled
-from v3_api import Document, doc, meta, property_exists, alert, commit
+from v3_api import Alert, Document, doc, meta, put, property_exists, alert, commit, iso, now
 
 router=APIRouter(prefix='/api/v3/meal-polls',tags=['Food headcounts'])
 IST=timezone(timedelta(hours=5,minutes=30))
@@ -82,8 +82,19 @@ def create_poll(data:PollInput,u:User=Depends(current),s:Session=Depends(db)):
     row=Document(tenant_id=u.tenant_id,kind='meal_poll',key=key,payload={'property_id':data.property_id,
         'day':data.day.isoformat(),'meal':data.meal,'closes_at':deadline.isoformat(),'closed':False,'votes':{},'created_by':u.id})
     s.add(row);s.flush()
-    alert(s,u,'Food count: '+data.meal.title(),f'Confirm whether you need {data.meal} on {data.day.isoformat()}.','mealPolls',
-          audience='resident',property_id=data.property_id,entity_id=row.id)
+    group_key=f'{data.property_id}:{data.day.isoformat()}'
+    group=meta(s,u.tenant_id,'meal_poll_alert',group_key)
+    existing=s.get(Alert,group.get('alert_id')) if group.get('alert_id') else None
+    meals=[meal.title() for meal in ('breakfast','lunch','dinner') if doc(s,u.tenant_id,'meal_poll',f'{group_key}:{meal}')]
+    body=f'{data.day.isoformat()} · Breakfast, lunch & dinner. Available: '+', '.join(meals)+'. Open food polls to respond.'
+    if existing is not None and existing.tenant_id==u.tenant_id:
+        existing.body=body
+        existing.created_at=iso(now())
+        put(s,u.tenant_id,'alert_meta',existing.id,{'property_id':data.property_id,'entity_id':row.id,'created_by':u.id})
+    else:
+        existing=alert(s,u,'Daily food polls',body,'mealPolls',
+            audience='resident',property_id=data.property_id,entity_id=row.id)
+        put(s,u.tenant_id,'meal_poll_alert',group_key,{'alert_id':existing.id,'property_id':data.property_id})
     commit(s)
     return out(s,u,row)
 

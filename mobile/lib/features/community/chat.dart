@@ -7,7 +7,9 @@ import 'package:file_picker/file_picker.dart';
 import '../../app/controller.dart';
 import '../../app/router.dart';
 import '../../core/design.dart';
+import '../../core/api_client.dart';
 import '../../core/app_theme.dart';
+import '../../core/display_photo.dart';
 import '../finance/finance.dart';
 /// Stable across app runs and independent of name, message order or theme.
 /// A finite accessible palette can repeat for large groups; the user ID, name
@@ -41,13 +43,14 @@ String? communityRoleLabel(Object? role) => switch (role) {
 };
 
 class ChatPage extends StatefulWidget {
-  const ChatPage({
-    super.key
-  });
+  const ChatPage({super.key,this.propertyId,this.messageId});
+  final int? propertyId,messageId;
   @override State<ChatPage> createState()=>_ChatPageState();
 } class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final input=TextEditingController(),
   scroll=ScrollController();
+  final composerFocus=FocusNode();
+  int mutationEpoch=0;
   Timer? timer;
   bool tabVisible=true;
   AppController? app;
@@ -59,15 +62,78 @@ class ChatPage extends StatefulWidget {
   sending=false;
   String? error,
   reply;
-  int? editing;
-  int? selectedPropertyId;
+  int? editing, replyId;
+  final Set<int> mentions = {};
+  final Set<int> acknowledged = {};
+  bool reading=false, choosingMention=false;
+  final viewportKey=GlobalKey();
+  final Map<int,GlobalKey> bubbleKeys={};
+  Future<void> markVisible() async {
+    if(!mounted||!tabVisible||reading||ModalRoute.of(context)?.isCurrent!=true||app?.signedIn!=true)return;
+    final viewport=viewportKey.currentContext?.findRenderObject();
+    if(viewport is! RenderBox||!viewport.attached||!viewport.hasSize)return;
+    final area=viewport.localToGlobal(Offset.zero)&viewport.size;
+    final ids=<int>[];
+    for(final m in messages){
+      final id=m['id'];
+      if(id is! int||id<=0||m['author_id']==app!.profile['id']||m['deleted']==true||acknowledged.contains(id))continue;
+      final box=bubbleKeys[id]?.currentContext?.findRenderObject();
+      if(box is RenderBox&&box.attached&&box.hasSize){
+        final bounds=box.localToGlobal(Offset.zero)&box.size;
+        if(area.overlaps(bounds))ids.add(id);
+      }
+    }
+    if(ids.isEmpty)return;
+    reading=true;
+    final pid=communityPropertyId;
+    try{
+      await app!.api.request('/v3/messages/read',method:'POST',body:{'property_id':pid,'ids':ids});
+      if(mounted&&pid==communityPropertyId)acknowledged.addAll(ids);
+    }catch(_){}finally{reading=false;}
+  }
+  void scheduleRead(){WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)unawaited(markVisible());});}
+  Future<void> mention() async {
+    if(choosingMention||sending)return;
+    choosingMention=true;
+    final pid=communityPropertyId;
+    try{
+      final rows=await app!.api.request('/v3/community-members?property_id=$pid') as List;
+      if(!mounted||pid!=communityPropertyId)return;
+      final member=await showModalBottomSheet<Map>(context:context,showDragHandle:true,isScrollControlled:true,useSafeArea:true,builder:(ctx)=>SafeArea(top:false,child:ListView(shrinkWrap:true,children:[
+        const ListTile(title:Text('Mention a community member')),
+        for(final m in rows.where((m)=>m['id']!=app!.profile['id']))
+          ListTile(title:Text('${m['name']}'),subtitle:Text('${m['room']??''}'),onTap:()=>Navigator.pop(ctx,m as Map)),
+      ])));
+      if(member==null||!mounted||pid!=communityPropertyId)return;
+      setState((){
+        mentions.add((member['id'] as num).toInt());
+        input.text='${input.text.endsWith('@')?input.text.substring(0,input.text.length-1):input.text}@${member['name']} ';
+        input.selection=TextSelection.collapsed(offset:input.text.length);
+      });
+    }catch(e){if(mounted)feedback(context,e);}finally{choosingMention=false;}
+  }
+  Future<void> seen(Map<String,dynamic> m) async {
+    try{
+      final rows=await app!.api.request('/v3/messages/${m['id']}/seen') as List;
+      if(!mounted)return;
+      await showModalBottomSheet<void>(context:context,showDragHandle:true,isScrollControlled:true,useSafeArea:true,builder:(ctx)=>SafeArea(top:false,child:ListView(shrinkWrap:true,children:[
+        const ListTile(title:Text('Seen by')),
+        if(rows.isEmpty)const ListTile(title:Text('No read receipts yet')),
+        for(final r in rows)ListTile(leading:const Icon(Icons.done_all),title:Text('${r['name']}'),subtitle:Text(friendlyDate('${r['at']}'))),
+      ])));
+    }catch(e){if(mounted)feedback(context,e);}
+  }
+  int? selectedPropertyId,focusMessageId;
   int get communityPropertyId => selectedPropertyId ?? (app?.owner==true
       ? (app?.propertyId ?? ((app?.rows('properties')??const <Map<String,dynamic>>[]).where((p)=>p['archived']!=true).isNotEmpty
           ? (app!.rows('properties').firstWhere((p)=>p['archived']!=true)['id'] as num).toInt() : 0))
       : ((app?.data['accommodation'] as Map?)?['property_id'] as num?)?.toInt()??0);
   @override void initState(){
     super.initState();
+    selectedPropertyId=widget.propertyId;
+    focusMessageId=widget.messageId;
     WidgetsBinding.instance.addObserver(this);
+    scroll.addListener(scheduleRead);
   } @override void didChangeDependencies(){
     super.didChangeDependencies();
     final wasVisible=tabVisible;
@@ -76,7 +142,7 @@ class ChatPage extends StatefulWidget {
     else if(!wasVisible&&app!=null){startTimer();Future.microtask(()=>load());}
     if(app==null){
       app=AppScope.of(context);
-      messages=app!.rows('messages').where((m)=>(m['property_id']??0)==communityPropertyId).toList();
+      messages=focusMessageId!=null?[]:app!.rows('messages').where((m)=>(m['property_id']??0)==communityPropertyId).toList();
       Future.microtask(()=>load(forceScroll:true));
       startTimer();
     }
@@ -96,6 +162,7 @@ class ChatPage extends StatefulWidget {
     timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     input.dispose();
+    composerFocus.dispose();
     scroll.dispose();
     super.dispose();
   } Future<void> load({
@@ -103,10 +170,12 @@ class ChatPage extends StatefulWidget {
   })async{
     if(!mounted||!tabVisible||polling)return;
     polling=true;
-    final requestedProperty=communityPropertyId;
+    final requestedProperty=communityPropertyId, requestedEpoch=mutationEpoch;
     final nearEnd=!scroll.hasClients||scroll.position.maxScrollExtent-scroll.offset<100;
     try{
-      final rows=await app!.api.request('/v3/messages?property_id=$requestedProperty')as List;
+      final focus=focusMessageId;
+      final rows=await app!.api.request('/v3/messages?property_id=$requestedProperty${focus==null?'':'&focus_id=$focus'}')as List;
+      if(focus!=focusMessageId||requestedEpoch!=mutationEpoch)return;
       // Fail closed: do not display legacy/unscoped messages or messages from another PG.
       // The server also MUST enforce property-scoped authorization; this check
       // prevents stale/incorrect response data from appearing under another PG.
@@ -120,17 +189,20 @@ class ChatPage extends StatefulWidget {
           loading=false;
           error=null;
         });
-        if(forceScroll||nearEnd)scrollEnd();
+        if(focus==null&&(forceScroll||nearEnd))scrollEnd();
       }
+      bubbleKeys.removeWhere((id,_)=>!next.any((m)=>m['id']==id));
+      scheduleRead();
     }catch(e){
-      if(mounted&&requestedProperty==communityPropertyId)setState((){
+      if(mounted&&requestedProperty==communityPropertyId&&requestedEpoch==mutationEpoch)setState((){
         error='$e';
+        if(e is ApiException&&[401,403,404].contains(e.statusCode)){messages=[];acknowledged.clear();}
         loading=false;
       });
     }finally{
       polling=false;
       // An older PG response must never replace the newly selected PG feed.
-      if(mounted&&requestedProperty!=communityPropertyId){
+      if(mounted&&(requestedProperty!=communityPropertyId||requestedEpoch!=mutationEpoch)){
         Future.microtask(()=>load(forceScroll:true));
       }
     }
@@ -143,34 +215,45 @@ class ChatPage extends StatefulWidget {
   } Future<void> send()async{
     final text=input.text.trim();
     if(text.isEmpty||sending)return;
-    final targetProperty = communityPropertyId;
+    final targetProperty=communityPropertyId, editId=editing;
+    final targetReply=reply, targetReplyId=replyId, targetMentions=mentions.toList();
+    final controller=app!;
+    final generation=controller.sessionGeneration;
+    bool sameAccount()=>controller.signedIn&&controller.sessionGeneration==generation;
     setState(()=>sending=true);
     try{
-      // Never post into an older owner-wide community endpoint.
-      final capability=await app!.api.request('/v3/community-capabilities');
+      // Capture the complete draft before awaiting network calls.
+      final capability=await controller.api.request('/v3/community-capabilities');
       if(capability is! Map || capability['property_scoped']!=true){
         throw Exception('Community messaging is temporarily unavailable.');
       }
-      await app!.api.request('/v3/messages${editing==null?'':'/$editing'}',
-      method:editing==null?'POST':'PATCH',
-      body:{
-        'body':text,
-        'reply':reply??'',
-        'property_id':targetProperty
-      });
-      if(!mounted)return;
-      // Don't clear a draft entered for another PG while this request was pending.
-      if(targetProperty == communityPropertyId){
-        input.clear();
-        setState((){
-          editing=null;
-          reply=null;
+      if(!mounted||!sameAccount()||targetProperty!=communityPropertyId)return;
+      await controller.api.request('/v3/messages${editId==null?'':'/$editId'}',
+        method:editId==null?'POST':'PATCH',
+        body:{
+          'body':text,
+          'reply':targetReply??'',
+          'reply_id':targetReplyId,
+          'mentions':targetMentions,
+          'property_id':targetProperty,
         });
-        await load(forceScroll:true);
-      }
+      if(!mounted||!sameAccount()||targetProperty!=communityPropertyId)return;
+      // Ignore pre-edit polling responses and show the confirmed edit immediately.
+      mutationEpoch++;
+      input.clear();
+      setState((){
+        if(editId!=null){
+          messages=[for(final m in messages)
+            if(m['id']==editId){...m,'body':text,'edited':true,'mentions':targetMentions} else m];
+        }
+        editing=null;
+        reply=null;replyId=null;mentions.clear();
+      });
+      if(editId!=null)feedback(context,'Message updated');
+      await load(forceScroll:editId==null);
     }catch(e){
-      if(mounted)feedback(context,
-      'Message not sent: $e');
+      if(mounted&&sameAccount())feedback(context,
+        editId==null?'Message not sent: $e':'Changes not saved: $e');
     }finally{
       if(mounted)setState(()=>sending=false);
     }
@@ -237,8 +320,8 @@ class ChatPage extends StatefulWidget {
     }
   } Future<void> attach()async{
     final choice=await showModalBottomSheet<String>(context:context,
-    showDragHandle:true,
-    builder:(c)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,
+    showDragHandle:true,isScrollControlled:true,useSafeArea:true,
+    builder:(c)=>SafeArea(top:false,child:ListView(shrinkWrap:true,
     children:[
       const Padding(padding:EdgeInsets.all(15),
       child:Text('Share with your community',
@@ -279,9 +362,12 @@ class ChatPage extends StatefulWidget {
     ]!=true&&time!=null&&DateTime.now().toUtc().difference(time.toUtc())<=const Duration(minutes:15);
   } Future<void> actions(Map<String,
   dynamic> m)async{
+    if(sending)return;
+    final property=communityPropertyId, generation=app!.sessionGeneration;
+    composerFocus.unfocus();
     final action=await showModalBottomSheet<String>(context:context,
-    showDragHandle:true,
-    builder:(c)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,
+    showDragHandle:true,isScrollControlled:true,useSafeArea:true,
+    builder:(c)=>SafeArea(top:false,child:ListView(shrinkWrap:true,
     children:[
       if(m[
         'deleted'
@@ -295,7 +381,9 @@ class ChatPage extends StatefulWidget {
         onTap:()=>Navigator.pop(c,
         'copy'))
       ],
+      if(m['author_id']==app!.profile['id']&&m['deleted']!=true&&(m['id'] as int)>0)ListTile(leading:const Icon(Icons.done_all),title:const Text('Seen by'),onTap:()=>Navigator.pop(c,'seen')),
       if(editable(m))... [
+        if((m['attachments'] as List? ?? []).isEmpty)
         ListTile(leading:const Icon(Icons.edit_outlined),
         title:const Text('Edit'),
         onTap:()=>Navigator.pop(c,
@@ -310,34 +398,53 @@ class ChatPage extends StatefulWidget {
       title:const Text('Delete for me'),
       onTap:()=>Navigator.pop(c,
       'delete')),
-      Padding(padding:const EdgeInsets.all(16),
+      if(editable(m))Padding(padding:const EdgeInsets.all(16),
       child:Text('Edit and unsend are available for 15 minutes.',
       style:TextStyle(color:secondaryText(c),
       fontSize:11)))
     ])));
-    if(!mounted)return;
-    if(action=='copy')await copyValue(context,
+    if(!mounted||sending||app!.sessionGeneration!=generation||communityPropertyId!=property)return;
+    if(action=='seen')await seen(m);
+    else if(action=='copy')await copyValue(context,
     '${m['body']}');
     else if(action=='reply')setState((){
+      if(editing!=null){input.clear();mentions.clear();}
       reply='${m['body']}';
+      replyId=(m['id'] as int)>0?m['id'] as int:null;
       if(reply!.length>300)reply=reply!.substring(0,
       300);
       editing=null;
     });
-    else if(action=='edit')setState((){
-      editing=m[
-        'id'
-      ]as int;
-      input.text='${m['body']}';
-      reply=null;
-    });
+    else if(action=='edit'){
+      if(!editable(m)||!messages.any((row)=>row['id']==m['id']&&row['deleted']!=true)){
+        feedback(context,'This message can no longer be edited.');
+        return;
+      }
+      setState((){
+        editing=m['id'] as int;
+        final body='${m['body']}';
+        input.value=TextEditingValue(text:body,selection:TextSelection.collapsed(offset:body.length));
+        reply=null;replyId=null;mentions.clear();
+        for(final id in (m['mentions'] as List? ?? [])){if(id is int)mentions.add(id);}
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_){
+        if(mounted&&editing==m['id'])composerFocus.requestFocus();
+      });
+    }
     else if(action=='unsend'||action=='delete'){
       if(!await ask(context,
-      action=='unsend'?'Unsend this message for everyone?':'Hide this message only for your account?')||!mounted)return;
+      action=='unsend'?'Unsend this message for everyone?':'Hide this message only for your account?')||!mounted||app!.sessionGeneration!=generation||communityPropertyId!=property)return;
       await perform(context,
       ()async{
         await app!.api.request('/v3/messages/${m['id']}?for_everyone=${action=='unsend'}',
         method:'DELETE');
+        if(!mounted||app!.sessionGeneration!=generation||communityPropertyId!=property)return;
+        mutationEpoch++;
+        setState((){
+          if(action=='delete')messages=messages.where((row)=>row['id']!=m['id']).toList();
+          else messages=[for(final row in messages)if(row['id']==m['id']){...row,'deleted':true,'body':'','attachments':[],'mentions':[]}else row];
+          if(editing==m['id']){editing=null;input.clear();mentions.clear();}
+        });
         await load();
       });
     }
@@ -345,10 +452,11 @@ class ChatPage extends StatefulWidget {
     final a=AppScope.of(context);
     return Scaffold(appBar:AppBar(leading:Navigator.canPop(context)?const BackButton():null,
     title:Row(children:[
-      const OfficialBrand(width:35,
-      iconOnly:true),
-      const SizedBox(width:10),
-      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+      if(MediaQuery.sizeOf(context).width>=420)...[
+        const OfficialBrand(width:35,iconOnly:true),
+        const SizedBox(width:10),
+      ],
+      Expanded(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,
       children:[
         if(a.owner)DropdownButton<int>(
           isDense:true,
@@ -359,11 +467,11 @@ class ChatPage extends StatefulWidget {
           value:a.rows('properties').any((p)=>p['id']==communityPropertyId&&p['archived']!=true)?communityPropertyId:null,
           underline:const SizedBox.shrink(),
           items:a.rows('properties').where((p)=>p['archived']!=true).map((p)=>DropdownMenuItem<int>(value:p['id'] as int,child:Text('${p['name']}',overflow:TextOverflow.ellipsis))).toList(),
-          onChanged:(pid){if(pid==null)return;setState((){selectedPropertyId=pid;messages=[];loading=true;reply=null;editing=null;});load(forceScroll:true);},
+          onChanged:sending?null:(pid){if(pid==null)return;setState((){selectedPropertyId=pid;focusMessageId=null;messages=[];loading=true;reply=null;replyId=null;editing=null;mentions.clear();acknowledged.clear();bubbleKeys.clear();input.clear();});load(forceScroll:true);},
         )else Text('${a.data['accommodation']?['property']??a.profile['tenant']?['name']??'PG community'}',
-        style:const TextStyle(fontSize:15,
+        maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:15,
         fontWeight:FontWeight.w800)),
-        Text('Private community',
+        Text('Private community',maxLines:1,overflow:TextOverflow.ellipsis,
         style:TextStyle(fontSize:10,
         color:Theme.of(context).appBarTheme.foregroundColor))
       ]))
@@ -387,7 +495,7 @@ class ChatPage extends StatefulWidget {
       icon:const Icon(Icons.more_horiz))
     ]),
     body:Column(children:[
-      Material(color:lavender.withValues(alpha:.13),
+      if(MediaQuery.viewInsetsOf(context).bottom==0)Material(color:lavender.withValues(alpha:.13),
       child:InkWell(onTap:()=>openPage(context,
       'facilities'),
       child:const Padding(padding:EdgeInsets.symmetric(horizontal:15,
@@ -403,7 +511,7 @@ class ChatPage extends StatefulWidget {
         size:16)
       ])))),
       if(loading||sending)const LinearProgressIndicator(minHeight:2),
-      if(error!=null)MaterialBanner(content:Text(error!,
+      if(error!=null&&MediaQuery.viewInsetsOf(context).bottom==0)MaterialBanner(content:Text(error!,
       style:const TextStyle(fontSize:12)),
       actions:[
         TextButton(onPressed:()=>load(),
@@ -412,7 +520,7 @@ class ChatPage extends StatefulWidget {
       Expanded(child:RefreshIndicator(onRefresh:()=>load(),
       child:messages.isEmpty&&!loading?ListView(children:const [
         EmptyState('No messages yet. Say hello to your community.')
-      ]):ListView.builder(controller:scroll,
+      ]):ListView.builder(key:viewportKey,controller:scroll,
       padding:const EdgeInsets.all(15),
       itemCount:messages.length,
       itemBuilder:(c,
@@ -434,7 +542,7 @@ class ChatPage extends StatefulWidget {
         final senderRole=communityRoleLabel(m['author_role']);
         final date='${m['created_at']}'.split('T').first;
         final previousDate=i==0?'':'${messages[i-1]['created_at']}'.split('T').first;
-        return Column(children:[
+        return Column(key:bubbleKeys.putIfAbsent(m['id'] as int,()=>GlobalKey()),children:[
           if(date!=previousDate)Padding(padding:const EdgeInsets.only(top:8,
           bottom:15),
           child:Theme.of(c).brightness == Brightness.dark ? Chip(label: Text(date,
@@ -453,6 +561,7 @@ class ChatPage extends StatefulWidget {
           child:Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment:CrossAxisAlignment.start,
           children:[
             Wrap(crossAxisAlignment:WrapCrossAlignment.center,spacing:6,runSpacing:3,children:[
+              if(m['author_role']!='short_stay_guest' && m['author_id'] is num && (m['author_id'] as num)>0) DisplayPhotoWidget(kind:'user',id:(m['author_id'] as num).toInt(),revision:(m['author_photo_revision'] as num?)?.toInt()??0,size:30,viewable:true,protectPreview:m['author_role']=='resident'),
               Text('${m['author']}${'${m['author_room']??''}'.trim().isNotEmpty ? ' · Room ${m['author_room']}' : ''}',
                 style:TextStyle(fontSize:12,color:senderColor,fontWeight:FontWeight.w800)),
               if(senderRole!=null)Container(
@@ -482,7 +591,7 @@ class ChatPage extends StatefulWidget {
             ]),
             file:Map<String,
             dynamic>.from(f as Map)),
-            Row(mainAxisSize:MainAxisSize.min,
+            Wrap(crossAxisAlignment:WrapCrossAlignment.center,
             children:[
               Text('${indiaTime(m['created_at'])}${m['edited']==true?' · edited':''}',
               style:TextStyle(fontSize:10,
@@ -492,7 +601,7 @@ class ChatPage extends StatefulWidget {
               constraints:const BoxConstraints(minWidth:30,
               minHeight:28),
               padding:EdgeInsets.zero,
-              onPressed:()=>actions(m),
+              onPressed:sending?null:()=>actions(m),
               icon:Icon(Icons.more_horiz,
               size:17,
               color:secondaryText(c)))
@@ -508,14 +617,15 @@ class ChatPage extends StatefulWidget {
         maxLines:2,
         overflow:TextOverflow.ellipsis,
         style:const TextStyle(fontSize:11))),
-        IconButton(onPressed:()=>setState((){
+        IconButton(tooltip:'Cancel edit or reply',onPressed:sending?null:()=>setState((){
           editing=null;
-          reply=null;
+          reply=null;replyId=null;mentions.clear();
           input.clear();
         }),
         icon:const Icon(Icons.close,
         size:17))
       ])),
+      if(focusMessageId!=null&&MediaQuery.viewInsetsOf(context).bottom==0)TextButton.icon(onPressed:(){setState((){focusMessageId=null;messages=[];loading=true;});load(forceScroll:true);},icon:const Icon(Icons.arrow_downward),label:const Text('Go to latest messages')),
       SafeArea(top:false,
       child:Padding(padding:const EdgeInsets.fromLTRB(7,
       8,
@@ -524,20 +634,21 @@ class ChatPage extends StatefulWidget {
       child:Row(crossAxisAlignment:CrossAxisAlignment.end,
       children:[
         IconButton(tooltip:'Attachments',
-        onPressed:sending?null:attach,
+        onPressed:sending||editing!=null?null:attach,
         icon:const Icon(Icons.add_circle_outline,
         color:lavender)),
-        Expanded(child:TextField(controller:input,
+        Expanded(child:TextField(controller:input,focusNode:composerFocus,readOnly:sending,
         minLines:1,
-        maxLines:4,
+        maxLines:MediaQuery.viewInsetsOf(context).bottom>0?2:4,
         maxLength:2000,
+        onChanged:(text){if(text.endsWith('@'))unawaited(mention());},
         decoration:const InputDecoration(hintText:'Message your community…',
         counterText:'',
         contentPadding:EdgeInsets.all(12)),
         onSubmitted:(_)=>send())),
-        IconButton(tooltip:'Send message',
+        IconButton(tooltip:editing!=null?'Save edited message':'Send message',
         onPressed:sending?null:send,
-        icon:const Icon(Icons.send_rounded,
+        icon:Icon(editing!=null?Icons.check_rounded:Icons.send_rounded,
         color:lavender))
       ])))
     ]));
@@ -607,9 +718,10 @@ class _GroupInfoPageState extends State<GroupInfoPage> {
         if(rows.isEmpty)return const Text('No members assigned to this PG yet.');
         return Column(children:[for(final m in rows) Surface(child:ListTile(
           contentPadding:EdgeInsets.zero,
-          leading:CircleAvatar(backgroundColor:lavender.withValues(alpha:.2),
-            child:Text('${m['name']}'.isEmpty?'?':'${m['name']}'[0])),
-          title:Text('${m['name']}'),subtitle:Text('${m['role']}'),
+          leading:DisplayPhotoWidget(kind:'user',id:(m['id'] as num).toInt(),revision:(m['photo_revision'] as num?)?.toInt()??0,size:48,viewable:true,protectPreview:m['role']=='resident'),
+          title:Text('${m['name']}'),
+          subtitle:Text(m['role']=='resident'?'Room ${(m['room']??'').toString().isEmpty?'Not assigned':m['room']}':communityRoleLabel(m['role'])??'${m['role']}'),
+          trailing:m['role']=='owner'?const Chip(label:Text('Owner')):null,
         ))]);
       }),
     ]);

@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../core/push_notifications.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -26,6 +27,47 @@ class AppController extends ChangeNotifier {
     if (languageCode == code) return;
     await (await SharedPreferences.getInstance()).setString('language_code', code);
     languageCode = code;
+    notifyListeners();
+  }
+  // UI acknowledgements are account-scoped and survive logout. Keep the
+  // legacy key so upgrades do not replay a completed/dismissed walkthrough.
+  final Set<String> _seenHomeTours = {};
+  String get homeTourKey => 'home_tour_v1:${api.baseUrl}:${profile['tenant']?['id']}:${profile['id']}:${profile['role']}';
+  Future<bool> hasSeenHomeTour() async {
+    if (!signedIn) return false;
+    final key = homeTourKey;
+    if (profile['home_tour_seen'] == true || _seenHomeTours.contains(key)) return true;
+    try { return (await SharedPreferences.getInstance()).getBool(key) == true; }
+    catch (_) { return false; }
+  }
+  Future<void> markHomeTourSeen() async {
+    if (!signedIn) return;
+    final key = homeTourKey, generation = _sessionGeneration;
+    final serverSeen = profile['home_tour_seen'] == true;
+    _seenHomeTours.add(key);
+    try { await (await SharedPreferences.getInstance()).setBool(key, true); } catch (_) {}
+    if (!serverSeen && !_disposed && generation == _sessionGeneration && signedIn && homeTourKey == key) {
+      // Never make showing a guide depend on an available network.
+      unawaited(_syncHomeTourSeen(key, generation));
+    }
+  }
+  Future<void> _syncHomeTourSeen(String key, int generation) async {
+    try {
+      final response = await api.request('/v3/home-tour/seen', method:'POST');
+      if (_disposed || generation != _sessionGeneration || !signedIn || homeTourKey != key ||
+          response is! Map || response['seen'] != true) return;
+      data = {...data, 'profile': {...profile, 'home_tour_seen':true}};
+      notifyListeners();
+    } catch (_) { /* The local acknowledgement survives; retry on next Home visit. */ }
+  }
+  // A successful upload has a server-issued revision. Publish immediately,
+  // rather than waiting for a full state refresh, and invalidate older reads.
+  int get sessionGeneration => _sessionGeneration;
+  void recordOwnPhotoRevision(int userId, int revision, int generation) {
+    if (_disposed || _signingOut || generation != _sessionGeneration ||
+        profile['id'] != userId || revision < 0) return;
+    _refreshSequence++;
+    data = {...data, 'profile': {...profile, 'photo_revision': revision}};
     notifyListeners();
   }
   bool restoring = true,

@@ -1,6 +1,5 @@
 import 'stay_sync_ai_mark.dart';
 import 'dart:async';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'home_tour.dart';
 import '../../core/localization.dart';
 import 'package:flutter/material.dart';
@@ -37,18 +36,27 @@ class _DashboardState extends State<Dashboard> {
     timer=Timer(const Duration(seconds:2),()=>autoGuide(0));
   }
   @override void dispose(){timer?.cancel();super.dispose();}
-  String preference(AppController app)=>'home_tour_v1:${app.api.baseUrl}:${app.profile['tenant']?['id']}:${app.profile['id']}:${app.profile['role']}';
   Future<void> autoGuide(int attempt)async{
     if(!mounted)return;
     if(ModalRoute.of(context)?.isCurrent!=true||!TickerMode.valuesOf(context).enabled){if(attempt<12)timer=Timer(const Duration(seconds:2),()=>autoGuide(attempt+1));return;}
     final app=AppScope.read(context);
-    try{final prefs=await SharedPreferences.getInstance();if(!mounted)return;if(widget.forceGuide||prefs.getBool(preference(app))!=true)await guide();}catch(_){}
+    try {
+      final generation=app.sessionGeneration;
+      final seen=await app.hasSeenHomeTour();
+      if(!mounted||!app.signedIn||app.sessionGeneration!=generation)return;
+      if(ModalRoute.of(context)?.isCurrent!=true||!TickerMode.valuesOf(context).enabled){
+        if(attempt<12)timer=Timer(const Duration(seconds:2),()=>autoGuide(attempt+1));
+        return;
+      }
+      if(widget.forceGuide||!seen){await guide();}
+      else if(app.profile['home_tour_seen']!=true){await app.markHomeTourSeen();}
+    }catch(_){}
   }
   Future<void> guide()async{
     if(running||!mounted)return;
     running=true;
     final app=AppScope.read(context);
-    final key=preference(app);
+    final generation=app.sessionGeneration;
     final steps=<TourStep>[
       TourStep(keys['notifications']!,'Notifications','Read alerts and important PG updates.'),
       TourStep(keys['guide']!,'Home tour','Restart this walkthrough whenever you need help.'),
@@ -69,7 +77,11 @@ class _DashboardState extends State<Dashboard> {
       TourStep(keys['notices']!,'Announcements','Tap a notice to view the full update.'),
       if(widget.navKey!=null)TourStep(widget.navKey!,'Navigation',app.staff?'Home, Tasks and Profile.':app.owner?'Home, Manage, Community, Reports and Account.':'Home, Explore, Community and Profile.'),
     ];
-    try{await presentHomeTour(context,steps);await (await SharedPreferences.getInstance()).setBool(key,true);}finally{running=false;}
+    try{
+      // Mark before the overlay opens, including Skip, Back and interrupted sessions.
+      await app.markHomeTourSeen();
+      if(mounted&&app.signedIn&&app.sessionGeneration==generation)await presentHomeTour(context,steps);
+    }finally{running=false;}
   }
   Widget target(String name,Widget child)=>KeyedSubtree(key:keys[name],child:child);
 
@@ -138,54 +150,26 @@ class _DashboardState extends State<Dashboard> {
       style:TextStyle(fontSize:14,
       color:secondaryText(context))),
       const SizedBox(height:14),
-      if(!app.owner && !app.staff) target('verification',Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: FeatureTile(
-          title: 'Complete resident verification',
-          icon: Icons.badge_outlined,
-          onTap: () => openPage(context, 'identityProof'),
-        ),
-      )),
-      if(app.owner)target('properties',Padding(
-        padding:const EdgeInsets.only(bottom:14),
-        child:Material(
-          color:Theme.of(context).brightness==Brightness.dark?Theme.of(context).cardColor:const Color(0xFFF4EBF6),
-          borderRadius:BorderRadius.circular(18),
-          child:InkWell(
-            borderRadius:BorderRadius.circular(18),
-            onTap:()=>openPage(context,'properties'),
-            child:Padding(
-              padding:const EdgeInsets.symmetric(horizontal:15,vertical:13),
-              child:Row(children:[
-                CircleAvatar(
-                  radius:20,backgroundColor:Theme.of(context).brightness==Brightness.dark?Theme.of(context).colorScheme.secondaryContainer:Colors.white,
-                  child:Icon(Icons.home_work_outlined,color:Theme.of(context).colorScheme.primary,size:22)),
-                const SizedBox(width:12),
-                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                  Text('Manage properties',
-                    style:TextStyle(fontWeight:FontWeight.w800,color:Theme.of(context).colorScheme.primary,fontSize:14)),
-                  const SizedBox(height:2),
-                  Text('${app.rows('properties').length} ${app.rows('properties').length==1?'property':'properties'} in your portfolio',
-                    style:TextStyle(color:secondaryText(context),fontSize:12)),
-                ])),
-                Icon(Icons.arrow_forward_ios_rounded,size:16,color:Theme.of(context).colorScheme.primary),
-              ]),
-            ),
-          ),
-        ),
-      )),
-      if(app.profile['role']=='owner') target('subscription',Padding(
-        padding:const EdgeInsets.only(bottom:14),
-        child:FeatureTile(
-          title:'My Subscription',
-          icon:Icons.qr_code_2,
-          onTap:()=>openPage(context,'ownerSubscription'),
-        ),
-      )),
-      if(const {'owner','manager','resident'}.contains(app.profile['role']))target('reviews',FeatureTile(title:app.profile['role']=='resident'?'Review your PG':'Property reviews',icon:Icons.reviews_outlined,onTap:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const PropertyReviewsPage())))),
+      if(!app.staff) LayoutBuilder(builder:(ctx,constraints){
+        final columns=constraints.maxWidth>=660?3:2;
+        final tileWidth=(constraints.maxWidth-(columns-1)*10)/columns;
+        Widget tile(String key,String title,IconData icon,VoidCallback action)=>target(key,SizedBox(width:tileWidth,child:Card(
+          margin:EdgeInsets.zero,clipBehavior:Clip.antiAlias,elevation:0,
+          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:BorderSide(color:Theme.of(context).colorScheme.outlineVariant)),
+          child:InkWell(onTap:action,child:ConstrainedBox(constraints:const BoxConstraints(minHeight:108),child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Icon(icon,size:28,color:Theme.of(context).colorScheme.primary),const SizedBox(height:10),
+            Text(tr(context,title),style:const TextStyle(fontWeight:FontWeight.w700,fontSize:14)),
+          ])))))));
+        return Wrap(spacing:10,runSpacing:10,children:[
+          if(!app.owner)tile('verification','Resident verification',Icons.badge_outlined,()=>openPage(context,'identityProof')),
+          if(app.owner)tile('properties','Manage properties',Icons.home_work_outlined,()=>openPage(context,'properties')),
+          if(app.profile['role']=='owner')tile('subscription','My Subscription',Icons.card_membership_outlined,()=>openPage(context,'ownerSubscription')),
+          if(const {'owner','manager','resident'}.contains(app.profile['role']))tile('reviews',app.profile['role']=='resident'?'Review your PG':'Property reviews',Icons.reviews_outlined,()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const PropertyReviewsPage()))),
+          if(const {'owner','resident'}.contains(app.profile['role']))tile('polls','Food polls',Icons.restaurant_outlined,()=>openPage(context,'mealPolls')),
+          if(app.profile['role']=='resident')tile('chat','Chat with PG owner',Icons.chat_outlined,()=>openPage(context,'privateChat')),
+        ]);
+      }),
       const SizedBox(height:14),
-      if(const {'owner','resident'}.contains(app.profile['role']))target('polls',FeatureTile(title:'Food polls',icon:Icons.restaurant_outlined,onTap:()=>openPage(context,'mealPolls'))),
-      if(app.profile['role']=='resident')target('chat',FeatureTile(title:'Chat with PG owner',icon:Icons.chat_outlined,onTap:()=>openPage(context,'privateChat'))),
       target('balance',app.staff?HeroCard(label:'Assigned maintenance requests',
       value:'$issues',
       detail:'Keep residents informed with progress updates.',
@@ -368,7 +352,11 @@ class _DashboardState extends State<Dashboard> {
         return ListView(padding:const EdgeInsets.fromLTRB(18,18,18,24),children:[
           Text(tr(context,app.owner?'Manage your PG':'My PG Life'),style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800)),
           const SizedBox(height:16),
-          Wrap(spacing:12,runSpacing:0,children:[
+          if(!app.owner&&!app.staff) ...[
+            for(final e in entries)Surface(onTap:()=>openPage(context,e.$1),child:ListTile(
+              contentPadding:EdgeInsets.zero,leading:Icon(e.$3,color:Theme.of(context).colorScheme.primary,size:26),
+              title:Text(tr(context,e.$2),style:const TextStyle(fontWeight:FontWeight.w700)),trailing:const Icon(Icons.chevron_right))),
+          ]else Wrap(spacing:12,runSpacing:0,children:[
             for(final e in entries)SizedBox(width:width,child:Surface(onTap:()=>openPage(context,e.$1),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Icon(e.$3,color:Theme.of(context).colorScheme.primary,size:27),
               const SizedBox(height:14),

@@ -1,5 +1,4 @@
 import 'property_defaults.dart';
-import '../../core/email_validation.dart';
 import '../auth/phone_verification.dart';
 import '../../core/display_photo.dart';
 import 'package:flutter/material.dart';
@@ -61,6 +60,8 @@ Widget propertySelector(BuildContext context){
         Text('${p['city']}\n${p['address']}',
         style:TextStyle(color:secondaryText(context),
         fontSize:12)),
+        const SizedBox(height:10),
+        Row(children:[const Icon(Icons.people_outline,size:20),const SizedBox(width:6),Text("${p['active_residents']??app.rows('residents').where((r)=>(r['property_id']??0)==p['id']&&r['is_active']!=false).length} active residents",style:const TextStyle(fontWeight:FontWeight.w700))]),
         const SizedBox(height:10),
         const Text('Open property →',
         style:TextStyle(fontWeight:FontWeight.w700,
@@ -191,6 +192,7 @@ class _PropertyDetailPageState extends State<PropertyDetailPage>{
     refresh:app.refresh,
     children:[
       propertySelector(context),
+      addButton(context,'Add room','room'),
       CompactFilter<String>(label:'Floor',value:selectedFloor,options:['All',...availableFloors],onChanged:(v)=>setState(()=>floor=v)),
       if(app.profile['role']=='owner'&&app.propertyId!=null&&selectedFloor!='All')
         OutlinedButton.icon(
@@ -253,9 +255,6 @@ class _PropertyDetailPageState extends State<PropertyDetailPage>{
           })
       ])),
       if(rooms.isEmpty)const EmptyState('No rooms in this view.'),
-      addButton(context,
-      'Add room',
-      'room')
     ]);
   } Widget _bed(BuildContext context,
   AppController app,
@@ -447,9 +446,11 @@ class _PropertyDetailPageState extends State<PropertyDetailPage>{
 Future<bool> _deleteResident(BuildContext context, AppController app,
     Map<String, dynamic> resident) async {
   final path = "/v3/residents/${resident['id']}";
-  final email = "${resident['email'] ?? ''}".trim();
-  if (email.isEmpty) {
-    feedback(context, 'This resident has no email address to confirm.');
+  final mobile="${resident['login_phone']??''}".trim();
+  final usePhone=mobile.isNotEmpty;
+  final identifier=usePhone?mobile:'${resident['name']??''}'.trim();
+  if (identifier.isEmpty) {
+    feedback(context, 'This resident has no login identifier to confirm.');
     return false;
   }
   try {
@@ -473,12 +474,12 @@ Future<bool> _deleteResident(BuildContext context, AppController app,
             children: [
               Text("${resident['name']} will lose access. Their room and bed will be released. Required financial history will be retained."),
               const SizedBox(height: 12),
-              Text('Type $email to confirm.'),
+              Text('Type $identifier to confirm.'),
               TextField(
-                decoration: const InputDecoration(labelText: 'Resident email'),
+                decoration: InputDecoration(labelText:usePhone?'Resident mobile number':'Resident full name'),
                 autocorrect: false,
                 enableSuggestions: false,
-                keyboardType: TextInputType.emailAddress,
+                keyboardType:usePhone?TextInputType.phone:TextInputType.name,
                 onChanged: (value) => setDialogState(() => entered = value.trim()),
               ),
             ],
@@ -486,7 +487,7 @@ Future<bool> _deleteResident(BuildContext context, AppController app,
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
             TextButton(
-              onPressed: entered.toLowerCase() == email.toLowerCase()
+              onPressed: entered == identifier
                   ? () => Navigator.pop(dialogContext, true)
                   : null,
               child: const Text('Delete permanently'),
@@ -496,7 +497,7 @@ Future<bool> _deleteResident(BuildContext context, AppController app,
       ),
     );
     if (confirmed != true || !context.mounted) return false;
-    await app.api.request(path, method: 'DELETE', body: {'confirm_email': entered});
+    await app.api.request(path, method: 'DELETE', body: {if(usePhone)'confirm_phone':entered else 'confirm_resident_name':entered});
   } catch (error) {
     if (context.mounted) feedback(context, 'Unable to delete resident: $error');
     return false;
@@ -525,6 +526,8 @@ class ResidentsPage extends StatefulWidget {
     refresh:app.refresh,
     children:[
       propertySelector(context),
+      if(app.profile['role']=='owner')FilledButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>const OwnerInviteResidentPage())),icon:const Icon(Icons.person_add_alt_1),label:const Text('Add resident')),
+      if(app.profile['role']=='owner')const SizedBox(height:12),
       TextField(decoration:const InputDecoration(hintText:'Search name or room',
       prefixIcon:Icon(Icons.search)),
       onChanged:(v)=>setState(()=>query=v)),
@@ -532,7 +535,7 @@ class ResidentsPage extends StatefulWidget {
       for(final r in residents)Surface(onTap:()=>openPage(context,
       'residentDetail',id:r['id'] as int),
       child:Row(children:[
-        DisplayPhotoWidget(kind:'user', id:(r['id'] as num).toInt(), revision:(r['photo_revision'] as num?)?.toInt()??0, size:48),
+        DisplayPhotoWidget(kind:'user', id:(r['id'] as num).toInt(), revision:(r['photo_revision'] as num?)?.toInt()??0, size:48,viewable:true,protectPreview:true),
         const SizedBox(width:14),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text('${r['name']}',style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800)),
@@ -560,9 +563,6 @@ class ResidentsPage extends StatefulWidget {
           Icon(Icons.chevron_right_rounded,color:Theme.of(context).colorScheme.primary),
       ])),
       if(residents.isEmpty)const EmptyState('No matching residents.'),
-      Padding(padding:const EdgeInsets.symmetric(vertical:10),child:FilledButton.icon(
-        onPressed:()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>const OwnerInviteResidentPage())),
-        icon:const Icon(Icons.person_add_alt_1),label:const Text('Create resident account')))
     ]);
   }
 } class ResidentDetailPage extends StatelessWidget {
@@ -587,11 +587,10 @@ class ResidentsPage extends StatefulWidget {
     children:[
       Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Row(children:[
-          DisplayPhotoWidget(kind:'user',id:id,revision:(r['photo_revision'] as num?)?.toInt()??0,size:64),
+          DisplayPhotoWidget(kind:'user',id:id,revision:(r['photo_revision'] as num?)?.toInt()??0,size:64,viewable:true,protectPreview:true),
           const SizedBox(width:14),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text('${r['name']}',style:Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w800)),
-            Text('${r['email']}',style:TextStyle(color:secondaryText(context))),
             if('${r['phone']??''}'.isNotEmpty) Text('${r['phone']}'),
           ])),
         ]),
@@ -822,16 +821,14 @@ class OwnerInviteResidentPage extends StatefulWidget {
 }
 class _OwnerInviteResidentPageState extends State<OwnerInviteResidentPage> {
   final form=GlobalKey<FormState>();
-  final name=TextEditingController(),email=TextEditingController(),phone=TextEditingController(),rent=TextEditingController(text:'0');
-  final rentStart=TextEditingController();
-  bool autoMonthlyRent=false;
+  final name=TextEditingController(),phone=TextEditingController(),rent=TextEditingController(text:'0');
   int propertyId=-1,bed=0,rentDueDay=1;String room='';bool busy=false;String? error;
   bool _propertyInitialized=false;
   @override void didChangeDependencies(){
     super.didChangeDependencies();
     if(!_propertyInitialized){final app=AppScope.of(context);final first=firstCreationProperty(app.rows('properties'));if(first!=null){propertyId=first;_propertyInitialized=true;}}
   }
-  @override void dispose(){name.dispose();email.dispose();phone.dispose();rent.dispose();rentStart.dispose();super.dispose();}
+  @override void dispose(){name.dispose();phone.dispose();rent.dispose();super.dispose();}
   Future<void> submit() async {
     if(busy||!form.currentState!.validate())return;
     final app=AppScope.of(context);
@@ -846,10 +843,9 @@ class _OwnerInviteResidentPageState extends State<OwnerInviteResidentPage> {
     }
     setState(()=>busy=true);
     try{
-      final data=await app.api.request('/v3/residents/invite',method:'POST',body:{'name':name.text.trim(),'email':email.text.trim(),
+      final data=await app.api.request('/v3/residents/invite',method:'POST',body:{'name':name.text.trim(),
         'phone':phone.text.trim(),'monthly_rent':rent.text.trim(),'rent_due_day':rentDueDay,
-        'rent_start_date':rentStart.text.trim(),
-        'auto_monthly_rent':autoMonthlyRent,'property_id':propertyId,'room':room,'bed':bed});
+        'single_rent_date':true,'auto_monthly_rent':(num.tryParse(rent.text.trim())??0)>0,'property_id':propertyId,'room':room,'bed':bed});
       if(mounted){await showResidentCredentials(context,Map<String,dynamic>.from(data as Map));try{await app.refresh();}catch(_){if(mounted)feedback(context,'Resident created. Refresh to see the new account.');}if(mounted)Navigator.pop(context);}
     }catch(e){if(mounted)setState(()=>error='$e');}
     finally{if(mounted)setState(()=>busy=false);}
@@ -865,51 +861,14 @@ class _OwnerInviteResidentPageState extends State<OwnerInviteResidentPage> {
       Surface(child:Form(key:form,child:Column(children:[
         TextFormField(controller:name,decoration:const InputDecoration(labelText:'Resident full name'),validator:(v)=>(v??'').trim().length<2?'Enter a name':null),
         const SizedBox(height:12),
-        TextFormField(controller:email,keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:'Resident email'),autovalidateMode:AutovalidateMode.onUserInteraction,validator:emailError),
-        const SizedBox(height:12),
         TextFormField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Login mobile number'),validator:(v)=>mobileError(context,v)),
         const SizedBox(height:12),
         TextFormField(controller:rent,keyboardType:const TextInputType.numberWithOptions(decimal:true),
           decoration:const InputDecoration(labelText:'Monthly resident rent (₹)'),
           validator:(v){final n=num.tryParse(v?.trim()??'');if(n==null||!n.isFinite||n<0)return 'Enter a valid non-negative rent';
-            if(autoMonthlyRent&&n<=0)return 'Enter a positive monthly rent';
             return null;}),
         const SizedBox(height:12),
-        TextFormField(
-          controller:rentStart,
-          readOnly:true,
-          decoration:const InputDecoration(
-            labelText:'Rent start date',
-            suffixIcon:Icon(Icons.calendar_today_outlined),
-          ),
-          onTap:busy?null:() async {
-            final selected=await showDatePicker(
-              context:context,
-              initialDate:DateTime.tryParse(rentStart.text)??DateTime.now(),
-              firstDate:DateTime(2000),
-              lastDate:DateTime(2100),
-            );
-            if(selected!=null&&mounted){
-              setState(()=>rentStart.text=selected.toIso8601String().substring(0,10));
-            }
-          },
-          validator:(v){
-            if(!autoMonthlyRent)return null;
-            if((v??'').isEmpty)return 'Select the rent start date';
-            return null;
-          },
-        ),
-        const SizedBox(height:12),
-        SwitchListTile(
-          contentPadding:EdgeInsets.zero,
-          secondary:const Icon(Icons.autorenew),
-          title:const Text('Automatic monthly billing'),
-          subtitle:const Text('Generate monthly rent invoices automatically'),
-          value:autoMonthlyRent,
-          onChanged:busy?null:(v)=>setState(()=>autoMonthlyRent=v),
-        ),
-        const SizedBox(height:12),
-        DropdownButtonFormField<int>(initialValue:rentDueDay,decoration:const InputDecoration(labelText:'Monthly rent due day'),items:[for(var day=1;day<=31;day++)DropdownMenuItem(value:day,child:Text('Day $day'))],onChanged:busy?null:(v)=>setState(()=>rentDueDay=v??1)),
+        DropdownButtonFormField<int>(initialValue:rentDueDay,decoration:const InputDecoration(labelText:'Monthly rent date',helperText:'Invoice is sent one day before the rent date.'),items:[for(var day=1;day<=31;day++)DropdownMenuItem(value:day,child:Text('Day $day'))],onChanged:busy?null:(v)=>setState(()=>rentDueDay=v??1)),
         const SizedBox(height:12),
         if(properties.length==1&&properties.first['id']==propertyId)
           ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.apartment_outlined),title:Text('${properties.first['name']}'),subtitle:const Text('PG property'))

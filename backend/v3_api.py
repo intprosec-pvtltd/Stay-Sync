@@ -69,6 +69,7 @@ def alert(s,u,title,body,destination,user_id=None,audience='all',property_id=Non
  if property_id is not None or entity_id is not None:
   s.flush()
   put(s,u.tenant_id,'alert_meta',a.id,{'property_id':property_id,'entity_id':entity_id,'created_by':u.id})
+ return a
 def audit(s,u,action,details):put(s,u.tenant_id,'audit',uuid.uuid4().hex,{'actor':u.id,'action':action,'details':details,'at':iso(now())})
 def commit(s):
  try:s.commit()
@@ -102,7 +103,7 @@ def visible_alert(s,u,a):
 def alert_access(s,u,a):
  return (a.tenant_id==u.tenant_id and (a.user_id is None or a.user_id==u.id)
          and (a.audience=='all' or a.audience==u.role or a.audience=='owners' and u.role in ('owner','manager'))
-         and visible_alert(s,u,a) and int(meta(s,u.tenant_id,'alert_meta',a.id).get('created_by',-1))!=u.id)
+         and visible_alert(s,u,a) and (a.user_id==u.id or int(meta(s,u.tenant_id,'alert_meta',a.id).get('created_by',-1))!=u.id))
 
 def safe_file(s,u,fid,purpose):
  if not fid:return
@@ -125,9 +126,18 @@ def profile_out(s,u):
  t=s.get(Tenant,u.tenant_id);prefs=meta(s,u.tenant_id,'profile',u.id)
  from phone_auth import VerifiedPhone
  verified=s.get(VerifiedPhone,u.id)
- return {'id':u.id,'name':u.name,'email':u.email,'role':u.role,'room':u.room,'phone':prefs.get('phone',''),'login_phone':verified.phone if verified else '', 'verified_login_phone':verified.phone if verified and verified.verified_at>0 else '', 'photo_revision':photo_revision(s,u.tenant_id,'user',u.id),'preferences':prefs,'must_change_password':bool(meta(s,u.tenant_id,'onboarding',u.id).get('must_change',False)),'tenant':{'id':t.id,'name':t.name}}
+ return {'id':u.id,'name':u.name,'email':u.email,'role':u.role,'room':u.room,'phone':prefs.get('phone',''),'login_phone':verified.phone if verified else '', 'verified_login_phone':verified.phone if verified and verified.verified_at>0 else '', 'photo_revision':photo_revision(s,u.tenant_id,'user',u.id),'home_tour_seen':bool(meta(s,u.tenant_id,'home_tour',u.id).get('seen')),'preferences':prefs,'must_change_password':bool(meta(s,u.tenant_id,'onboarding',u.id).get('must_change',False)),'tenant':{'id':t.id,'name':t.name}}
 @router.get('/profile')
 def profile(u:User=Depends(current),s:Session=Depends(db)):return profile_out(s,u)
+@router.post('/home-tour/seen')
+def mark_home_tour_seen(u:User=Depends(current),s:Session=Depends(db)):
+ role(u,'owner','manager','resident','staff')
+ # Serialize concurrent acknowledgements and store only the authenticated user's flag.
+ s.scalar(select(User).where(User.id==u.id).with_for_update())
+ if not meta(s,u.tenant_id,'home_tour',u.id).get('seen'):
+  put(s,u.tenant_id,'home_tour',u.id,{'seen':True})
+  commit(s)
+ return {'seen':True}
 @router.get('/login-status')
 def login_status(u:User=Depends(current),s:Session=Depends(db)):
  from main import property_setup_pending
@@ -147,12 +157,15 @@ def edit_profile(data:dict,u:User=Depends(current),s:Session=Depends(db)):
   if k in data:prefs[k]=data[k]
  put(s,u.tenant_id,'profile',u.id,prefs);commit(s);return profile_out(s,u)
 class ChangePassword(BaseModel):
- current_password:str
+ current_password:str|None=None
  new_password:str=Field(min_length=8,max_length=128)
 @router.post('/password')
 def password(data:ChangePassword,u:User=Depends(current),s:Session=Depends(db)):
- if not passwords.verify(data.current_password,u.password_hash):raise HTTPException(400,'Current password is incorrect')
- was_first_login=bool(meta(s,u.tenant_id,'onboarding',u.id).get('must_change',False))
+ u=s.scalar(select(User).where(User.id==u.id).with_for_update().execution_options(populate_existing=True))
+ prior=meta(s,u.tenant_id,'onboarding',u.id)
+ was_first_login=bool(prior.get('must_change',False))
+ if was_first_login and u.role=='resident' and prior.get('expires',0)<=now().timestamp():raise HTTPException(403,'Temporary access expired. Request new access from your PG owner.')
+ if not (was_first_login and u.role=='resident' and data.current_password is None) and (not data.current_password or not passwords.verify(data.current_password,u.password_hash)):raise HTTPException(400,'Current password is incorrect')
  u.password_hash=passwords.hash(require_strong(data.new_password))
  prior=meta(s,u.tenant_id,'onboarding',u.id)
  put(s,u.tenant_id,'onboarding',u.id,{**prior,'must_change':False,
@@ -199,7 +212,7 @@ def register(data:Registration,s:Session=Depends(db)):
 
 class OwnerResidentInvite(BaseModel):
  name:str=Field(min_length=2,max_length=120)
- email:str
+ email:str=""
  phone:str=Field(default='',max_length=20)
  room:str=Field(default='',max_length=30)
  property_id:int=0
@@ -208,6 +221,7 @@ class OwnerResidentInvite(BaseModel):
  rent_due_day:int|None=Field(default=None,ge=1,le=31)
  rent_start_date:str|None=Field(default=None,max_length=10)
  auto_monthly_rent:bool|None=None
+ single_rent_date:bool=False
 
 def rent_configuration(data, previous=None):
  from datetime import date
@@ -227,17 +241,30 @@ def rent_configuration(data, previous=None):
    raise HTTPException(422,'Enter a valid rent start date (YYYY-MM-DD).')
  else:
   start = None
+ single=getattr(data,'single_rent_date',False)
  if enabled and not start:
-  raise HTTPException(422,'Rent start date is required for automatic billing.')
+  if not single:raise HTTPException(422,'Rent start date is required for automatic billing.')
+  from rent_reminders import billing_today
+  start=billing_today().isoformat()
  if enabled and data.monthly_rent <= 0:
   raise HTTPException(422,'Monthly rent must be greater than zero for automatic billing.')
- from monthly_rent import billing_activation_period
+ from monthly_rent import billing_activation_period, next_rent_period
+ activation=billing_activation_period(previous,bool(enabled))
+ # For a newly enabled single-date schedule, use the next upcoming due date.
+ # Do not backdate rent or override an already active legacy schedule.
+ if single and enabled and not previous.get('auto_monthly_rent'):
+  from main import monthly_rent_due_date
+  from rent_reminders import billing_today
+  today=billing_today()
+  period=today.strftime('%Y-%m')
+  due=date.fromisoformat(monthly_rent_due_date(period,data.rent_due_day or previous.get('rent_due_day',1)))
+  activation=period if due>today else next_rent_period(period)
+  start=today.isoformat()
  return {
   'rent_start_date':start,
   'auto_monthly_rent':bool(enabled),
-  'auto_billing_from_period':billing_activation_period(
-   previous, bool(enabled)
-  )
+  'auto_billing_from_period':activation,
+  **({'single_rent_date':True} if (single and enabled and not previous.get('auto_monthly_rent')) or previous.get('single_rent_date') else {})
  }
 
 def issue_temporary_access(s,u,resident):
@@ -252,7 +279,9 @@ def issue_temporary_access(s,u,resident):
 @router.post('/residents/invite',status_code=201)
 def invite_resident(data:OwnerResidentInvite,u:User=Depends(current),s:Session=Depends(db)):
  role(u,'owner')
- mail=safe_email(data.email)
+ # Internal non-deliverable unique identifier; never used for SMS login.
+ mail=safe_email(data.email) if data.email.strip() else f'resident-{uuid.uuid4().hex}@staysync.invalid'
+ if not data.email.strip() and not data.phone.strip():raise HTTPException(422,'Resident mobile number is required.')
  if s.scalar(select(User).where(User.email==mail)):raise HTTPException(409,'Email is already registered')
  property_exists(s,u,data.property_id,lock=True)
  if data.room.strip():
@@ -456,12 +485,20 @@ def joining_code(property_id:int=0,u:User=Depends(current),s:Session=Depends(db)
 
 def property_rows(s,u):
  from identity_api import photo_revision
+ from platform_api import PlatformUserAccess
  t=s.get(Tenant,u.tenant_id)
  primary={'id':0,'name':t.name,'city':'','address':'','upi':t.upi_id,'archived':False,**meta(s,u.tenant_id,'primary_property',0)}
  rows=([] if primary.get('deleted') else [primary])+[dict(d.payload,id=int(d.key)) for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='property').order_by(Document.id)).all()]
+ counts={}
+ if u.role in ('owner','manager'):
+  assignments={d.key:d.payload for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='resident_meta'))}
+  for rid,active in s.execute(select(User.id,PlatformUserAccess.is_active).outerjoin(PlatformUserAccess,PlatformUserAccess.user_id==User.id).where(User.tenant_id==u.tenant_id,User.role=='resident')):
+   if active is None or bool(active):
+    pid=int(assignments.get(str(rid),{}).get('property_id',0))
+    counts[pid]=counts.get(pid,0)+1
  # Payment settings are authoritative when explicitly configured; older property
  # records remain a fallback (including QR-only configurations).
- return [dict(p,floors=property_floors(s,u,p['id']),upi=meta(s,u.tenant_id,'property_payment',p['id']).get('upi_id',(t.upi_id if p['id']==0 else p.get('upi',''))) or '',
+ return [dict(p,active_residents=counts.get(p['id'],0),floors=property_floors(s,u,p['id']),upi=meta(s,u.tenant_id,'property_payment',p['id']).get('upi_id',(t.upi_id if p['id']==0 else p.get('upi',''))) or '',
               photo_revision=photo_revision(s,u.tenant_id,'property',p['id'])) for p in rows]
 def user_rows(s,u,role_name):
  from identity_api import photo_revision
@@ -470,17 +507,24 @@ def user_rows(s,u,role_name):
  rows=s.scalars(select(User).where(User.tenant_id==u.tenant_id,User.role==role_name)).all()
  phones={b.user_id:b for b in s.scalars(select(VerifiedPhone).where(VerifiedPhone.user_id.in_([r.id for r in rows])))}
  return [dict(id=r.id,name=r.name,email=r.email,room=r.room,photo_revision=photo_revision(s,u.tenant_id,'user',r.id),**meta(s,u.tenant_id,'profile',r.id),**meta(s,u.tenant_id,'resident_meta' if role_name=='resident' else 'staff_meta',r.id),is_active=(bool(s.get(PlatformUserAccess,r.id).is_active) if s.get(PlatformUserAccess,r.id) else True),login_phone=phones[r.id].phone if r.id in phones else '',login_phone_verified=bool(r.id in phones and phones[r.id].verified_at>0)) for r in rows]
-def chat_rows(s,u,property_id=None):
+def chat_rows(s,u,property_id=None,focus_id=None):
+ from identity_api import DisplayPhoto
+ photos=dict(s.execute(select(DisplayPhoto.subject_id,DisplayPhoto.revision).where(DisplayPhoto.tenant_id==u.tenant_id,DisplayPhoto.kind=='user')).all())
  messages=s.scalars(select(ChatMessage).where(ChatMessage.tenant_id==u.tenant_id).order_by(ChatMessage.id.desc())).all();members={r.id:r for r in s.scalars(select(User).where(User.tenant_id==u.tenant_id))};names={i:r.name for i,r in members.items()};out=[]
  for m in reversed(messages):
   md=meta(s,u.tenant_id,'message_meta',m.id)
   if u.id in md.get('hidden_by',[]):continue
   pid=int(md.get('property_id',0))
   if not visible_property(s,u,pid) or (property_id is not None and pid!=property_id):continue
-  out.append({'property_id':pid,'id':m.id,'author_id':m.author_id,'author':names.get(m.author_id,'Former member'),'author_phone':meta(s,u.tenant_id,'profile',m.author_id).get('phone','') if m.author_id in members else '', 'author_role':members[m.author_id].role if m.author_id in members else '', 'author_room':members[m.author_id].room if m.author_id in members and members[m.author_id].role=='resident' else '', 'body':'' if m.deleted else m.body,'deleted':bool(m.deleted),'created_at':iso(m.created_at),'edited':md.get('edited',False),'reply':md.get('reply',''),'attachments':[] if m.deleted else [{'id':a.id,'filename':a.filename,'content_type':a.content_type,'url':f'/api/community/attachments/{a.id}'} for a in s.scalars(select(ChatAttachment).where(ChatAttachment.message_id==m.id,ChatAttachment.tenant_id==u.tenant_id))]})
+  out.append({'property_id':pid,'id':m.id,'author_id':m.author_id,'author':names.get(m.author_id,'Former member'),'author_role':members[m.author_id].role if m.author_id in members else '', 'author_room':members[m.author_id].room if m.author_id in members and members[m.author_id].role=='resident' else '', 'author_photo_revision':photos.get(m.author_id,0) if m.author_id in members else 0,'mentions':[] if m.deleted else md.get('mentions',[]),'reply_id':md.get('reply_id'), 'body':'' if m.deleted else m.body,'deleted':bool(m.deleted),'created_at':iso(m.created_at),'edited':md.get('edited',False),'reply':md.get('reply',''),'attachments':[] if m.deleted else [{'id':a.id,'filename':a.filename,'content_type':a.content_type,'url':f'/api/community/attachments/{a.id}'} for a in s.scalars(select(ChatAttachment).where(ChatAttachment.message_id==m.id,ChatAttachment.tenant_id==u.tenant_id))]})
  from guest_features import member_guest_rows
  out.extend(member_guest_rows(s,u,property_id))
- return sorted(out,key=lambda m:(m['created_at'],m['id']))[-200:]
+ out=sorted(out,key=lambda m:(m['created_at'],m['id']))
+ if focus_id is not None:
+  index=next((i for i,m in enumerate(out) if m['id']==focus_id and not m['deleted']),None)
+  if index is None:raise HTTPException(404,'Community message is no longer available')
+  return out[index:index+200]
+ return out[-200:]
 
 class RoomTransferInput(BaseModel):
  room_id:int
@@ -690,7 +734,7 @@ class RoomInput(BaseModel):
  property_id:int=0
 class PersonInput(BaseModel):
  name:str=Field(min_length=2,max_length=120)
- email:str
+ email:str=""
  phone:str=''
  password:str=Field(default='',max_length=128)
  room:str=''
@@ -701,6 +745,7 @@ class PersonInput(BaseModel):
  rent_due_day:int|None=Field(default=None,ge=1,le=31)
  rent_start_date:str|None=Field(default=None,max_length=10)
  auto_monthly_rent:bool|None=None
+ single_rent_date:bool=False
 class ExpenseInput(BaseModel):
  period:str=Field(pattern=r'^\d{4}-(0[1-9]|1[0-2])$')
  description:str=Field(min_length=2,max_length=300)
@@ -895,7 +940,7 @@ def delete_property(identifier:int,u:User=Depends(current),s:Session=Depends(db)
      s.execute(delete(PushJob).where(PushJob.alert_id==obj.id))
     s.delete(obj)
    s.delete(md)
-  elif md.kind in ('booking','meal','property_meal','meal_override','property_review','meal_poll') and str(md.payload.get('property_id',0))==str(identifier):
+  elif md.kind in ('booking','meal','property_meal','meal_override','property_review','meal_poll','meal_poll_alert') and str(md.payload.get('property_id',0))==str(identifier):
    s.delete(md)
  owner_ids=select(User.id).where(User.tenant_id==tid)
  for grant in s.scalars(select(LinkGrant).where(LinkGrant.owner_id.in_(owner_ids),LinkGrant.property_id==identifier)):s.delete(grant)
@@ -981,7 +1026,8 @@ def save_entity(kind,identifier,data,u,s,creating):
   r.name=d['name'];r.beds=d['beds'];s.add(r);s.flush();identifier=r.id;put(s,u.tenant_id,'room_meta',identifier,{'floor':d['floor'],'property_id':d['property_id']})
  elif kind in ('resident','staff'):
   if creating and kind=='staff' and len(d['password'])<8:raise HTTPException(422,'Initial password must be at least 8 characters')
-  mail=safe_email(d['email'])
+  mail=safe_email(d['email']) if d['email'].strip() else None
+  if kind=='staff' and mail is None:raise HTTPException(422,'Email is required.')
   r=User(tenant_id=u.tenant_id,name=d['name'],email=mail,role=kind,password_hash=passwords.hash(require_strong(d['password'])) if kind=='staff' else '',room=d['room']) if creating else tenant_get(s,User,identifier,u.tenant_id)
   if not creating and r.role!=kind:raise HTTPException(404,'Person not found')
   if kind=='resident':
@@ -990,7 +1036,7 @@ def save_entity(kind,identifier,data,u,s,creating):
    existing=(previous.get('property_id',0),r.room,previous.get('bed',0))
    if creating or allocation!=existing:
     allocation_check(s,u,d['room'],d['bed'],d['property_id'],None if creating else identifier)
-  r.name=d['name'];r.email=mail;r.room=d['room'];s.add(r);s.flush();identifier=r.id
+  r.name=d['name'];r.email=mail or r.email;r.room=d['room'];s.add(r);s.flush();identifier=r.id
   if creating and kind=='resident':issue_temporary_access(s,u,r)
   if creating and kind=='staff':
    from phone_auth import assign_login_phone, strict_phone_login
@@ -1084,7 +1130,7 @@ def payment(data:ProofInput,u:User=Depends(current),s:Session=Depends(db)):
    risk['risk_level']='review_required'
  p=Payment(tenant_id=u.tenant_id,resident_id=u.id,invoice_id=i.id,amount=data.amount,reference=reference);s.add(p);s.flush()
  put(s,u.tenant_id,'payment_meta',p.id,{'file_id':data.file_id,**risk})
- alert(s,u,'Payment submitted',f'{u.name}: {data.amount}','payments',audience='owners');commit(s);return {'id':p.id,'risk_level':risk['risk_level'],'analysis_status':risk.get('analysis_status','not_requested')}
+ alert(s,u,'Payment submitted',f'{u.name}: {data.amount}','payments',audience='owners',entity_id=p.id);commit(s);return {'id':p.id,'risk_level':risk['risk_level'],'analysis_status':risk.get('analysis_status','not_requested')}
 class Review(BaseModel):
  decision:str=Field(pattern='^(approved|rejected)$')
  reason:str=''
@@ -1103,7 +1149,26 @@ def review(identifier:int,data:Review,u:User=Depends(current),s:Session=Depends(
   if i.paid+p.amount>i.amount:raise HTTPException(409,'Payment exceeds the remaining balance')
   i.paid+=p.amount
  elif len(data.reason.strip())<3:raise HTTPException(422,'Give a rejection reason')
- p.status=data.decision;md=meta(s,u.tenant_id,'payment_meta',p.id);md.update(reason=data.reason,reviewed_by=u.id,reviewed_at=iso(now()),risk_acknowledged=bool(data.risk_acknowledged) if data.decision=='approved' else False);put(s,u.tenant_id,'payment_meta',p.id,md);alert(s,u,'Payment '+p.status,data.reason or str(p.amount),'rent',user_id=p.resident_id);audit(s,u,'payment_review',{'id':p.id,'decision':p.status});commit(s);return {'ok':True}
+ p.status=data.decision;md=meta(s,u.tenant_id,'payment_meta',p.id);md.update(reason=data.reason,reviewed_by=u.id,reviewed_at=iso(now()),risk_acknowledged=bool(data.risk_acknowledged) if data.decision=='approved' else False);put(s,u.tenant_id,'payment_meta',p.id,md);alert(s,u,'Payment '+p.status,data.reason or str(p.amount),'rent',user_id=p.resident_id,entity_id=p.invoice_id);audit(s,u,'payment_review',{'id':p.id,'decision':p.status});commit(s);return {'ok':True}
+@router.get('/notifications/{identifier}/target')
+def notification_target(identifier:int,u:User=Depends(current),s:Session=Depends(db)):
+ # Resolve only a notification visible to the authenticated account. Never
+ # accept an arbitrary destination, entity or property from a push payload.
+ row=tenant_get(s,Alert,identifier,u.tenant_id)
+ if not alert_access(s,u,row) or meta(s,u.tenant_id,'alert_hidden',f'{u.id}:{identifier}').get('alert_created_at')==row.created_at:
+  raise HTTPException(404,'Notification no longer available')
+ md=meta(s,u.tenant_id,'alert_meta',row.id)
+ destination=row.destination
+ if destination=='residents' and row.title in ('Resident ID proof submitted','Resident photograph submitted'):
+  destination='residentProofReview'
+ allowed={'residentProofReview','residents','complaints','announcements','facilities','payments','rent','accommodation','community','privateChat','mealPolls','shortStay','support','supportAccess','ownerSubscription'}
+ if destination not in allowed:raise HTTPException(404,'Notification destination is no longer available')
+ if destination in ('residentProofReview','residents','payments') and u.role not in ('owner','manager'):raise HTTPException(404,'Notification destination is no longer available')
+ if destination in ('ownerSubscription','shortStay') and u.role!='owner':raise HTTPException(404,'Notification destination is no longer available')
+ if destination=='accommodation' and u.role!='resident':raise HTTPException(404,'Notification destination is no longer available')
+ if destination in ('privateChat','mealPolls') and u.role not in ('owner','resident'):raise HTTPException(404,'Notification destination is no longer available')
+ return {'destination':destination,'entity_id':md.get('entity_id'),'property_id':md.get('property_id'),'title':row.title}
+
 @router.post('/read/{kind}/{identifier}')
 def read_item(kind:str,identifier:int,u:User=Depends(current),s:Session=Depends(db)):
  if kind not in ('notice','alert'):raise HTTPException(404,'Unknown type')
@@ -1131,50 +1196,85 @@ class ChatInput(BaseModel):
  property_id:int=Field(default=0,ge=0)
  body:str=Field(min_length=1,max_length=2000)
  reply:str=Field(default='',max_length=300)
+ mentions:list[int]=Field(default_factory=list,max_length=50)
+ reply_id:int|None=None
 @router.get('/community-members')
 def community_members(property_id:int,u:User=Depends(current),s:Session=Depends(db)):
  """Return only members assigned to a PG; no cross-property membership leakage."""
  role(u,'owner','manager','resident','staff')
  chat_access(s,u,property_id)
  from platform_api import PlatformUserAccess
+ from identity_api import photo_revision
  result=[]
  for member in s.scalars(select(User).where(User.tenant_id==u.tenant_id)):
   access=s.get(PlatformUserAccess,member.id)
   if access is not None and not access.is_active:continue
   if member.role in ('owner','manager'):
    # Organization owner/manager may participate in each of its communities.
-   result.append({'id':member.id,'name':member.name,'role':member.role,'property_id':property_id})
+   result.append({'id':member.id,'name':member.name,'role':member.role,'property_id':property_id,'room':member.room if member.role=='resident' else '', 'photo_revision':photo_revision(s,u.tenant_id,'user',member.id)})
   elif member.role in ('resident','staff'):
    assignment=meta(s,u.tenant_id,'resident_meta' if member.role=='resident' else 'staff_meta',member.id)
    if int(assignment.get('property_id',0) or 0)==property_id:
-    result.append({'id':member.id,'name':member.name,'role':member.role,'property_id':property_id})
+    result.append({'id':member.id,'name':member.name,'role':member.role,'property_id':property_id,'room':member.room if member.role=='resident' else '', 'photo_revision':photo_revision(s,u.tenant_id,'user',member.id)})
  return result
 
 @router.get('/community-capabilities')
 def community_capabilities(u:User=Depends(current)):
  role(u,'owner','manager','resident')
- return {'property_scoped':True,'message_schema_version':2}
+ return {'property_scoped':True,'message_schema_version':3}
 
 @router.get('/messages')
-def messages(property_id:int=0,u:User=Depends(current),s:Session=Depends(db)):
- role(u,'owner','manager','resident');chat_access(s,u,property_id);return chat_rows(s,u,property_id)
+def messages(property_id:int=0,focus_id:int|None=None,u:User=Depends(current),s:Session=Depends(db)):
+ role(u,'owner','manager','resident');chat_access(s,u,property_id);return chat_rows(s,u,property_id,focus_id)
 @router.post('/messages',status_code=201)
 def send_message(data:ChatInput,u:User=Depends(current),s:Session=Depends(db)):
  role(u,'owner','manager','resident');text=data.body.strip();pid=data.property_id
  chat_access(s,u,pid,lock=True)
  if not text:raise HTTPException(422,'Message cannot be blank')
- m=ChatMessage(tenant_id=u.tenant_id,author_id=u.id,body=text);s.add(m);s.flush();put(s,u.tenant_id,'message_meta',m.id,{'reply':data.reply,'property_id':pid})
+ allowed={r['id'] for r in community_members(pid,u,s)}
+ if any(i not in allowed for i in data.mentions):raise HTTPException(422,'Mention must belong to this community')
+ reply=data.reply
+ if data.reply_id is not None:
+  target=tenant_get(s,ChatMessage,data.reply_id,u.tenant_id)
+  if target.deleted or message_property(s,u,target)!=pid or u.id in meta(s,u.tenant_id,'message_meta',target.id).get('hidden_by',[]):raise HTTPException(404,'Reply target unavailable')
+  reply=target.body[:300]
+ m=ChatMessage(tenant_id=u.tenant_id,author_id=u.id,body=text);s.add(m);s.flush();put(s,u.tenant_id,'message_meta',m.id,{'reply':reply,'reply_id':data.reply_id,'mentions':list(set(data.mentions)),'property_id':pid})
  for recipient in s.scalars(select(User).where(User.tenant_id==u.tenant_id,User.id!=u.id,User.role.in_(['owner','manager','resident']))):
-  if recipient.role=='resident' and int(meta(s,u.tenant_id,'resident_meta',recipient.id).get('property_id',0))!=pid:continue
-  alert(s,u,'New community message',f'{property_name(s,u,pid)} · {u.name}: {text[:90]}','community',user_id=recipient.id,property_id=pid,entity_id=m.id)
+  if recipient.id not in allowed:continue
+  alert(s,u,'You were mentioned' if recipient.id in data.mentions else 'New community message',f'{property_name(s,u,pid)} · {u.name}: {text[:90]}','community',user_id=recipient.id,property_id=pid,entity_id=m.id)
  commit(s);return {'id':m.id}
+class CommunityReadInput(BaseModel):
+ property_id:int=Field(ge=0)
+ ids:list[int]=Field(max_length=200)
+@router.post('/messages/read')
+def mark_community_read(data:CommunityReadInput,u:User=Depends(current),s:Session=Depends(db)):
+ role(u,'owner','manager','resident');chat_access(s,u,data.property_id,lock=True)
+ for m in s.scalars(select(ChatMessage).where(ChatMessage.tenant_id==u.tenant_id,ChatMessage.id.in_(set(data.ids)))):
+  if m.author_id==u.id or m.deleted or message_property(s,u,m)!=data.property_id:continue
+  if u.id in meta(s,u.tenant_id,'message_meta',m.id).get('hidden_by',[]):continue
+  key=f'{m.id}:{iso(m.created_at)}:{u.id}'
+  if not doc(s,u.tenant_id,'community_read',key):put(s,u.tenant_id,'community_read',key,{'at':iso(now())})
+ commit(s);return {'ok':True}
+@router.get('/messages/{identifier}/seen')
+def community_seen(identifier:int,u:User=Depends(current),s:Session=Depends(db)):
+ role(u,'owner','manager','resident')
+ m=tenant_get(s,ChatMessage,identifier,u.tenant_id);pid=message_property(s,u,m);chat_access(s,u,pid)
+ if m.author_id!=u.id or m.deleted:raise HTTPException(403,'Only the sender can view read receipts')
+ result=[]
+ for member in community_members(pid,u,s):
+  if member['id']==u.id:continue
+  receipt=meta(s,u.tenant_id,'community_read',f"{m.id}:{iso(m.created_at)}:{member['id']}")
+  if receipt.get('at'):result.append({'id':member['id'],'name':member['name'],'at':receipt['at']})
+ return result
 @router.patch('/messages/{identifier}')
 def edit_message(identifier:int,data:ChatInput,u:User=Depends(current),s:Session=Depends(db)):
+ role(u,'owner','manager','resident')
  m=tenant_get(s,ChatMessage,identifier,u.tenant_id);editable(m,u)
- chat_access(s,u,message_property(s,u,m))
+ pid=message_property(s,u,m);chat_access(s,u,pid,lock=True)
+ if any(i not in {r['id'] for r in community_members(pid,u,s)} for i in data.mentions):raise HTTPException(422,'Mention must belong to this community')
  m.body=data.body.strip()
  if not m.body:raise HTTPException(422,'Message cannot be blank')
- md=meta(s,u.tenant_id,'message_meta',m.id);md['edited']=True;put(s,u.tenant_id,'message_meta',m.id,md);commit(s);return {'ok':True}
+ md=meta(s,u.tenant_id,'message_meta',m.id);md['edited']=True;md['mentions']=list(set(data.mentions));put(s,u.tenant_id,'message_meta',m.id,md);commit(s);return {'ok':True}
 def editable(m,u):
  if m.author_id!=u.id:raise HTTPException(403,'Only the sender may change this message')
  if m.deleted:raise HTTPException(409,'Message has been unsent')
@@ -1187,7 +1287,7 @@ def delete_message(identifier:int,for_everyone:bool=False,u:User=Depends(current
   from guest_features import remove_guest_message
   return remove_guest_message(s,u,identifier,for_everyone)
  m=tenant_get(s,ChatMessage,identifier,u.tenant_id)
- chat_access(s,u,message_property(s,u,m))
+ chat_access(s,u,message_property(s,u,m),lock=True)
  if for_everyone:editable(m,u);m.deleted=1;m.body=''
  else:
   md=meta(s,u.tenant_id,'message_meta',m.id);md['hidden_by']=list(set(md.get('hidden_by',[])+[u.id]));put(s,u.tenant_id,'message_meta',m.id,md)
@@ -1262,6 +1362,7 @@ class ResidentRentSettings(BaseModel):
  rent_due_day:int=Field(ge=1,le=31)
  rent_start_date:str|None=Field(default=None,max_length=10)
  auto_monthly_rent:bool=False
+ single_rent_date:bool=False
 
 
 @router.get('/residents/{resident_id}/rent-settings')

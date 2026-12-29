@@ -305,17 +305,16 @@ class ComplaintsPage extends StatefulWidget {
     ]);
   }
 } class FacilitiesPage extends StatefulWidget {
-  const FacilitiesPage({
-    super.key
-  });
+  const FacilitiesPage({super.key,this.facilityId});
+  final int? facilityId;
   @override State<FacilitiesPage> createState()=>_FacilitiesPageState();
 } class _FacilitiesPageState extends State<FacilitiesPage>{
   String filter='All';
   @override Widget build(BuildContext context){
     final app=AppScope.of(context);
-    final rows=app.scoped('facilities').where((r)=>filter=='All'||r[
+    final rows=app.scoped('facilities').where((r)=>(widget.facilityId==null||r['id']==widget.facilityId)&&(filter=='All'||r[
       'status'
-    ]==filter).toList();
+    ]==filter)).toList();
     return PageBody(title:'Facility updates',
     
     refresh:app.refresh,
@@ -605,20 +604,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
         confirmDismiss:(_)=>_hide([(n['id'] as num).toInt()]),
         onDismissed:(_){setState(()=>_hidden.add((n['id'] as num).toInt()));_reload();},
         child:Surface(onTap:()async{
-        final ok=await perform(context,
-        ()=>app.mutate('/v3/read/alert/${n['id']}'));
-        if(ok&&context.mounted){
-          final entityId=n['entity_id'];
-          if(n['destination']=='mealPolls'&&entityId is int){
-            await openPage(context,'mealPolls',id:entityId);
-          }else if(n['destination']=='privateChat'&&entityId is int){
-            await openPage(context,'privateChat',id:entityId);
-          }else if(n['destination']=='complaints'&&entityId is int){
-            await openPage(context,'complaintDetail',id:entityId);
-          }else{
-            await openPage(context,'${n['destination']}');
-          }
-        }
+        await openNotification(context,(n['id'] as num).toInt());
       },
       child:Row(children:[
         const Icon(Icons.notifications_outlined,

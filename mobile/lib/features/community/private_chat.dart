@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
+import '../finance/finance.dart' show mimeType;
+import 'chat.dart' show PrivateChatAttachment;
 import 'package:flutter/material.dart';
 import '../../app/controller.dart';
 import '../../core/api_client.dart';
@@ -194,6 +198,36 @@ class _PrivateChatThreadState extends State<PrivateChatThread> with WidgetsBindi
     } catch (e) { fail(e); }
     finally { fetching = false; }
   }
+  Future<void> attach() async {
+    if(sending||unavailable||!active)return;
+    final choice=await showModalBottomSheet<String>(context:context,showDragHandle:true,builder:(ctx)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      ListTile(leading:const Icon(Icons.camera_alt_outlined),title:const Text('Camera'),onTap:()=>Navigator.pop(ctx,'camera')),
+      ListTile(leading:const Icon(Icons.photo_library_outlined),title:const Text('Gallery'),onTap:()=>Navigator.pop(ctx,'gallery')),
+      ListTile(leading:const Icon(Icons.attach_file),title:const Text('Document / PDF'),onTap:()=>Navigator.pop(ctx,'document')),
+    ])));
+    if(choice==null||!mounted||!active)return;
+    setState(()=>sending=true);
+    try{
+      String name;
+      List<int> bytes;
+      if(choice=='document'){
+        final result=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['jpg','jpeg','png','webp','pdf','txt'],withData:true);
+        if(result==null)return;
+        final f=result.files.single;
+        if(f.bytes==null)throw Exception('Unable to read file');
+        name=f.name;bytes=f.bytes!;
+      }else{
+        final x=await ImagePicker().pickImage(source:choice=='camera'?ImageSource.camera:ImageSource.gallery,imageQuality:85,maxWidth:1800);
+        if(x==null)return;
+        name=x.name;bytes=await x.readAsBytes();
+      }
+      if(!active)return;
+      final result=Map<String,dynamic>.from(await app!.api.upload('$path/attachments',name,bytes,mimeType(name)) as Map);
+      if(!active)return;
+      setState((){if(!rows.any((r)=>r['id']==result['id']))rows=[...rows,result]..sort((a,b)=>(a['id'] as int).compareTo(b['id'] as int));});
+      WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted&&scroller.hasClients)scroller.jumpTo(0);});
+    }catch(e){fail(e);}finally{if(mounted)setState(()=>sending=false);}
+  }
   Future<void> send() async {
     final text = input.text.trim();
     if (text.isEmpty || text.length > 2000 || sending || unavailable || !active) return;
@@ -231,12 +265,14 @@ class _PrivateChatThreadState extends State<PrivateChatThread> with WidgetsBindi
                 decoration:BoxDecoration(color:mine?theme.primaryContainer:theme.surfaceContainerHighest,
                   borderRadius:BorderRadius.circular(16)),
                 child:Column(crossAxisAlignment:CrossAxisAlignment.end,mainAxisSize:MainAxisSize.min,children:[
-                  SelectableText('${m['body']}',style:TextStyle(color:mine?theme.onPrimaryContainer:theme.onSurface)),
+                  if((m['attachments'] as List? ?? []).isEmpty)SelectableText('${m['body']}',style:TextStyle(color:mine?theme.onPrimaryContainer:theme.onSurface)),
+                  for(final attachment in (m['attachments'] as List? ?? []))PrivateChatAttachment(key:ValueKey('private-${attachment['id']}'),file:Map<String,dynamic>.from(attachment as Map)),
                   const SizedBox(height:5),Text('${date==null?'':friendlyDate(date.toIso8601String())}${mine?(m['read']==true?' · Read':' · Sent'):''}',
                     style:Theme.of(context).textTheme.labelSmall),
                 ])));
           })),
       Padding(padding:const EdgeInsets.fromLTRB(12,8,12,12),child:Row(crossAxisAlignment:CrossAxisAlignment.end,children:[
+        IconButton(tooltip:'Attach file',onPressed:sending||unavailable?null:attach,icon:const Icon(Icons.attach_file)),
         Expanded(child:TextField(controller:input,enabled:!unavailable,maxLength:2000,minLines:1,maxLines:4,
           decoration:const InputDecoration(hintText:'Write a message',counterText:''))),
         const SizedBox(width:8),

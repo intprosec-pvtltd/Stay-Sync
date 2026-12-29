@@ -192,7 +192,7 @@ def event(s,b,actor,action,detail=''):
 
 def owner_notice(s,b,title):
     for u in s.scalars(select(User).where(User.tenant_id==b.tenant_id,User.role=='owner')):
-        if _platform_user_enabled(s,u.id):alert(s,u,title,'Open Short Stay Requests to review.','shortStay',user_id=u.id)
+        if _platform_user_enabled(s,u.id):alert(s,u,title,'Open Short Stay Requests to review.','shortStay',user_id=u.id,entity_id=b.id)
 def price(n,guests,food,nightly,weekly,food_daily,deposit):
     weekly=min(weekly or nightly*7,nightly*7)
     return n//7*weekly+n%7*nightly+(n*guests*food_daily if food else 0)+deposit
@@ -327,10 +327,17 @@ def create(s,data):
     mode=shared_room(s,i.room_id)
     if room_sharing(s,i.room_id) is None:s.add(RoomSharing(room_id=i.room_id,shared=mode,dirty_beds=0))
     b=Booking(id=secrets.token_hex(16),tenant_id=r.tenant_id,property_id=i.property_id,room_id=r.id,room_name=r.name,property_name=property_name(s,u,i.property_id),name=data.name.strip(),email=safe_email(data.email),phone=data.phone,arrival=data.arrival.isoformat(),departure=data.departure.isoformat(),guests=data.guests,food=data.food,nightly=i.nightly,weekly=i.weekly,food_daily=i.food_daily,deposit=i.deposit,total=quote_room(s,i,span(data.arrival,data.departure),data.guests,data.food))
-    s.add(b);s.add(BookingSharing(booking_id=b.id,shared=mode));s.flush();event(s,b,'explore','requested');alert(s,u,'Short stay request','A new short stay booking requires review.','shortStay',user_id=u.id);s.commit();return out(b)
+    s.add(b);s.add(BookingSharing(booking_id=b.id,shared=mode));s.flush();event(s,b,'explore','requested');alert(s,u,'Short stay request','A new short stay booking requires review.','shortStay',user_id=u.id,entity_id=b.id);s.commit();return out(b)
 
 @integration.post('/requests',dependencies=[Depends(bridge)],status_code=201)
 def request_booking(data:RequestInput,s:Session=Depends(db)):return create(s,data)
+@router.get('/bookings/{bid}/notification-target')
+def booking_notification_target(bid:str,u:User=Depends(current),s:Session=Depends(db)):
+    role(u,'owner')
+    b=s.scalar(select(Booking).where(Booking.id==bid,Booking.tenant_id==u.tenant_id))
+    if not b:fail(404,'Booking not found')
+    return decision_out(s,b)
+
 @router.get('/bookings')
 def bookings(offset:int=0,limit:int=500,u:User=Depends(current),s:Session=Depends(db)):
     role(u,'owner')

@@ -344,6 +344,7 @@ class _CopilotPageState extends State<CopilotPage> {
         method: 'POST',
         body: {
           'question': question,
+          'language': AppScope.read(context).languageCode,
           'save_history': true,
           'time_zone_offset_minutes': DateTime.now().timeZoneOffset.inMinutes,
           if (threadId != null) 'thread_id': threadId,
@@ -880,13 +881,16 @@ class _CopilotPageState extends State<CopilotPage> {
               ]),
             ),
           SelectionArea(
-            child: Text(
-              '${message['text']}',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurface,
-                height: 1.55,
-                fontSize: 15,
-              ),
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color:colors.surfaceContainerLow,borderRadius:BorderRadius.circular(16)),
+              child: Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                for(final line in '${message['text']}'.split(RegExp(r'\n+')).where((line)=>line.trim().isNotEmpty))
+                  Padding(padding:const EdgeInsets.symmetric(vertical:4),child:Text(
+                    line.trim().replaceFirst(RegExp(r'^[-*•]\s*'),'• '),
+                    style:theme.textTheme.bodyMedium?.copyWith(color:colors.onSurface,height:1.4,fontSize:15,fontWeight:line.contains(' · Live records')?FontWeight.w700:FontWeight.normal),
+                  )),
+              ]),
             ),
           ),
           if (sources.isNotEmpty) ...[

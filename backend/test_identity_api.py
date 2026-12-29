@@ -91,7 +91,7 @@ def test_resident_proof_is_tenant_scoped(monkeypatch):
             assert newest['status']=='pending'
             assert client.post(f'/api/identity/proofs/{sid}/review',headers=headers(2),
                 json={'decision':'approved'}).status_code==409
-            # Cross-PG deletion is hidden, and document-linked resident erasure is blocked.
+            # Cross-PG deletion is hidden; linked-resident removal retains prior proof history.
             from platform_api import PlatformUserAccess
             with SessionLocal() as s:
                 s.add(PlatformUserAccess(user_id=identities[1][0], is_active=0))
@@ -100,10 +100,15 @@ def test_resident_proof_is_tenant_scoped(monkeypatch):
             assert client.get(f'/api/v3/residents/{rid}/deletion-review',headers=headers(2)).status_code==404
             preview = client.get(f'/api/v3/residents/{rid}/deletion-review',headers=headers(0))
             assert preview.status_code==200, preview.text
-            assert preview.json()['eligible'] is False
-            denied = client.request('DELETE',f'/api/v3/residents/{rid}',headers=headers(0),
+            assert preview.json()['eligible'] is True
+            assert preview.json()['history_retained'] is True
+            removed = client.request('DELETE',f'/api/v3/residents/{rid}',headers=headers(0),
                                     json={'confirm_email':'resident-a@test.invalid'})
-            assert denied.status_code==409,denied.text
+            assert removed.status_code==200,removed.text
+            assert removed.json()['access_revoked'] is True
+            assert removed.json()['history_retained'] is True
+            assert client.get('/api/identity/proofs/me',headers=headers(1)).status_code in (401,403)
+            assert client.get(f'/api/identity/proofs/{fid}/file',headers=headers(2)).status_code==404
             assert client.get(f'/api/identity/proofs/{fid}/file',headers=headers(0)).content==payload
 
         finally:

@@ -112,7 +112,7 @@ def eligible(s, alert, user):
     if alert.audience == 'owners' and user.role not in ('owner','manager'): return False
     if alert.audience not in ('all','owners', user.role): return False
     md = meta(s, alert.tenant_id, 'alert_meta', alert.id)
-    if md.get('created_by') == user.id: return False
+    if md.get('created_by') == user.id and alert.user_id != user.id: return False
     pid = md.get('property_id')
     if pid is not None and user.role in ('resident','staff'):
         kind = 'resident_meta' if user.role == 'resident' else 'staff_meta'
@@ -157,7 +157,7 @@ def _process_job(session, job, messaging):
             messaging.send(messaging.Message(
                 token=device.token,
                 notification=messaging.Notification(title=alert.title[:100], body=alert.body[:150]),
-                data={'alert_id':str(alert.id), 'destination':str(alert.destination),'property_id':str(md.get('property_id') or ''), 'receipt_key': receipt_key},
+                data={'alert_id':str(alert.id), 'destination':str(alert.destination),'property_id':str(md['property_id']) if md.get('property_id') is not None else '', 'receipt_key': receipt_key, 'entity_id':str(md.get('entity_id') or '')},
                 android=messaging.AndroidConfig(priority='high',
                     notification=messaging.AndroidNotification(channel_id='staysync_alerts_v2',sound='default'))))
             delivery.status='sent';job.delivered += 1

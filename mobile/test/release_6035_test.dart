@@ -85,6 +85,9 @@ void main(){
     await tester.pumpAndSettle();
     final property=find.byKey(const ValueKey('invite-property-0'));
     expect(property,findsOneWidget);
+    expect(find.widgetWithText(TextFormField,'Resident email'),findsNothing);
+    expect(find.widgetWithText(TextFormField,'Rent start date'),findsNothing);
+    expect(find.text('Monthly rent date'),findsOneWidget);
     await tester.ensureVisible(property);
     await tester.tap(property);
     await tester.pumpAndSettle();
@@ -104,6 +107,7 @@ void main(){
     await tester.tap(find.text('Vacant rooms?'));
     await tester.pumpAndSettle();
     expect(api.requests.single['question'],'How many rooms and beds are vacant?');
+    expect(api.requests.single['language'],'en');
     expect(find.text('Completely empty monthly rooms: 2.'),findsOneWidget);
     expect(find.text('Live PG records'),findsOneWidget);
     expect(tester.takeException(),isNull);

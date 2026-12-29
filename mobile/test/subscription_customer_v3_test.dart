@@ -13,7 +13,7 @@ Map<String,dynamic> fixture(int count,{bool needsProfile=false})=>{
  'entitlement':{'status':'pending','trial_days':15},'billing_profile':null,'invoices':[],'payments':[]
 };
 void main(){
- testWidgets('enabled corporate account opens issued invoice QR automatically',(tester) async{
+ testWidgets('enabled corporate account opens issued invoice QR after confirmation',(tester) async{
   final requests=<String>[];
   // Pixel PNG used only as an image-decoder fixture; never a merchant QR.
   const pixel='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC';
@@ -30,19 +30,23 @@ void main(){
   addTearDown(client.close);
   await tester.pumpWidget(MaterialApp(home:OwnerSubscriptionPage(apiBase:'http://qa.test',bearerToken:'test',client:client)));
   await tester.pumpAndSettle();
+  expect(requests.where((r)=>r.contains('/direct-order/')),isEmpty);
+  await tester.tap(find.text('Continue payment'));await tester.pumpAndSettle();
+  await tester.tap(find.text('Pay now'));await tester.pumpAndSettle();
   await tester.scrollUntilVisible(find.text('Scan and pay ₹29.00'),120,scrollable:find.byType(Scrollable).first);
   expect(find.text('Scan and pay ₹29.00'),findsOneWidget);
   expect(requests,contains('POST /api/owner-subscriptions/me/direct-order/qa-invoice'));
   expect(requests.where((r)=>r.contains('/me/invoice/')),isEmpty);
  });
 
- testWidgets('zero residents retain advertised rate and no payment action',(tester) async{
+ testWidgets('zero residents show no amount due or payment action',(tester) async{
   final client=MockClient((_) async=>http.Response(jsonEncode(fixture(0)),200));
   addTearDown(client.close);
   await tester.pumpWidget(MaterialApp(home:OwnerSubscriptionPage(apiBase:'http://qa.test',bearerToken:'test',client:client)));
   await tester.pumpAndSettle();
-  expect(find.text('₹29.00 / person'),findsOneWidget);
-  expect(find.text('Starting rate. No billable people; nothing to pay right now.'),findsOneWidget);
+  expect(find.text('₹29.00 / person'),findsNothing);
+  expect(find.text('Active billable residents'),findsOneWidget);
+  expect(find.text('0'),findsOneWidget);
   expect(find.text('Continue to payment'),findsNothing);
   expect(tester.takeException(),isNull);
  });
@@ -52,10 +56,11 @@ void main(){
   addTearDown(client.close);
   await tester.pumpWidget(MaterialApp(home:OwnerSubscriptionPage(apiBase:'http://qa.test',bearerToken:'test',client:client)));
   await tester.pumpAndSettle();
-  await tester.scrollUntilVisible(find.widgetWithText(FilledButton,'Continue'),150,scrollable:find.byType(Scrollable).first);
-  await tester.ensureVisible(find.widgetWithText(FilledButton,'Continue'));
+  await tester.tap(find.text('Renew subscription'));await tester.pumpAndSettle();
+  await tester.scrollUntilVisible(find.widgetWithText(FilledButton,'Add invoice details'),150,scrollable:find.byType(Scrollable).first);
+  await tester.ensureVisible(find.widgetWithText(FilledButton,'Add invoice details'));
   await tester.pumpAndSettle();
-  await tester.tap(find.widgetWithText(FilledButton,'Continue'));
+  await tester.tap(find.widgetWithText(FilledButton,'Add invoice details'));
   await tester.pumpAndSettle();
   await tester.tap(find.widgetWithText(FilledButton,'Save'));
   await tester.pumpAndSettle();

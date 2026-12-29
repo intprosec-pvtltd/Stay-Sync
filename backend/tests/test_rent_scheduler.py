@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from datetime import date
 from types import SimpleNamespace
 
 import main
@@ -40,6 +41,7 @@ def test_scheduler_entitlement_and_failure_isolation(monkeypatch):
         'current_rent_period',
         lambda: '2027-02'
     )
+    monkeypatch.setattr(rent_scheduler,'billing_today',lambda:date(2027,2,14))
 
     monkeypatch.setattr(
         rent_scheduler,

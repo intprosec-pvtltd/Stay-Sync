@@ -17,10 +17,12 @@ router = APIRouter(tags=['Account erasure'])
 _SAFE_ROWS = {'platform_user_access', 'platform_resident_assignments',
               'platform_billing_exclusions', 'staysync_push_devices', 'staysync_verified_phones', 'staysync_phone_reset_grants', 'staysync_copilot_threads'}
 # These documents store account-local preferences/metadata, not content history.
-_SAFE_DOCUMENT_KINDS = {'profile', 'onboarding', 'resident_meta', 'security', 'staff_meta', 'app_feedback', 'legal_acceptance'}
+_SAFE_DOCUMENT_KINDS = {'profile', 'onboarding', 'resident_meta', 'security', 'staff_meta', 'app_feedback', 'legal_acceptance', 'home_tour'}
 
 class EraseConfirm(BaseModel):
-    confirm_email: str
+    confirm_email: str = ""
+    confirm_phone: str | None = None
+    confirm_resident_name: str | None = None
 
 
 def review(session: Session, target: User):
@@ -272,8 +274,20 @@ def owner_delete(resident_id: int, data: EraseConfirm, u: User = Depends(current
                                          User.role == 'resident').with_for_update())
     if not target:
         raise HTTPException(404, 'Resident not found')
+    confirmation=data.confirm_email
+    if data.confirm_phone is not None:
+        from phone_auth import login_number
+        phone=login_number(s,target)
+        if not phone or data.confirm_phone.strip()!=phone:
+            raise HTTPException(400,'Resident mobile number does not match.')
+        confirmation=target.email
+    elif data.confirm_resident_name is not None:
+        from phone_auth import login_number
+        if login_number(s,target) or data.confirm_resident_name.strip()!=target.name.strip():
+            raise HTTPException(400,'Resident name confirmation does not match or mobile confirmation is required.')
+        confirmation=target.email
     owner_audit(s, u, 'permanent_resident_deletion', {'resident_id': target.id})
     blockers, _, _ = review(s, target)
     if blockers:
-        return remove_linked_resident(s, target, data.confirm_email)
-    return erase(s, target, data.confirm_email)
+        return remove_linked_resident(s, target, confirmation)
+    return erase(s, target, confirmation)

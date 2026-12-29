@@ -87,7 +87,8 @@ def test_meal_poll_voting_scopes_and_notification_hide(monkeypatch):
     assert n['id'] not in [q['id'] for q in req('GET','/v3/state',resident)['notifications']]
     assert n['id'] in [q['id'] for q in req('GET','/v3/state',resident2)['notifications']]
     second=req('POST',root,owner,{**payload,'meal':'lunch','closes_at':'11:00'},201)
-    assert any(q['entity_id']==second['id'] and q['destination']=='mealPolls' for q in req('GET','/v3/state',resident)['notifications'])
+    updated=[q for q in req('GET','/v3/state',resident)['notifications'] if q['destination']=='mealPolls']
+    assert len(updated)==1 and updated[0]['id']==n['id'] and updated[0]['entity_id']==second['id']
     # A property delete removes its polls, and cannot leak them via an old ID.
     req('DELETE',f'/v3/entities/property/{pid}',owner)
     req('POST',endpoint+'/close',owner,expected=404)
