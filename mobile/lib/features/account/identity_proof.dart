@@ -83,7 +83,7 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
       String name;
       Uint8List bytes;
       if(source=='document'){
-        final result=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['pdf','jpg','jpeg','png'],withData:true);
+        final result=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:photo?['jpg','jpeg','png']:['pdf','jpg','jpeg','png'],withData:true);
         if(result==null)return;
         final file=result.files.single;
         if(file.bytes==null)throw Exception('Unable to read file');
@@ -384,11 +384,23 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
         const Text('Ready to submit',style:TextStyle(color:green)),
       ]else Text(photo?'Take a clear face photo or select one.':'Photograph your ID or upload a PDF.'),
       const SizedBox(height:8),
-      Wrap(spacing:8,runSpacing:8,children:[
-        OutlinedButton.icon(onPressed:uploading?null:()=>chooseProof(photo,'camera'),icon:const Icon(Icons.camera_alt_outlined),label:Text(selected==null?'Camera':'Retake')),
-        OutlinedButton.icon(onPressed:uploading?null:()=>chooseProof(photo,'gallery'),icon:const Icon(Icons.photo_library_outlined),label:const Text('Gallery')),
-        if(!photo)OutlinedButton.icon(onPressed:uploading?null:()=>chooseProof(false,'document'),icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('PDF / file')),
-      ]),
+      OutlinedButton.icon(
+        onPressed:uploading?null:() async {
+          final source=await showModalBottomSheet<String>(
+            context:context,
+            useSafeArea:true,
+            showDragHandle:true,
+            builder:(ctx)=>SafeArea(child:Wrap(children:[
+              ListTile(leading:const Icon(Icons.camera_alt_outlined),title:const Text('Camera'),onTap:()=>Navigator.pop(ctx,'camera')),
+              ListTile(leading:const Icon(Icons.photo_library_outlined),title:const Text('Gallery'),onTap:()=>Navigator.pop(ctx,'gallery')),
+              ListTile(leading:const Icon(Icons.folder_open_outlined),title:Text(photo?'Image file':'Document'),onTap:()=>Navigator.pop(ctx,'document')),
+            ])),
+          );
+          if(source!=null&&mounted)await chooseProof(photo,source);
+        },
+        icon:const Icon(Icons.add_circle_outline),
+        label:Text(selected==null?(photo?'Upload photo':'Upload document'):'Replace file'),
+      ),
       if(!photo)const Text('Use masked Aadhaar or another accepted ID. Never upload unmasked Aadhaar.',style:TextStyle(fontSize:12)),
     ]));
   }

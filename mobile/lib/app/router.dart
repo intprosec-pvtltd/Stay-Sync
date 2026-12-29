@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../features/dashboard/copilot_page.dart';
 import '../features/management/property_reviews.dart';
 import '../features/management/short_stay.dart';
@@ -207,6 +208,7 @@ Future<void> openNotification(BuildContext context,int alertId) async {
       if(invoice!=null)app.selectPeriod('${invoice['period']}');
     }
     await app.api.request('/v3/read/alert/$alertId',method:'POST');
+    try{await app.refreshNotifications();}catch(_){/* Opening the record still works if inbox refresh fails. */}
     if(!context.mounted||!app.signedIn||app.profile['id']!=accountId)return;
     await openPage(context,route,id:id,args:{
       if(propertyId!=null)'property_id':propertyId,
@@ -226,19 +228,48 @@ class AppShell extends StatefulWidget {
 } class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   bool _permissionChecked = false;
   bool _permissionDialog = false;
+  Timer? _inboxTimer;
+  bool _inboxRefreshing=false,_inboxAgain=false;
   @override void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     StaySyncPush.opened.addListener(_openNotification);
-    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) { _checkPermission(); _openNotification(); } });
+    StaySyncPush.received.addListener(_refreshInbox);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if(!mounted)return;
+      if(AppScope.read(context).api.token!=null){
+        _inboxTimer=Timer.periodic(const Duration(seconds:15),(_)=>_refreshInbox());
+        _refreshInbox();
+      }
+      _checkPermission();_openNotification();
+    });
   }
   @override void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     StaySyncPush.opened.removeListener(_openNotification);
+    StaySyncPush.received.removeListener(_refreshInbox);
+    _inboxTimer?.cancel();
     super.dispose();
   }
   @override void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) StaySyncPush.checkPermission();
+    if (state == AppLifecycleState.resumed) {StaySyncPush.checkPermission();_refreshInbox();}
+  }
+  void _refreshInbox() {
+    if(!mounted||WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed)return;
+    final app=AppScope.read(context);
+    if(!app.signedIn||app.api.token==null)return;
+    if(_inboxRefreshing){_inboxAgain=true;return;}
+    unawaited(_readInbox(app));
+  }
+  Future<void> _readInbox(AppController app) async {
+    _inboxRefreshing=true;
+    try{
+      await app.refreshNotifications();
+    }catch(_){/* Keep the last verified inbox and retry on the next tick. */}
+    finally{
+      _inboxRefreshing=false;
+      if(_inboxAgain){_inboxAgain=false;_refreshInbox();}
+    }
   }
   void _openNotification() {
     if (!mounted || StaySyncPush.opened.value == null) return;

@@ -1,4 +1,5 @@
-import 'dart:async';
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../app/controller.dart';
@@ -56,11 +57,9 @@ class ComplaintsPage extends StatefulWidget {
           Row(children:[const Icon(Icons.person_outline,size:16),const SizedBox(width:6),
             Expanded(child:Text("${r['resident_name']??'Resident unavailable'} · ${complaintLocation(r)}",
               style:const TextStyle(fontSize:12,fontWeight:FontWeight.w600)))]),
-        ],
-        const SizedBox(height:10),
-        Text('${r['priority']??'Medium'} priority',
-        style:const TextStyle(fontSize:10,
-        fontWeight:FontWeight.w700))
+          const SizedBox(height:10),
+          Text('${r['priority']??'Medium'} priority',style:const TextStyle(fontSize:10,fontWeight:FontWeight.w700)),
+        ]
       ])),
       if(rows.isEmpty)const EmptyState('No complaints in this view.'),
       if(!app.owner&&!app.staff)FilledButton.icon(onPressed:()=>openPage(context,
@@ -78,91 +77,83 @@ class ComplaintsPage extends StatefulWidget {
   final form=GlobalKey<FormState>();
   final title=TextEditingController(),
   description=TextEditingController();
-  String priority='Medium';
-  Map<String,
-  dynamic>? file;
+  Uint8List? attachment;
+  String? attachmentName;
+  int? uploadedId;
   bool busy=false;
   @override void dispose(){
     title.dispose();
     description.dispose();
     super.dispose();
-  }Future<void> attach(ImageSource source)async{
+  }
+  Future<void> chooseAttachment()async{
+    final source=await showModalBottomSheet<String>(context:context,showDragHandle:true,useSafeArea:true,
+      builder:(ctx)=>SafeArea(child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        ListTile(leading:const Icon(Icons.camera_alt_outlined),title:const Text('Camera'),onTap:()=>Navigator.pop(ctx,'camera')),
+        ListTile(leading:const Icon(Icons.photo_library_outlined),title:const Text('Gallery'),onTap:()=>Navigator.pop(ctx,'gallery')),
+        ListTile(leading:const Icon(Icons.description_outlined),title:const Text('Document'),onTap:()=>Navigator.pop(ctx,'document')),
+      ]))));
+    if(source==null||!mounted)return;
     setState(()=>busy=true);
     try{
-      final picked=await ImagePicker().pickImage(source:source,
-      imageQuality:85,
-      maxWidth:1800);
-      if(picked==null||!mounted)return;
-      final result=await AppScope.of(context).api.upload('/v3/files/complaint',
-      picked.name,
-      await picked.readAsBytes(),
-      mimeType(picked.name));
-      if(mounted)setState(()=>file=Map<String,
-      dynamic>.from(result as Map));
-    }catch(e){
-      if(mounted)feedback(context,
-      e);
-    }finally{
-      if(mounted)setState(()=>busy=false);
-    }
-  } @override Widget build(BuildContext context)=>PageBody(title:'Report an issue',
-  
-  children:[
-    Surface(child:Form(key:form,
-    child:Column(children:[
-      TextFormField(controller:title,
-      decoration:const InputDecoration(labelText:'Category / title'),
-      validator:(v)=>(v??'').trim().length<2?'Use at least 2 characters':null),
-      const SizedBox(height:16),
-      TextFormField(controller:description,
-      minLines:4,
-      maxLines:7,
-      decoration:const InputDecoration(labelText:'Description'),
-      validator:(v)=>(v??'').trim().length<5?'Describe the issue in at least 5 characters':null),
-      const SizedBox(height:16),
-      DropdownButtonFormField<String>(isExpanded:true,
-      initialValue:priority,
-      decoration:const InputDecoration(labelText:'Priority'),
-      items:[
-        'Low',
-        'Medium',
-        'High',
-        'Urgent'
-      ].map((v)=>DropdownMenuItem(value:v,
-      child:Text(v))).toList(),
-      onChanged:(v)=>priority=v??'Medium'),
-      const SizedBox(height:15),
-      Wrap(spacing:8,
-      children:[
-        OutlinedButton.icon(onPressed:busy?null:()=>attach(ImageSource.camera),
-        icon:const Icon(Icons.camera_alt_outlined),
-        label:const Text('Camera')),
-        OutlinedButton.icon(onPressed:busy?null:()=>attach(ImageSource.gallery),
-        icon:const Icon(Icons.photo_outlined),
-        label:const Text('Photos'))
+      String name;
+      Uint8List? bytes;
+      if(source=='document'){
+        final result=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['pdf','jpg','jpeg','png','webp'],withData:true);
+        if(result==null)return;
+        final file=result.files.single;
+        name=file.name;bytes=file.bytes;
+      }else{
+        final picked=await ImagePicker().pickImage(source:source=='camera'?ImageSource.camera:ImageSource.gallery,imageQuality:85,maxWidth:1800);
+        if(picked==null)return;
+        name=picked.name;bytes=await picked.readAsBytes();
+      }
+      if(bytes==null||bytes.isEmpty||bytes.length>5*1024*1024)throw Exception('Choose a non-empty file up to 5 MB.');
+      if(!const {'image/jpeg','image/png','image/webp','application/pdf'}.contains(mimeType(name)))throw Exception('Choose a JPG, PNG, WebP or PDF file.');
+      if(mounted)setState((){attachment=bytes;attachmentName=name;uploadedId=null;});
+    }catch(e){if(mounted)feedback(context,e);}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> submit()async{
+    if(busy||!form.currentState!.validate())return;
+    final app=AppScope.read(context);
+    final category=title.text.trim(),details=description.text.trim();
+    setState(()=>busy=true);
+    try{
+      final bytes=attachment,name=attachmentName;
+      if(bytes!=null&&name!=null&&uploadedId==null){
+        final result=await app.api.upload('/v3/files/complaint',name,bytes,mimeType(name));
+        if(!mounted)return;
+        uploadedId=result['id'] as int;
+      }
+      if(!mounted)return;
+      final ok=await perform(context,()=>app.save('complaint',{'category':category,'description':details,'file_id':uploadedId}),success:'Complaint submitted');
+      if(mounted&&ok)Navigator.pop(context);
+    }catch(e){if(mounted)feedback(context,e);}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  @override Widget build(BuildContext context)=>PageBody(title:'Report an issue',children:[
+    Surface(child:Form(key:form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      TextFormField(controller:title,enabled:!busy,maxLength:50,decoration:const InputDecoration(labelText:'Category / title'),
+        validator:(v)=>(v??'').trim().length<2?'Use at least 2 characters':null),
+      const SizedBox(height:12),
+      TextFormField(controller:description,enabled:!busy,minLines:4,maxLines:7,maxLength:2000,decoration:const InputDecoration(labelText:'Description'),
+        validator:(v)=>(v??'').trim().length<5?'Describe the issue in at least 5 characters':null),
+      const SizedBox(height:12),
+      Text('Attachment (optional)',style:Theme.of(context).textTheme.titleSmall),
+      const SizedBox(height:8),
+      if(attachment==null)OutlinedButton.icon(onPressed:busy?null:chooseAttachment,icon:const Icon(Icons.add),label:const Text('Add attachment'))
+      else Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        if(mimeType(attachmentName!)!='application/pdf')
+          ClipRRect(borderRadius:BorderRadius.circular(12),child:Image.memory(attachment!,height:120,fit:BoxFit.contain,errorBuilder:(_,error,stack)=>const Icon(Icons.broken_image_outlined))),
+        ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.attach_file),title:Text(attachmentName!,maxLines:2,overflow:TextOverflow.ellipsis),
+          trailing:IconButton(tooltip:'Remove attachment',onPressed:busy?null:()=>setState((){attachment=null;attachmentName=null;uploadedId=null;}),icon:const Icon(Icons.close))),
+        TextButton.icon(onPressed:busy?null:chooseAttachment,icon:const Icon(Icons.add),label:const Text('Replace attachment')),
       ]),
-      if(file!=null)Text('${file!['name']}'),
+      const SizedBox(height:6),
+      const Text('JPG, PNG, WebP or PDF · Up to 5 MB'),
       const SizedBox(height:18),
-      FilledButton(onPressed:busy?null:()async{
-        if(!form.currentState!.validate())return;
-        setState(()=>busy=true);
-        final ok=await perform(context,
-        ()=>AppScope.of(context).save('complaint',
-        {
-          'category':title.text.trim(),
-          'description':description.text.trim(),
-          'priority':priority,
-          'file_id':file?[
-            'id'
-          ]
-        }),
-        success:'Complaint submitted');
-        if(mounted){
-          setState(()=>busy=false);
-          if(ok)Navigator.pop(context);
-        }
-      },
-      child:Text(busy?'Please wait…':'Submit complaint'))
+      FilledButton(onPressed:busy?null:submit,child:Text(busy?'Please wait…':'Submit complaint')),
     ])))
   ]);
 } class ComplaintDetailPage extends StatefulWidget {
@@ -204,17 +195,16 @@ class ComplaintsPage extends StatefulWidget {
         StatusPill('${t['status']}'),
         const SizedBox(height:14),
         Text('${t['description']}'),
-        const SizedBox(height:12),
-        Text('${t['priority']??'Medium'} priority',
-        style:TextStyle(color:secondaryText(context),
-        fontSize:12)),
+        if(app.owner||app.staff)...[
+          const SizedBox(height:12),Text('${t['priority']??'Medium'} priority',style:TextStyle(color:secondaryText(context),fontSize:12)),
+        ],
         if(t[
           'file_id'
         ]!=null)TextButton.icon(onPressed:()=>openPrivateFile(context,
         t[
           'file_id'
         ]as int),
-        icon:const Icon(Icons.image_outlined),
+        icon:const Icon(Icons.attach_file),
         label:const Text('View attachment'))
       ])),
       if(app.owner||app.staff)Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -544,7 +534,6 @@ class ComplaintsPage extends StatefulWidget {
   @override State<NotificationsPage> createState() => _NotificationsPageState();
 }
 class _NotificationsPageState extends State<NotificationsPage> {
-  Timer? _poller;
   bool _loading = false, _clearing=false;
   final _hidden=<int>{};
   Future<bool> _hide(List<int> ids) async {
@@ -565,22 +554,18 @@ class _NotificationsPageState extends State<NotificationsPage> {
   Future<void> _reload() async {
     if (!mounted || _loading) return;
     _loading = true;
-    try { await AppScope.of(context).refresh(); } catch (_) { /* Pull to refresh can be retried. */ }
+    try { await AppScope.read(context).refreshNotifications(); } catch (_) { /* Pull to refresh can be retried. */ }
     finally { _loading = false; }
   }
-  @override void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_poller == null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _reload(); });
-      _poller = Timer.periodic(const Duration(seconds: 15), (_) => _reload());
-    }
+  @override void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _reload(); });
   }
-  @override void dispose() { _poller?.cancel(); super.dispose(); }
   @override Widget build(BuildContext context){
     final app=AppScope.of(context),
     rows=app.rows('notifications').where((n)=>!_hidden.contains(n['id'])).toList();
     return PageBody(title:'Notifications',
-    refresh:app.refresh,
+    refresh:_reload,
     actions:[
       IconButton(tooltip:'Clear all notifications',onPressed:rows.isEmpty||_clearing?null:()=>_clear(rows.map((n)=>(n['id'] as num).toInt()).toList()),icon:const Icon(Icons.clear_all)),
       IconButton(tooltip:'Mark all read',
@@ -591,7 +576,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
         ]!=true)){
           await app.api.request('/v3/read/alert/${n['id']}',
           method:'POST');
-        }await app.refresh();
+        }await app.refreshNotifications();
       }),
       icon:const Icon(Icons.done_all))
     ],

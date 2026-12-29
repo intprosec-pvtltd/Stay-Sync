@@ -25,6 +25,7 @@ class StaySyncPush {
   static bool get ready => _ready;
   static final status = ValueNotifier<String>('unknown');
   static final opened = ValueNotifier<String?>(null);
+  static final received = ValueNotifier<int>(0);
   static int? openedEntityId, openedAlertId;
   static bool _registering = false;
   static String? _pendingIOSIdentity;
@@ -122,6 +123,7 @@ class StaySyncPush {
       _opened ??= FirebaseMessaging.onMessageOpenedApp.listen(_handleOpen);
       _messages??=FirebaseMessaging.onMessage.listen((msg) async {
         unawaited(_acknowledge(msg));
+        received.value++;
         // iOS presents foreground notifications through its native FCM
         // presentation options. The custom show method is Android-only.
         if (Platform.isIOS) return;

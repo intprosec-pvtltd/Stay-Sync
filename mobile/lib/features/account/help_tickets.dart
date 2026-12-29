@@ -70,6 +70,7 @@ class _HelpTicketsPanelState extends State<HelpTicketsPanel> {
     ]),
     const SizedBox(height:12),
     DropdownButtonFormField<String>(initialValue:filter,decoration:const InputDecoration(labelText:'Filter by status'),items:[for(final s in ['all','open','in_progress','waiting_customer','closed'])DropdownMenuItem(value:s,child:Text(human(s)))],onChanged:(v){if(v!=null)setState(()=>filter=v);}),
+    const SizedBox(height:12),
     if(busy)const LinearProgressIndicator(),if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!,style:TextStyle(color:theme.colorScheme.error))),if(notice!=null)Text(notice!),
     if(!busy&&error==null&&visible.isEmpty)const Surface(child:EmptyState('No tickets in this view. Raise a ticket to contact our support team.')),
     for(final t in visible)Surface(child:ExpansionTile(initiallyExpanded:widget.ticketId==t['id'],key:ValueKey(t['id']),tilePadding:const EdgeInsets.symmetric(horizontal:8),childrenPadding:const EdgeInsets.all(12),title:Text('${t['subject']??t['category']}',style:const TextStyle(fontWeight:FontWeight.w600)),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Wrap(spacing:8,runSpacing:5,crossAxisAlignment:WrapCrossAlignment.center,children:[StatusPill('${t['status']}'),Text(human(t['category']),style:theme.textTheme.bodySmall)]),const SizedBox(height:4),Text(date(t['updated_at']),style:theme.textTheme.bodySmall)]),children:[

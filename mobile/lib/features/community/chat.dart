@@ -489,10 +489,10 @@ class ChatPage extends StatefulWidget {
           child:const Icon(Icons.notifications_none_outlined),
         ),
       ),
-      IconButton(tooltip:'Group information',
+      IconButton(tooltip:'PG members',
       onPressed:()=>openPage(context,
       'groupInfo',args:{'property_id':communityPropertyId}),
-      icon:const Icon(Icons.more_horiz))
+      icon:const Icon(Icons.people_outline))
     ]),
     body:Column(children:[
       if(MediaQuery.viewInsetsOf(context).bottom==0)Material(color:lavender.withValues(alpha:.13),

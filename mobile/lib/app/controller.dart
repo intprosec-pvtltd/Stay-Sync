@@ -12,6 +12,7 @@ class AppController extends ChangeNotifier {
   final SessionManager sessions = SessionManager();
   int _sessionGeneration = 0;
   int _refreshSequence = 0;
+  int _notificationSequence = 0;
   bool _disposed = false;
   bool _signingOut = false;
   @override void notifyListeners() { if (!_disposed) super.notifyListeners(); }
@@ -232,10 +233,21 @@ class AppController extends ChangeNotifier {
       }
     } catch(_) {} finally {_renewing=false;}
   }
+  // Lightweight, account-scoped inbox updates; no dashboard reload on a push.
+  Future<void> refreshNotifications() async {
+    if (_disposed || _signingOut || !signedIn) return;
+    final generation=_sessionGeneration, sequence=++_notificationSequence;
+    final result=await api.request('/v3/notifications');
+    if (_disposed || _signingOut || generation!=_sessionGeneration || sequence!=_notificationSequence ||
+        result is! Map || result['notifications'] is! List) return;
+    data={...data,'notifications':result['notifications']};
+    notifyListeners();
+  }
   Future<void> refresh({Map? expectedUser, dynamic expectedTenant}) async {
     if (_disposed || _signingOut) return;
     final generation = _sessionGeneration;
     final sequence = ++_refreshSequence;
+    final notificationSequence=++_notificationSequence;
     final previous=profile;
     final result=await api.request('/v3/state');
     if (_disposed || _signingOut || generation != _sessionGeneration || sequence != _refreshSequence) return;
@@ -257,7 +269,11 @@ class AppController extends ChangeNotifier {
       nextTrial = null;
     }
     if (_disposed || _signingOut || generation != _sessionGeneration || sequence != _refreshSequence) return;
-    data=Map<String,dynamic>.from(result);
+    final nextData=Map<String,dynamic>.from(result);
+    if(notificationSequence!=_notificationSequence&&data.containsKey('notifications')){
+      nextData['notifications']=data['notifications'];
+    }
+    data=nextData;
     if(propertyId!=null && (find('properties',propertyId)==null || find('properties',propertyId)?['archived']==true))propertyId=null;
     trial=nextTrial;
     error=null;

@@ -138,6 +138,47 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
    ]
   ]));
  }
+ String rateLabel(dynamic paise)=>paise is num && paise%100==0?'₹${(paise/100).toStringAsFixed(0)}':money(paise);
+ Widget _residentPricing(List plans, dynamic plan, dynamic ownerRate) {
+  final theme=Theme.of(context),colors=theme.colorScheme;
+  return card(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    Text('Resident pricing',style:theme.textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w800)),
+    Text('Per resident / month',style:theme.textTheme.bodySmall),
+    const SizedBox(height:14),
+    LayoutBuilder(builder:(context,box){
+      final columns=box.maxWidth>=268&&MediaQuery.textScalerOf(context).scale(14)<=19?2:1;
+      final width=(box.maxWidth-(columns-1)*10)/columns;
+      return Wrap(spacing:10,runSpacing:10,children:[
+        for(final p in plans)Builder(builder:(_){
+          final active=plan!=null&&p['id']==plan['id'];
+          return SizedBox(width:width,child:Container(
+            key:ValueKey('resident-tier-${p['id']}'),
+            padding:const EdgeInsets.all(12),
+            constraints:const BoxConstraints(minHeight:112),
+            decoration:BoxDecoration(
+              color:active?colors.primaryContainer:colors.surfaceContainerLow,
+              borderRadius:BorderRadius.circular(16),
+              border:Border.all(color:active?colors.primary:colors.outlineVariant,width:active?1.5:1),
+            ),
+            child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text(p['max_residents']==null?"${p['min_residents']}+ residents":"${p['min_residents']}–${p['max_residents']} residents",
+                style:theme.textTheme.labelLarge?.copyWith(color:active?colors.onPrimaryContainer:colors.onSurface)),
+              const SizedBox(height:6),
+              Text(p['rate_cents']==null?'Custom':rateLabel(p['rate_cents']),style:theme.textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800,color:active?colors.onPrimaryContainer:colors.onSurface)),
+              if(active)...[const SizedBox(height:6),Text('Your tier',style:theme.textTheme.labelSmall?.copyWith(color:colors.onPrimaryContainer,fontWeight:FontWeight.w700))],
+            ]),
+          ));
+        }),
+      ]);
+    }),
+    if(ownerRate is num)...[
+      const SizedBox(height:12),
+      Container(padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:colors.surfaceContainerLow,borderRadius:BorderRadius.circular(12)),
+        child:Row(children:[Icon(Icons.person_outline,color:colors.primary,size:20),const SizedBox(width:8),const Expanded(child:Text('Per active owner / month')),Text(rateLabel(ownerRate),style:theme.textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800))])),
+    ],
+  ]));
+ }
+
  Widget _iosSubscriptionStatus(BuildContext context) {
   final d=data;
   final entitlement=d?['entitlement'] as Map?;
@@ -196,7 +237,7 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
   final count=(d?['billable_users'] as num?)?.toInt()??0,residents=(d?['billable_residents'] as num?)?.toInt()??0;
   final entitlement=d?['entitlement'] as Map?,state=entitlement?['status'];
   final legacy=d?['legacy_invoice'] as Map?;
-  final tierCount=residents==0&&count>0?1:residents;
+  final tierCount=residents;
   final selected=plans.where((p)=>tierCount>=(p['min_residents'] as int)&&(p['max_residents']==null||tierCount<=(p['max_residents'] as int))).toList();
   final plan=selected.isEmpty?null:selected.first;
   final currentPeriod='${d?['current_period']??''}';
@@ -204,7 +245,7 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
   final paidResidents=paidRows.isEmpty?null:paidRows.first['residents'] as num?;
   final paidCount=paidResidents==0?1:paidResidents;
   final currentTiers=paidCount==null?[]:plans.where((p)=>paidCount>=(p['min_residents'] as int)&&(p['max_residents']==null||paidCount<=(p['max_residents'] as int))).toList();
-  final currentPlan=state=='paid'&&currentTiers.isNotEmpty?currentTiers.first:plan;
+  final currentPlan=state=='paid'&&paidRows.isNotEmpty&&paidRows.first['tax_snapshot']?['pricing_policy']!='resident_volume_6042'?null:state=='paid'&&currentTiers.isNotEmpty?currentTiers.first:plan;
   final pending=payments.any((p)=>p['status']=='pending');
   final due=invoices.where((i)=>i['status']=='unpaid').toList();
   final period=d?['renewal_period']??d?['current_period'];
@@ -236,6 +277,7 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
         if(state=='pending')const SizedBox(height:12),
         if(state=='pending')OutlinedButton(onPressed:busy?null:startTrial,child:Text('Start ${entitlement?['trial_days']??15}-day free trial')),
       ])),
+      if(plans.isNotEmpty)_residentPricing(plans,plan,d['estimate']?['owner_rate_cents']??d['pricing']?['owner_rate_cents']),
       Text('Billing history',style:theme.textTheme.titleLarge),const SizedBox(height:10),
       if(invoices.isEmpty&&legacy==null)card(const Text('No invoices yet.')),
       if(legacy!=null)card(Text("${legacy['period']} · ${money(legacy['amount_cents'])} · ${status(legacy['status'])}")),

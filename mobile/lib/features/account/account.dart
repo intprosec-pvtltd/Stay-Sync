@@ -367,15 +367,14 @@ class _AccommodationInfo extends StatelessWidget {
     const SizedBox(height:4),
     Text(value,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w700))
   ]);
-} class HelpPage extends StatelessWidget {
+} class HelpPage extends StatefulWidget {
   const HelpPage({super.key,this.ticketId});
   final String? ticketId;
-  @override Widget build(BuildContext context)=>PageBody(title:'Help & support',
-  children:[
-    HelpTicketsPanel(ticketId:ticketId),
-    if(const {'owner','resident','manager','staff'}.contains(AppScope.of(context).profile['role'])) ...[const SectionTitle('Need technical access?'),FeatureTile(title:'Account Assistance',subtitle:'Generate a temporary code for an authorized support engineer',icon:Icons.security_outlined,onTap:()=>openPage(context,'supportAccess'))],
-    const SectionTitle('Frequently asked questions'),
-    for(final row in [
+  @override State<HelpPage> createState()=>_HelpPageState();
+}
+class _HelpPageState extends State<HelpPage> {
+  int? _openFaq;
+  static const _faqs=[
       ('How do I pay rent?',
       'Pay your PG owner using the displayed UPI or bank details. Then upload payment proof in My rent. The owner checks the bank credit and approves it.'),
       ('How do I report an issue?',
@@ -384,18 +383,30 @@ class _AccommodationInfo extends StatelessWidget {
       'Use Forgot password on sign-in. Use your verified mobile number and SMS code. If SMS recovery is unavailable, contact your PG owner or platform support.'),
       ('Who can see my messages?',
       'Community messages are restricted by the server to members of your PG. Delete for me hides a message from your account. Unsend is available to the sender within 15 minutes.')
-    ])Surface(child:ExpansionTile(tilePadding:EdgeInsets.zero,
-    title:Text(row.$1,
-    style:const TextStyle(fontSize:13,
-    fontWeight:FontWeight.w800)),
+    ];
+  @override Widget build(BuildContext context)=>PageBody(title:'Help & support',
     children:[
-      Padding(padding:const EdgeInsets.symmetric(vertical:12),
-      child:Text(row.$2,
-      style:TextStyle(color:secondaryText(context),
-      fontSize:12,
-      height:1.6)))
-    ]))
-  ]);
+      HelpTicketsPanel(ticketId:widget.ticketId),
+      if(const {'owner','resident','manager','staff'}.contains(AppScope.of(context).profile['role'])) ...[const SectionTitle('Need technical access?'),FeatureTile(title:'Account Assistance',subtitle:'Generate a temporary code for an authorized support engineer',icon:Icons.security_outlined,onTap:()=>openPage(context,'supportAccess'))],
+      const SectionTitle('Frequently asked questions'),
+      for(var i=0;i<_faqs.length;i++)_faqCard(context,i),
+    ]);
+  Widget _faqCard(BuildContext context,int index){
+    final (question,answer)=_faqs[index];
+    final expanded=_openFaq==index;
+    return Surface(key:ValueKey('faq-$index'),child:Column(
+      crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Semantics(expanded:expanded,child:ListTile(
+          contentPadding:EdgeInsets.zero,
+          title:Text(question,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w800)),
+          trailing:Icon(expanded?Icons.expand_less:Icons.expand_more),
+          onTap:()=>setState(()=>_openFaq=expanded?null:index),
+        )),
+        AnimatedSize(duration:const Duration(milliseconds:200),alignment:Alignment.topCenter,
+          child:expanded?Padding(padding:const EdgeInsets.symmetric(vertical:12),
+            child:Text(answer,style:TextStyle(color:secondaryText(context),fontSize:12,height:1.6))):const SizedBox.shrink()),
+      ]));
+  }
 } class LegalPage extends StatelessWidget {
   const LegalPage({
     super.key
