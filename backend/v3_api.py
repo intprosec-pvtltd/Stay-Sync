@@ -100,10 +100,42 @@ def visible_property(s,u,pid):
 def visible_alert(s,u,a):
  md=meta(s,u.tenant_id,'alert_meta',a.id)
  return md.get('property_id') is None or visible_property(s,u,md['property_id'])
-def alert_access(s,u,a):
- return (a.tenant_id==u.tenant_id and (a.user_id is None or a.user_id==u.id)
-         and (a.audience=='all' or a.audience==u.role or a.audience=='owners' and u.role in ('owner','manager'))
-         and visible_alert(s,u,a) and (a.user_id==u.id or int(meta(s,u.tenant_id,'alert_meta',a.id).get('created_by',-1))!=u.id))
+def alert_access(s,u,a,md=None):
+ if a.tenant_id!=u.tenant_id or (a.user_id is not None and a.user_id!=u.id):return False
+ if not (a.audience=='all' or a.audience==u.role or a.audience=='owners' and u.role in ('owner','manager')):return False
+ md=meta(s,u.tenant_id,'alert_meta',a.id) if md is None else md
+ if 'recipient_ids' in md and u.id not in md['recipient_ids']:return False
+ return (md.get('property_id') is None or visible_property(s,u,md['property_id'])) and (a.user_id==u.id or int(md.get('created_by',-1))!=u.id)
+
+def notification_rows(s,u):
+ """Last 200 visible notifications, not the last 200 alerts for the whole tenant."""
+ read=set(meta(s,u.tenant_id,'alert_read',u.id).get('ids',[]))
+ audience=['all',u.role]+(['owners'] if u.role in ('owner','manager') else [])
+ q=select(Alert).where(Alert.tenant_id==u.tenant_id,
+     (Alert.user_id.is_(None))|(Alert.user_id==u.id),Alert.audience.in_(audience))
+ result=[];before=None
+ while len(result)<200:
+  page=s.scalars((q if before is None else q.where(Alert.id<before)).order_by(Alert.id.desc()).limit(200)).all()
+  if not page:break
+  ids=[str(a.id) for a in page]
+  metadata={d.key:d.payload for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,
+      Document.kind=='alert_meta',Document.key.in_(ids)))}
+  hidden={d.key:d.payload.get('alert_created_at') for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,
+      Document.kind=='alert_hidden',Document.key.in_([f'{u.id}:{i}' for i in ids])))}
+  for a in page:
+   md=metadata.get(str(a.id),{})
+   if md.get('superseded') or hidden.get(f'{u.id}:{a.id}')==a.created_at or not alert_access(s,u,a,md):continue
+   result.append(dict(id=a.id,title=a.title,body=a.body,destination=a.destination,
+       entity_id=md.get('entity_id'),property_id=md.get('property_id'),created_at=a.created_at,read=a.id in read))
+   if len(result)==200:break
+  before=page[-1].id
+  if len(page)<200:break
+ return result
+
+@router.get('/notifications')
+def notifications(u:User=Depends(current),s:Session=Depends(db)):
+ role(u,'owner','manager','resident','staff')
+ return {'notifications':notification_rows(s,u)}
 
 def safe_file(s,u,fid,purpose):
  if not fid:return
@@ -212,7 +244,7 @@ def register(data:Registration,s:Session=Depends(db)):
 
 class OwnerResidentInvite(BaseModel):
  name:str=Field(min_length=2,max_length=120)
- email:str=""
+ email:str|None=None
  phone:str=Field(default='',max_length=20)
  room:str=Field(default='',max_length=30)
  property_id:int=0
@@ -280,19 +312,11 @@ def issue_temporary_access(s,u,resident):
 def invite_resident(data:OwnerResidentInvite,u:User=Depends(current),s:Session=Depends(db)):
  role(u,'owner')
  # Internal non-deliverable unique identifier; never used for SMS login.
- mail=safe_email(data.email) if data.email.strip() else f'resident-{uuid.uuid4().hex}@staysync.invalid'
- if not data.email.strip() and not data.phone.strip():raise HTTPException(422,'Resident mobile number is required.')
+ mail=safe_email(data.email) if (data.email or "").strip() else f'resident-{uuid.uuid4().hex}@staysync.invalid'
+ if not (data.email or "").strip() and not data.phone.strip():raise HTTPException(422,'Resident mobile number is required.')
  if s.scalar(select(User).where(User.email==mail)):raise HTTPException(409,'Email is already registered')
  property_exists(s,u,data.property_id,lock=True)
- if data.room.strip():
-  from short_stay import guard_monthly
-  guard_monthly(s,u.tenant_id,data.room.strip())
-  if data.bed:allocation_check(s,u,data.room.strip(),data.bed,data.property_id)
-  else:
-   available=s.scalar(select(Room).where(Room.tenant_id==u.tenant_id,Room.name==data.room.strip()))
-   if not available or meta(s,u.tenant_id,'room_meta',available.id).get('property_id',0)!=data.property_id:raise HTTPException(404,'Room not found in this PG')
- else:
-  if data.bed:raise HTTPException(422,'Select a room before assigning a bed')
+ allocation_check(s,u,data.room.strip(),data.bed,data.property_id)
  resident=User(tenant_id=u.tenant_id,name=data.name.strip(),email=mail,role='resident',room=data.room.strip(),password_hash='')
  s.add(resident);s.flush()
  from phone_auth import assign_login_phone, strict_phone_login, login_number
@@ -507,6 +531,11 @@ def user_rows(s,u,role_name):
  rows=s.scalars(select(User).where(User.tenant_id==u.tenant_id,User.role==role_name)).all()
  phones={b.user_id:b for b in s.scalars(select(VerifiedPhone).where(VerifiedPhone.user_id.in_([r.id for r in rows])))}
  return [dict(id=r.id,name=r.name,email=r.email,room=r.room,photo_revision=photo_revision(s,u.tenant_id,'user',r.id),**meta(s,u.tenant_id,'profile',r.id),**meta(s,u.tenant_id,'resident_meta' if role_name=='resident' else 'staff_meta',r.id),is_active=(bool(s.get(PlatformUserAccess,r.id).is_active) if s.get(PlatformUserAccess,r.id) else True),login_phone=phones[r.id].phone if r.id in phones else '',login_phone_verified=bool(r.id in phones and phones[r.id].verified_at>0)) for r in rows]
+@router.get('/residents')
+def resident_directory(u:User=Depends(current),s:Session=Depends(db)):
+ role(u,'owner','manager')
+ return user_rows(s,u,'resident')
+
 def chat_rows(s,u,property_id=None,focus_id=None):
  from identity_api import DisplayPhoto
  photos=dict(s.execute(select(DisplayPhoto.subject_id,DisplayPhoto.revision).where(DisplayPhoto.tenant_id==u.tenant_id,DisplayPhoto.kind=='user')).all())
@@ -702,9 +731,7 @@ def state(u:User=Depends(current),s:Session=Depends(db)):
  tickets=s.scalars(select(Ticket).where(Ticket.tenant_id==u.tenant_id,*([Ticket.resident_id==u.id] if u.role=='resident' else [Ticket.assigned_to==u.id] if u.role=='staff' else []))).all()
  notices=s.scalars(select(Notice).where(Notice.tenant_id==u.tenant_id).order_by(Notice.id.desc())).all()
  facilities=s.scalars(select(Facility).where(Facility.tenant_id==u.tenant_id).order_by(Facility.id.desc())).all()
- notice_read=meta(s,u.tenant_id,'notice_read',u.id).get('ids',[]);alert_read=meta(s,u.tenant_id,'alert_read',u.id).get('ids',[])
- alerts=s.scalars(select(Alert).where(Alert.tenant_id==u.tenant_id).order_by(Alert.id.desc()).limit(200)).all()
- hidden={d.key:d.payload.get('alert_created_at') for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='alert_hidden',Document.key.in_([f'{u.id}:{a.id}' for a in alerts])))}
+ notice_read=meta(s,u.tenant_id,'notice_read',u.id).get('ids',[])
 
  financial_names = {
   person.id: person.name
@@ -718,7 +745,7 @@ def state(u:User=Depends(current),s:Session=Depends(db)):
  accommodation_property=next((p['name'] for p in property_rows(s,u) if p['id']==resident_property),t.name)
  from identity_api import identity_progress
  identity_onboarding=identity_progress(s,u) if u.role=='resident' else None
- return {'files':[{'id':f.id,'filename':f.filename,'mime':f.mime} for f in s.scalars(select(PrivateFile).where(PrivateFile.tenant_id==u.tenant_id)) if f.author_id==u.id or is_owner or u.role=='staff' and any(meta(s,u.tenant_id,'ticket_meta',t.id).get('file_id')==f.id for t in tickets)],'profile':profile_out(s,u),'properties':property_rows(s,u) if is_owner else [],'rooms':[dict(id=r.id,name=r.name,beds=r.beds,**meta(s,u.tenant_id,'room_meta',r.id)) for r in s.scalars(select(Room).where(Room.tenant_id==u.tenant_id))] if is_owner else [],'residents':user_rows(s,u,'resident') if is_owner else [],'staff':user_rows(s,u,'staff') if is_owner else [],'invoices':[dict(invoice_out(i),resident_name=financial_names.get(i.resident_id,'Former resident')) for i in inv],'payments':[dict(id=p.id,invoice_id=p.invoice_id,resident_id=p.resident_id,resident_name=financial_names.get(p.resident_id,'Former resident'),amount=str(p.amount),reference=p.reference,status=p.status,created_at=iso(p.created_at),**payment_risk_out(s,u.tenant_id,p)) for p in pay],'complaints':[complaint_out(s,u,t) for t in tickets],'notices':[dict(id=n.id,title=n.title,body=n.body,category=n.category,status=n.status,read=n.id in notice_read,created_at=iso(n.created_at),**meta(s,u.tenant_id,'notice_meta',n.id)) for n in notices if visible_property(s,u,meta(s,u.tenant_id,'notice_meta',n.id).get('property_id',0))],'facilities':[dict(id=f.id,title=f.title,details=f.details,category=f.category,status=f.status,**meta(s,u.tenant_id,'facility_meta',f.id)) for f in facilities if visible_property(s,u,meta(s,u.tenant_id,'facility_meta',f.id).get('property_id',0))],'expenses':[dict(id=e.id,period=e.period,description=e.description,category=e.category,amount=str(e.amount),**meta(s,u.tenant_id,'expense_meta',e.id)) for e in s.scalars(select(Expense).where(Expense.tenant_id==u.tenant_id))] if is_owner else [],'bookings':[dict(d.payload,id=int(d.key)) for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='booking'))] if is_owner else [],'meals':meal_rows(s,u),'messages':chat_rows(s,u) if u.role!='staff' else [],'members':[],'identity_onboarding':identity_onboarding,'notifications':[dict(id=a.id,title=a.title,body=a.body,destination=a.destination,entity_id=meta(s,u.tenant_id,'alert_meta',a.id).get('entity_id'),property_id=meta(s,u.tenant_id,'alert_meta',a.id).get('property_id'),created_at=a.created_at,read=a.id in alert_read) for a in alerts if alert_access(s,u,a) and hidden.get(f'{u.id}:{a.id}')!=a.created_at],'payment_methods':payment_destination(s,u,resident_property) if u.role=='resident' else next((payment_destination(s,u,int(p['id'])) for p in property_rows(s,u) if not p.get('archived')), {}),'property_payment_methods':[payment_destination(s,u,int(p['id'])) for p in property_rows(s,u) if p.get('archived')!=True] if is_owner else [],'accommodation':{'property':accommodation_property,'room':u.room,**meta(s,u.tenant_id,'resident_meta',u.id)}}
+ return {'files':[{'id':f.id,'filename':f.filename,'mime':f.mime} for f in s.scalars(select(PrivateFile).where(PrivateFile.tenant_id==u.tenant_id)) if f.author_id==u.id or is_owner or u.role=='staff' and any(meta(s,u.tenant_id,'ticket_meta',t.id).get('file_id')==f.id for t in tickets)],'profile':profile_out(s,u),'properties':property_rows(s,u) if is_owner else [],'rooms':[dict(id=r.id,name=r.name,beds=r.beds,**meta(s,u.tenant_id,'room_meta',r.id)) for r in s.scalars(select(Room).where(Room.tenant_id==u.tenant_id))] if is_owner else [],'residents':user_rows(s,u,'resident') if is_owner else [],'staff':user_rows(s,u,'staff') if is_owner else [],'invoices':[dict(invoice_out(i),resident_name=financial_names.get(i.resident_id,'Former resident')) for i in inv],'payments':[dict(id=p.id,invoice_id=p.invoice_id,resident_id=p.resident_id,resident_name=financial_names.get(p.resident_id,'Former resident'),amount=str(p.amount),reference=p.reference,status=p.status,created_at=iso(p.created_at),**payment_risk_out(s,u.tenant_id,p)) for p in pay],'complaints':[complaint_out(s,u,t) for t in tickets],'notices':[dict(id=n.id,title=n.title,body=n.body,category=n.category,status=n.status,read=n.id in notice_read,created_at=iso(n.created_at),**meta(s,u.tenant_id,'notice_meta',n.id)) for n in notices if visible_property(s,u,meta(s,u.tenant_id,'notice_meta',n.id).get('property_id',0))],'facilities':[dict(id=f.id,title=f.title,details=f.details,category=f.category,status=f.status,**meta(s,u.tenant_id,'facility_meta',f.id)) for f in facilities if visible_property(s,u,meta(s,u.tenant_id,'facility_meta',f.id).get('property_id',0))],'expenses':[dict(id=e.id,period=e.period,description=e.description,category=e.category,amount=str(e.amount),**meta(s,u.tenant_id,'expense_meta',e.id)) for e in s.scalars(select(Expense).where(Expense.tenant_id==u.tenant_id))] if is_owner else [],'bookings':[dict(d.payload,id=int(d.key)) for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='booking'))] if is_owner else [],'meals':meal_rows(s,u),'messages':chat_rows(s,u) if u.role!='staff' else [],'members':[],'identity_onboarding':identity_onboarding,'notifications':notification_rows(s,u),'payment_methods':payment_destination(s,u,resident_property) if u.role=='resident' else next((payment_destination(s,u,int(p['id'])) for p in property_rows(s,u) if not p.get('archived')), {}),'property_payment_methods':[payment_destination(s,u,int(p['id'])) for p in property_rows(s,u) if p.get('archived')!=True] if is_owner else [],'accommodation':{'property':accommodation_property,'room':u.room,**meta(s,u.tenant_id,'resident_meta',u.id)}}
 
 class PropertyInput(BaseModel):
  name:str=Field(min_length=2,max_length=120)
@@ -792,15 +819,15 @@ def allocation_check(s,u,room_name,bed,property_id,exclude=None):
   if bed:raise HTTPException(422,'Choose a room before assigning a bed')
   return
  from short_stay import guard_monthly
- guard_monthly(s,u.tenant_id,room_name)
+ guard_monthly(s,u.tenant_id,room_name,property_id,exclude=exclude)
  rooms=s.scalars(select(Room).where(Room.tenant_id==u.tenant_id,Room.name==room_name).with_for_update()).all()
  r=next((r for r in rooms if meta(s,u.tenant_id,'room_meta',r.id).get('property_id',0)==property_id),None)
  if not r:raise HTTPException(422,'Choose a room in the selected property')
  users=s.scalars(select(User).where(User.tenant_id==u.tenant_id,User.role=='resident',User.room==room_name)).all()
  occupants=[p for p in users if p.id!=exclude and meta(s,u.tenant_id,'resident_meta',p.id).get('property_id',0)==property_id]
  if len(occupants)>=r.beds:raise HTTPException(409,'Room is full')
- if bed<1 or bed>r.beds:raise HTTPException(422,'Choose a valid bed number')
- if any(meta(s,u.tenant_id,'resident_meta',p.id).get('bed')==bed for p in occupants):raise HTTPException(409,'Bed is already occupied')
+ if bed<0 or bed>r.beds:raise HTTPException(422,'Choose a valid bed number')
+ if bed and any(meta(s,u.tenant_id,'resident_meta',p.id).get('bed')==bed for p in occupants):raise HTTPException(409,'Bed is already occupied')
 
 def allowed_property_floors(count):
  return ['Ground']+[f'Floor {i}' for i in range(1,count+1)]
@@ -944,7 +971,7 @@ def delete_property(identifier:int,u:User=Depends(current),s:Session=Depends(db)
    s.delete(md)
  owner_ids=select(User.id).where(User.tenant_id==tid)
  for grant in s.scalars(select(LinkGrant).where(LinkGrant.owner_id.in_(owner_ids),LinkGrant.property_id==identifier)):s.delete(grant)
- for kind,key in [('property_payment',identifier),('property_joining_code',f'property:{identifier}')]:
+ for kind,key in [('property_payment',identifier),('property_joining_code',f'property:{identifier}'),('short_stay_rates',identifier)]:
   item=doc(s,tid,kind,key)
   if item:s.delete(item)
  photo=display_photo(s,tid,'property',identifier)
@@ -1315,7 +1342,7 @@ async def upload(purpose:str,file:UploadFile=File(...),u:User=Depends(current),s
  if purpose not in ('payment','complaint','owner_qr'):raise HTTPException(404,'Unsupported attachment purpose')
  role(u,'owner') if purpose=='owner_qr' else role(u,'resident')
  mime=file.content_type or '';allowed={'image/png','image/jpeg','image/webp','application/pdf'}
- if purpose in ('complaint','owner_qr'):allowed.remove('application/pdf')
+ if purpose=='owner_qr':allowed.remove('application/pdf')
  if mime not in allowed:raise HTTPException(415,'Unsupported file type')
  data=await file.read(5*1024*1024+1)
  if not data or len(data)>5*1024*1024:raise HTTPException(413,'Use a non-empty file smaller than 5 MB')

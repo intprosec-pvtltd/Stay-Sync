@@ -1,0 +1,50 @@
+{
+  "release": "6023",
+  "base": "StaySync_Manage_Complete_Admin_Payment_Bed_Fix_6022_20261217.zip",
+  "modified": [
+    "backend/tests/test_phone_auth_phase2.py",
+    "backend/trial_api.py",
+    "backend/v3_api.py",
+    "mobile/lib/app/router.dart",
+    "mobile/lib/core/design.dart",
+    "mobile/lib/core/direct_payment_card.dart",
+    "mobile/lib/features/dashboard/dashboard.dart",
+    "mobile/lib/features/finance/finance.dart",
+    "mobile/lib/features/management/entity_form.dart",
+    "mobile/lib/features/management/management.dart",
+    "mobile/lib/features/management/short_stay.dart",
+    "mobile/lib/features/operations/operations.dart",
+    "mobile/lib/main.dart",
+    "web/src/OwnerOperations.jsx",
+    "web/src/owner-contract.mjs",
+    "web/tests/owner-contract.test.mjs"
+  ],
+  "added": [
+    "mobile/lib/features/management/property_onboarding.dart",
+    "mobile/test/property_rent_6023_test.dart",
+    "RESIDENT_PROPERTY_QR_6023_RELEASE.md",
+    "RESIDENT_PROPERTY_QR_6023_MANIFEST.json"
+  ],
+  "deleted": [],
+  "sha256": {
+    "backend/tests/test_phone_auth_phase2.py": "37e10c4958cc46cb1458bdaf1ad23f1f69f8c70583362b0e0aa65e69d6f83db6",
+    "backend/trial_api.py": "bfb3e4dd6ddfe4ce357bed9e5d23ea73b844fd1cc74fbc082022449f16fcf315",
+    "backend/v3_api.py": "38666abbb57080c5a3d7318d2ecbcf441b6d33ffaebf744147c4b9c01fdf7871",
+    "mobile/lib/app/router.dart": "339444c2b401b6bc8fd53281977ef58b5a0ab2ff9fd93cc921807e9588a0cc60",
+    "mobile/lib/core/design.dart": "caf0cbb84253eeade362614269521061f606db334d61a56bf55a4e3965f82c48",
+    "mobile/lib/core/direct_payment_card.dart": "841fba59dd0c8e3c0f135e34e6ac632c680824ef9dd812da219d74b17b239148",
+    "mobile/lib/features/dashboard/dashboard.dart": "fce3e4092e4941a071cf4d01d1dd8376265e13371433aa449e5f9dfbcb59bc56",
+    "mobile/lib/features/finance/finance.dart": "374b17e989d66f9f442ec8a7026de211e6074f995c448b3c4b048d29981dc556",
+    "mobile/lib/features/management/entity_form.dart": "2c3be6f26fc8b28a67e8de8b4358ac9fdc63c7619177c7e8f5f7ecd2032e619c",
+    "mobile/lib/features/management/management.dart": "15c5b966b29c5b670e005011cf7105069dc615d0ce6f614d0d2b36c73028adab",
+    "mobile/lib/features/management/short_stay.dart": "dfcd7d866232d7b3bb0ecb61d7542aa40101458fde1d9ffe4289cee110fe81c4",
+    "mobile/lib/features/operations/operations.dart": "bfd0845a64f65e80d00dace673497f64d72bdf10e2dbd6b810db8ee92a99a954",
+    "mobile/lib/main.dart": "4844ac0c4436e485eeb89ed830adbf530c42ed92a921a732790e668aeb6bece8",
+    "web/src/OwnerOperations.jsx": "486c2fce123b43bf9907742bfe79fab7ed6b32042550cba43d53de7f88c45a07",
+    "web/src/owner-contract.mjs": "048c93258b80deb233ab979a4336267b803e3bbd8e235b859e8fb8346be52f8f",
+    "web/tests/owner-contract.test.mjs": "dc5112e94f3e77000dc0d77c47ca9695bf9018c32c58e11cd242c2885da9afa9",
+    "mobile/lib/features/management/property_onboarding.dart": "989c676e99d0ade3c2e77e4d63bfd0b23bfe2d398ff4c4124386eda4b3bffa53",
+    "mobile/test/property_rent_6023_test.dart": "29be7d539e4f73421bd71e00f8e612b3589fa0426da3046f56770bde551b4352",
+    "RESIDENT_PROPERTY_QR_6023_RELEASE.md": "b72133c4833038b697eb0d92217f8f29e51adfaf16572c57e7dc0a04754bbc3e"
+  }
+}

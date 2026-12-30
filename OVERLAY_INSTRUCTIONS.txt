@@ -1,0 +1,1 @@
+Extract this ZIP over the project root of StaySync_Manage_Latest_20261222_110009.zip (or C:\Stay Sync\Manage), preserving its directory structure. Back up the project first. Keep local signing config and keystore private. Run npm ci and npm run build in web to regenerate dist. Follow OWNER_PROPERTY_UPI_UPDATE_20261222.md.

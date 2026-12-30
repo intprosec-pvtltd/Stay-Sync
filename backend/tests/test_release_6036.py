@@ -49,9 +49,12 @@ def test_meals_one_alert_for_all_three_and_correct_scope(monkeypatch):
     with SessionLocal() as s:
         tenant=s.get(User,oid).tenant_id
         alerts=s.scalars(select(Alert).where(Alert.tenant_id==tenant,Alert.destination=='mealPolls')).all()
-        assert len(alerts)==1
-        assert all(meal in alerts[0].body for meal in ('Breakfast','Lunch','Dinner'))
-        assert meta(s,tenant,'alert_meta',alerts[0].id)['property_id']==pid
+        # Each meal publication owns a distinct delivery ledger; retain one daily summary in the inbox.
+        assert len(alerts)==3
+        current=[a for a in alerts if not meta(s,tenant,'alert_meta',a.id).get('superseded')]
+        assert len(current)==1
+        assert all(meal in current[0].body for meal in ('Breakfast','Lunch','Dinner'))
+        assert meta(s,tenant,'alert_meta',current[0].id)['property_id']==pid
     assert len(req('GET',f'/v3/meal-polls?property_id={pid}&day={day}',owner)['polls'])==3
 
 

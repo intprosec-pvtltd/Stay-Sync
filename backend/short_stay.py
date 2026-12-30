@@ -1,4 +1,4 @@
-"""Opt-in dedicated short-stay rooms; guest credentials never authorize resident APIs."""
+"""Property-priced vacant-bed short stays; legacy room settings remain compatible; guest credentials never authorize resident APIs."""
 import hashlib, hmac, os, secrets, time
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
@@ -9,7 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column, Session, object_session
 from short_stay_capacity import free_beds, quote, extension_charge
 from main import Base, User, Tenant, current, db, role, passwords, _platform_user_enabled
 from v2_api import Room
-from v3_api import meta, property_name, property_rows, audit, alert, safe_email
+from v3_api import meta, put, property_exists, property_name, property_rows, audit, alert, safe_email
 from platform_api import AdminUser, _requires_admin, _audit
 from short_stay_policy import settlement, refund_allowed, temporary_access
 
@@ -125,6 +125,44 @@ class InventoryInput(BaseModel):
     min_nights:int=Field(default=1,ge=1,le=90)
     max_nights:int=Field(default=30,ge=1,le=90)
 
+class PropertyRatesInput(BaseModel):
+    enabled:bool=True
+    nightly:int=Field(gt=0,le=10000000)
+    food_daily:int=Field(default=0,ge=0,le=10000000)
+    deposit:int=Field(default=0,ge=0,le=10000000)
+    min_nights:int=Field(default=1,ge=1,le=90)
+    max_nights:int=Field(default=30,ge=1,le=90)
+
+def room_property(s,r):
+    return int(meta(s,r.tenant_id,'room_meta',r.id).get('property_id',0))
+
+def property_rates(s,tid,pid):
+    return meta(s,tid,'short_stay_rates',pid)
+
+def automatic(s,r):
+    return bool(property_rates(s,r.tenant_id,room_property(s,r)))
+
+def effective_inventory(s,r,*,persist=False):
+    """No room setup is needed. Persist only when a booking needs an inventory
+    row for its existing lifecycle/cleaning operations; GETs never write."""
+    old=s.get(Inventory,r.id)
+    pid=room_property(s,r)
+    rate=property_rates(s,r.tenant_id,pid)
+    if not rate:return old
+    values=dict(room_id=r.id,tenant_id=r.tenant_id,property_id=pid,
+        enabled=bool(rate['enabled']),nightly=rate['nightly'],weekly=rate['nightly']*7,
+        food_daily=rate['food_daily'],deposit=rate['deposit'],capacity=r.beds,
+        min_nights=rate['min_nights'],max_nights=rate['max_nights'],
+        cleaning=bool(old and old.cleaning))
+    if not persist:return Inventory(**values)
+    if old is None:
+        old=Inventory(**values);s.add(old)
+    else:
+        for k,v in values.items():setattr(old,k,v)
+    if not room_sharing(s,r.id):s.add(RoomSharing(room_id=r.id,shared=True,dirty_beds=0))
+    s.flush()
+    return old
+
 class RequestInput(BaseModel):
     room_id:int
     name:str=Field(min_length=2,max_length=120)
@@ -170,22 +208,40 @@ def lock_room(s,rid):
     if not s.execute(update(Room).where(Room.id==rid).values(name=Room.name)).rowcount: fail(404,'Room not found')
     return s.get(Room,rid)
 def dedicated(s,rid):
+    r=s.get(Room,rid)
     i=s.get(Inventory,rid)
-    return bool(i and i.enabled)
-def guard_monthly(s,tenant,name):
+    return bool(r and not automatic(s,r) and i and i.enabled)
+
+def monthly_count(s,r,exclude=None):
+    pid=room_property(s,r)
+    return sum(int(meta(s,r.tenant_id,'resident_meta',u.id).get('property_id',0))==pid
+               for u in s.scalars(select(User).where(User.tenant_id==r.tenant_id,
+                   User.role=='resident',User.room==r.name)) if u.id!=exclude)
+
+def guard_monthly(s,tenant,name,property_id=None,exclude=None,additional=1):
     if not name:return
     for r in s.scalars(select(Room).where(Room.tenant_id==tenant,Room.name==name).order_by(Room.id)):
-        lock_room(s,r.id)
-        if dedicated(s,r.id):fail(409,'Room is dedicated to short stays; disable short stay before monthly allocation')
+        if property_id is not None and room_property(s,r)!=property_id:continue
+        r=lock_room(s,r.id)
+        if dedicated(s,r.id):fail(409,'Room is dedicated to short stays; set a property rate to share vacant beds')
+        i=effective_inventory(s,r)
+        if not i:continue
+        # A monthly allocation has no end date: protect every already confirmed
+        # future reservation, including overdue arrivals and cleaning capacity.
+        end=max([today()+timedelta(days=1)]+[date.fromisoformat(d) for d in s.scalars(
+            select(Booking.departure).where(Booking.room_id==r.id,Booking.status.in_(ACTIVE)))])
+        if free_places(s,i,today(),end,exclude_resident=exclude)<additional:
+            fail(409,'No bed is available without conflicting with an existing short stay')
+
 def guard_room_change(s,rid):
-    lock_room(s,rid)
-    if dedicated(s,rid):fail(409,'Disable short stay before editing this room')
+    r=lock_room(s,rid)
+    i=s.get(Inventory,rid);mode=room_sharing(s,rid)
+    if dedicated(s,rid) or (i and i.cleaning) or (mode and mode.dirty_beds) or s.scalar(
+        select(Booking.id).where(Booking.room_id==rid,Booking.status.in_(ACTIVE)).limit(1)):
+        fail(409,'Finish active reservations and cleaning before changing this room')
+
 def occupied(s,r):
-    # Room identifiers are property-scoped; identical room names in different
-    # properties must not hide one another's availability.
-    pid=int(meta(s,r.tenant_id,'room_meta',r.id).get('property_id',0))
-    return any(int(meta(s,r.tenant_id,'resident_meta',u.id).get('property_id',0))==pid
-               for u in s.scalars(select(User).where(User.tenant_id==r.tenant_id,User.role=='resident',User.room==r.name)))
+    return monthly_count(s,r)>0
 
 def event(s,b,actor,action,detail=''):
     s.add(Event(booking_id=b.id,actor=actor,action=action,detail=detail))
@@ -203,6 +259,8 @@ def span(a,d):
 def room_sharing(s,rid):
     return s.get(RoomSharing,rid)
 def shared_room(s,rid):
+    r=s.get(Room,rid)
+    if r and automatic(s,r):return True
     row=room_sharing(s,rid)
     if row is not None:return bool(row.shared)
     i=s.get(Inventory,rid)
@@ -213,10 +271,12 @@ def shared_room(s,rid):
     return bool(i and i.capacity>1)
 def shared_booking(s,b):
     row=s.get(BookingSharing,b.id);return bool(row and row.shared)
-def free_places(s,i,a,d,ignore=None):
+def free_places(s,i,a,d,ignore=None,exclude_resident=None):
     if i.cleaning:return 0
     mode=room_sharing(s,i.room_id)
     dirty=mode.dirty_beds if mode else 0
+    r=s.get(Room,i.room_id)
+    if r:dirty+=monthly_count(s,r,exclude_resident)
     rows=[]
     for b in s.scalars(select(Booking).where(Booking.room_id==i.room_id,Booking.status.in_(ACTIVE))):
         if b.id==ignore:continue
@@ -252,22 +312,43 @@ def out(b,private=True):
     if private:extra['guest_activated']=bool(b.password_hash)
     return {k:getattr(b,k) for k in keys}|extra|{**settlement(b.status,b.total,b.paid,b.refunded,b.deposit),'overdue':b.status in ('checked_in','checkout_requested') and b.departure<=today().isoformat()}
 
-def inventory_out(i,r,p):
-    s=object_session(i);mode=room_sharing(s,i.room_id)
+def inventory_out(i,r,p,s=None):
+    s=s or object_session(i);mode=room_sharing(s,i.room_id)
     return {k:getattr(i,k) for k in ('room_id','property_id','enabled','nightly','weekly','food_daily','deposit','capacity','min_nights','max_nights','cleaning')}|{'room_name':r.name,'property_name':p,'weekly':min(i.weekly or i.nightly*7,i.nightly*7),'shared':shared_room(s,i.room_id),'dirty_beds':mode.dirty_beds if mode else 0,'cleaning':bool(i.cleaning or (mode and mode.dirty_beds))}
 
 @router.get('/rooms')
 def rooms(u:User=Depends(current),s:Session=Depends(db)):
     role(u,'owner'); result=[]
-    for r in s.scalars(select(Room).where(Room.tenant_id==u.tenant_id)):
-        pid=int(meta(s,u.tenant_id,'room_meta',r.id).get('property_id',0)); i=s.get(Inventory,r.id)
-        result.append({'room_id':r.id,'room_name':r.name,'property_id':pid,'property_name':property_name(s,u,pid),'beds':r.beds,'monthly_occupied':occupied(s,r),'settings':(inventory_out(i,r,property_name(s,u,pid))|{'available_beds_today':free_places(s,i,today(),today()+timedelta(days=1)) if i.enabled and not occupied(s,r) else 0}) if i else None})
-    return {'platform_enabled':enabled(s),'rooms':result}
+    properties=[p for p in property_rows(s,u) if not p.get('archived')]
+    names={p['id']:p['name'] for p in properties}
+    for r in s.scalars(select(Room).where(Room.tenant_id==u.tenant_id).order_by(Room.id)):
+        pid=room_property(s,r)
+        if pid not in names:continue
+        i=effective_inventory(s,r)
+        count=monthly_count(s,r)
+        result.append({'room_id':r.id,'room_name':r.name,'property_id':pid,'property_name':names[pid],
+            'beds':r.beds,'monthly_occupied':bool(count),'monthly_occupied_beds':count,
+            'automatic':automatic(s,r),'settings':(inventory_out(i,r,names[pid],s)|{
+            'available_beds_today':free_places(s,i,today(),today()+timedelta(days=1)) if i.enabled and (automatic(s,r) or not count) else 0}) if i else None})
+    rates=[{'property_id':p['id'],'property_name':p['name'],'settings':property_rates(s,u.tenant_id,p['id']) or None} for p in properties]
+    return {'platform_enabled':enabled(s),'rooms':result,'properties':rates}
+
+@router.put('/properties/{pid}/rates')
+def set_property_rates(pid:int,data:PropertyRatesInput,u:User=Depends(current),s:Session=Depends(db)):
+    role(u,'owner');property_exists(s,u,pid,lock=True)
+    if data.min_nights>data.max_nights:fail(422,'Invalid stay limits')
+    for r in s.scalars(select(Room).where(Room.tenant_id==u.tenant_id).order_by(Room.id)):
+        if room_property(s,r)==pid:lock_room(s,r.id)
+    put(s,u.tenant_id,'short_stay_rates',pid,data.model_dump())
+    audit(s,u,'short_stay_property_rates',{'property_id':pid,'enabled':data.enabled})
+    s.commit()
+    return {'property_id':pid,'settings':data.model_dump()}
 
 @router.put('/rooms/{rid}')
 def configure(rid:int,data:InventoryInput,u:User=Depends(current),s:Session=Depends(db)):
     role(u,'owner');r=lock_room(s,rid)
     if r.tenant_id!=u.tenant_id:fail(404,'Room not found')
+    if automatic(s,r):fail(409,'Edit short-stay rates for this property instead')
     i=s.get(Inventory,rid)
     if data.enabled:
         require_enabled(s)
@@ -292,8 +373,10 @@ def configure(rid:int,data:InventoryInput,u:User=Depends(current),s:Session=Depe
 
 @router.post('/rooms/{rid}/ready')
 def ready(rid:int,u:User=Depends(current),s:Session=Depends(db)):
-    role(u,'owner');r=lock_room(s,rid);i=s.get(Inventory,rid)
-    if not i or r.tenant_id!=u.tenant_id:fail(404,'Room not found')
+    role(u,'owner');r=lock_room(s,rid)
+    if r.tenant_id!=u.tenant_id:fail(404,'Room not found')
+    i=effective_inventory(s,r,persist=True)
+    if not i:fail(404,'Room not found')
     i.cleaning=False
     mode=room_sharing(s,rid)
     if mode:mode.dirty_beds=0
@@ -308,22 +391,24 @@ def discover(arrival:date,departure:date,guests:int=1,food:bool=False,s:Session=
     require_enabled(s)
     if not 1<=guests<=100 or arrival<today() or not 1<=span(arrival,departure)<=90:fail(422,'Invalid search')
     result=[]
-    for i in s.scalars(select(Inventory).where(Inventory.enabled==True,Inventory.capacity>=guests).limit(500)):
-        r=s.get(Room,i.room_id)
-        if not r or occupied(s,r) or not i.min_nights<=span(arrival,departure)<=i.max_nights or not available(s,i,arrival,departure,guests=guests):continue
-        owner=s.scalar(select(User).where(User.tenant_id==i.tenant_id,User.role=='owner').limit(1))
-        if owner and _platform_user_enabled(s,owner.id):
+    for r in s.scalars(select(Room).where(Room.beds>=guests).order_by(Room.id)):
+        i=effective_inventory(s,r)
+        if not i or not i.enabled or not i.min_nights<=span(arrival,departure)<=i.max_nights or not available(s,i,arrival,departure,guests=guests):continue
+        if not automatic(s,r) and occupied(s,r):continue
+        owner=next((u for u in s.scalars(select(User).where(User.tenant_id==r.tenant_id,User.role=='owner')) if _platform_user_enabled(s,u.id)),None)
+        if owner:
             p=next((p for p in property_rows(s,owner) if p['id']==i.property_id and not p.get('archived')),None)
-            if p:result.append(inventory_out(i,r,p['name'])|{'tenant_id':i.tenant_id,'city':p.get('city',''),'address':p.get('address',''),'available_beds':free_places(s,i,arrival,departure),'cleaning':bool(i.cleaning),'booking_mode':'per_bed' if shared_room(s,i.room_id) else 'private_room','total':quote_room(s,i,span(arrival,departure),guests,food)})
+            if p:result.append(inventory_out(i,r,p['name'],s)|{'tenant_id':i.tenant_id,'city':p.get('city',''),'address':p.get('address',''),'available_beds':free_places(s,i,arrival,departure),'cleaning':bool(i.cleaning),'booking_mode':'per_bed' if shared_room(s,i.room_id) else 'private_room','total':quote_room(s,i,span(arrival,departure),guests,food)})
+        if len(result)>=500:break
     return result
 
 def create(s,data):
-    require_enabled(s);r=lock_room(s,data.room_id);i=s.get(Inventory,r.id)
+    require_enabled(s);r=lock_room(s,data.room_id);i=effective_inventory(s,r,persist=True)
     if not i or not i.enabled:fail(404,'Short stay room not found')
     dates(i,data.arrival,data.departure)
-    if data.guests>i.capacity or occupied(s,r) or not available(s,i,data.arrival,data.departure,guests=data.guests):fail(409,'Room unavailable')
-    u=s.scalar(select(User).where(User.tenant_id==r.tenant_id,User.role=='owner').limit(1))
-    if not u or not _platform_user_enabled(s,u.id):fail(409,'Owner unavailable')
+    if data.guests>i.capacity or (not automatic(s,r) and occupied(s,r)) or not available(s,i,data.arrival,data.departure,guests=data.guests):fail(409,'Room unavailable')
+    u=next((v for v in s.scalars(select(User).where(User.tenant_id==r.tenant_id,User.role=='owner')) if _platform_user_enabled(s,v.id)),None)
+    if not u:fail(409,'Owner unavailable')
     mode=shared_room(s,i.room_id)
     if room_sharing(s,i.room_id) is None:s.add(RoomSharing(room_id=i.room_id,shared=mode,dirty_beds=0))
     b=Booking(id=secrets.token_hex(16),tenant_id=r.tenant_id,property_id=i.property_id,room_id=r.id,room_name=r.name,property_name=property_name(s,u,i.property_id),name=data.name.strip(),email=safe_email(data.email),phone=data.phone,arrival=data.arrival.isoformat(),departure=data.departure.isoformat(),guests=data.guests,food=data.food,nightly=i.nightly,weekly=i.weekly,food_daily=i.food_daily,deposit=i.deposit,total=quote_room(s,i,span(data.arrival,data.departure),data.guests,data.food))
@@ -355,17 +440,17 @@ def decision_out(s,b,private=True):
 def check_booking_availability(bid:str,u:User=Depends(current),s:Session=Depends(db)):
     role(u,'owner');b=s.get(Booking,bid)
     if not b or b.tenant_id!=u.tenant_id:fail(404,'Booking not found')
-    r=s.get(Room,b.room_id);i=s.get(Inventory,b.room_id)
+    r=s.get(Room,b.room_id);i=effective_inventory(s,r) if r else None
     start=date.fromisoformat(b.arrival);end=date.fromisoformat(b.departure)
     reason='Available for the requested dates'
     if b.status!='requested':reason='Request has already been processed'
     elif not enabled(s):reason='Short stay is disabled by Platform Admin'
     elif not r or not i or not i.enabled or r.tenant_id!=u.tenant_id:reason='Room is not enabled for short stays'
-    elif occupied(s,r):reason='Room occupied by monthly resident'
+    elif not automatic(s,r) and occupied(s,r):reason='Room occupied by monthly resident'
     elif start<today() or start>today()+timedelta(days=365) or not i.min_nights<=span(start,end)<=i.max_nights:reason='Requested dates are outside current stay limits'
     elif b.guests>i.capacity:reason='Guest count exceeds room capacity'
     elif not available(s,i,start,end,guests=b.guests,shared=shared_booking(s,b)):reason='Room reserved or not ready'
-    return {'available':reason=='Available for the requested dates','available_beds':free_places(s,i,start,end) if i and i.enabled and r and not occupied(s,r) else 0,'reason':reason,'room_id':b.room_id,'room_name':b.room_name,'arrival':b.arrival,'departure':b.departure,'guests':b.guests,'food':b.food,'total':b.total,'deposit':b.deposit}
+    return {'available':reason=='Available for the requested dates','available_beds':free_places(s,i,start,end) if i and i.enabled and r else 0,'reason':reason,'room_id':b.room_id,'room_name':b.room_name,'arrival':b.arrival,'departure':b.departure,'guests':b.guests,'food':b.food,'total':b.total,'deposit':b.deposit}
 
 def send_invite(s,b,owner_id=None,reset=False):
     from guest_invitation import invitation_content
@@ -411,11 +496,11 @@ def act(bid:str,data:Action,u:User=Depends(current),s:Session=Depends(db)):
         if a not in ('refund','cancellation_refund'):fail(409,'Room deleted; only verified refunds may be recorded')
         r=None;i=None
     else:
-        r=lock_room(s,b.room_id);s.refresh(b);i=s.get(Inventory,r.id)
+        r=lock_room(s,b.room_id);s.refresh(b);i=effective_inventory(s,r,persist=True)
     start=date.fromisoformat(b.arrival);end=date.fromisoformat(b.departure)
     if a=='approve' and b.status=='requested':
         require_enabled(s)
-        if not i or not i.enabled or occupied(s,r):fail(409,'Room unavailable')
+        if not i or not i.enabled or (not automatic(s,r) and occupied(s,r)):fail(409,'Room unavailable')
         dates(i,start,end)
         if b.guests>i.capacity or not available(s,i,start,end,guests=b.guests,shared=shared_booking(s,b)):fail(409,'Room unavailable')
         reserve(s,b,start,end);b.status='approved'
@@ -426,7 +511,7 @@ def act(bid:str,data:Action,u:User=Depends(current),s:Session=Depends(db)):
         if a=='no_show' and today()<start:fail(409,'Arrival date not reached')
         release(s,b);b.status='cancelled' if a=='cancel' else 'no_show';b.invitation_hash='';b.session_hash=''
     elif a=='check_in' and b.status=='approved':
-        if not start<=today()<end or i.cleaning or occupied(s,r) or not available(s,i,today(),end,b.id,guests=b.guests,shared=shared_booking(s,b)):fail(409,'Room not ready or outside booking dates')
+        if not start<=today()<end or i.cleaning or (not automatic(s,r) and occupied(s,r)) or not available(s,i,today(),end,b.id,guests=b.guests,shared=shared_booking(s,b)):fail(409,'Room not ready or outside booking dates')
         if b.paid-b.refunded<b.deposit:fail(409,'Record the collected security deposit before check-in')
         b.status='checked_in';b.checked_in=time.time()
     elif a=='check_out' and b.status in ('checked_in','checkout_requested'):

@@ -1,8 +1,4 @@
-"""Guarded, irreversible deletion of *eligible* accounts only.
-
-A user with legal/financial/identity references cannot be removed by this
-endpoint. Do not use cascading database deletion for these records.
-"""
+"""Account removal with history retention and explicit last-owner organization deletion."""
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import MetaData, Table, select, func, delete, update
@@ -23,6 +19,7 @@ class EraseConfirm(BaseModel):
     confirm_email: str = ""
     confirm_phone: str | None = None
     confirm_resident_name: str | None = None
+    confirm_organization: bool = False
 
 
 def review(session: Session, target: User):
@@ -128,6 +125,8 @@ def erase(session, user, confirm_email, actor=None):
                     SupportTicket.tenant_id == user.tenant_id).values(
                     user_id=0, verified_at=0, status='closed', authorized_until=None,
                     issue='Account erased', resolution=''))
+    from identity_api import DisplayPhoto
+    session.execute(delete(DisplayPhoto).where(DisplayPhoto.tenant_id==user.tenant_id,DisplayPhoto.kind=='user',DisplayPhoto.subject_id==user.id))
     # Actor-only audit: no duplicate PII. The user ID is retained for accountability.
     if actor is not None:
         _audit(session, actor, 'permanent_account_deletion', f'user:{user.id}/tenant:{user.tenant_id}')
@@ -136,26 +135,65 @@ def erase(session, user, confirm_email, actor=None):
     session.commit()
     return {'deleted': True, 'user_id': user.id}
 
+def admin_review(session, target):
+    result = preview_user(session, target)
+    if target.role in ('owner','resident'):
+        entire = target.role == 'owner' and 'last_active_pg_owner' in result['blockers']
+        result.update(eligible=True, organization_deleted=entire,
+                      requires_organization_confirmation=entire,
+                      history_retained=bool(result['blockers']) and not entire,
+                      message=('Delete the organization, all accounts and operational records. Separate subscription invoices remain in the billing ledger.'
+                               if entire else 'Remove account access; linked history is retained.' if result['blockers'] else 'Permanently delete this account.'))
+        from phone_auth import login_number
+        result['confirmation_phone'] = login_number(session,target) if target.role=='resident' else ''
+        result['confirmation_name'] = target.name if target.role=='resident' else ''
+    return result
+
 @router.get('/api/platform/users/{user_id}/deletion-review')
 def admin_preview(user_id: int, admin: AdminUser = Depends(_requires_admin), s: Session = Depends(db)):
     target = s.get(User, user_id)
     if not target: raise HTTPException(404, 'Account not found')
-    return preview_user(s, target)
+    return admin_review(s, target)
 
 @router.delete('/api/platform/users/{user_id}')
 def admin_delete(user_id: int, data: EraseConfirm, admin: AdminUser = Depends(_requires_admin), s: Session = Depends(db)):
-    target = s.get(User, user_id, with_for_update=True)
+    target = s.get(User, user_id)
     if not target: raise HTTPException(404, 'Account not found')
-    return erase(s, target, data.confirm_email, actor=admin)
+    s.get(Tenant, target.tenant_id, with_for_update=True)
+    target = s.scalar(select(User).where(User.id==user_id).with_for_update().execution_options(populate_existing=True))
+    if not target: raise HTTPException(404, 'Account not found')
+    confirmation=data.confirm_email
+    if target.role=='resident' and (data.confirm_phone is not None or data.confirm_resident_name is not None):
+        from phone_auth import login_number
+        phone=login_number(s,target)
+        if phone:
+            if data.confirm_phone is None or data.confirm_phone.strip()!=phone:
+                raise HTTPException(422,'Enter the exact resident mobile number')
+        elif data.confirm_resident_name is None or data.confirm_resident_name.strip()!=target.name.strip():
+            raise HTTPException(422,'Enter the exact resident name')
+        confirmation=target.email
+    if confirmation.strip().lower()!=target.email.lower():
+        raise HTTPException(422,'Account confirmation does not match')
+    result=admin_review(s,target)
+    if result.get('requires_organization_confirmation'):
+        if not data.confirm_organization:
+            raise HTTPException(409,{'message':'Confirm deletion of the entire organization','blockers':result['blockers']})
+        from organization_deletion import erase_organization
+        return erase_organization(s,target,admin)
+    if target.role in ('resident','owner') and result['blockers']:
+        _audit(s,admin,'linked_account_removal',f'user:{target.id}/tenant:{target.tenant_id}')
+        return remove_linked_resident(s,target,confirmation,allow_owner=True)
+    return erase(s,target,confirmation,actor=admin)
 
 
-def remove_linked_resident(session, user, confirm_email):
+def remove_linked_resident(session, user, confirm_email, allow_owner=False):
     """Remove active resident access while preserving referenced history."""
     from main import passwords
     from secrets import token_urlsafe
 
-    if user.role != 'resident':
-        raise HTTPException(404, 'Resident not found')
+    if user.role != 'resident' and not (allow_owner and user.role=='owner'):
+        raise HTTPException(404, 'Account not found')
+    old_role=user.role
 
     if confirm_email.strip().lower() != user.email.lower():
         raise HTTPException(
@@ -232,7 +270,10 @@ def remove_linked_resident(session, user, confirm_email):
 
     # Release the original login email without changing historical IDs.
     user.email = f"removed-{user.id}-{uuid4().hex}@accounts.invalid"
-    user.role = 'former_resident'
+    user.role = 'former_owner' if old_role=='owner' else 'former_resident'
+    if old_role=='owner':
+        from explore_bridge import LinkGrant
+        session.execute(delete(LinkGrant).where(LinkGrant.owner_id==user.id))
     user.room = ''
     user.password_hash = passwords.hash(token_urlsafe(48))
 
@@ -260,6 +301,9 @@ def owner_preview(resident_id: int, u: User = Depends(current), s: Session = Dep
     result = preview_user(s, target)
     result['eligible'] = True
     result['history_retained'] = bool(result['blockers'])
+    from phone_auth import login_number
+    result['confirmation_phone'] = login_number(s,target)
+    result['confirmation_name'] = target.name
     result['message'] = (
         'Resident access will be revoked and linked history retained.'
         if result['blockers']

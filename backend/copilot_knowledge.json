@@ -136,7 +136,7 @@
       "owner"
     ],
     "keywords": "subscription plan trial billing invoice renew pricing charge gst owner head people monthly tax rate cost 29 18",
-    "answer": "Home → My Subscription. New subscription charges count each active owner and active billable resident once per organization: owner charge = active owners × ₹29; resident charge = active billable residents × ₹29. Add these two amounts, subtract any approved discount, then add 18% GST on the combined subtotal. Example: one owner and ten residents = ₹29 + ₹290 = ₹319; GST ₹57.42; total ₹376.42 per month. The app displays both charge lines separately. Beds and PG counts are not charged. Free trials and resident exclusions remain. Review the estimate, choose a billing period, and complete billing details before payment. Issued invoices are unchanged."
+    "answer": "Home → My Subscription. New subscription charges count each active owner and active billable resident once per organization: owner charge = active owners × ₹29; resident charge = active billable residents × the volume rate (1–30 ₹49, 31–60 ₹29, 61–120 ₹26, 121–250 ₹23, above 250 existing ₹29). The same rate applies to all billable residents in the organization. Add the owner and resident charges, subtract any approved discount, then add 18% GST. Example: one owner and ten residents = ₹29 + ₹490 = ₹519; GST ₹93.42; total ₹612.42 per month. The app displays both charge lines separately. Beds and PG counts are not charged. Free trials and resident exclusions remain. Review the estimate, choose a billing period, and complete billing details before payment. Issued invoices are unchanged."
   },
   {
     "title": "Complaints & maintenance",

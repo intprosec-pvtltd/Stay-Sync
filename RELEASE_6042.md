@@ -1,0 +1,15 @@
+# Stay Sync Manage 1.0.18 — build 6042
+
+Based on the complete Release 6041 archive. All previous files and features are retained.
+
+## Changes
+- Food polls: actual photographic breakfast, lunch and dinner artwork inside the card background, with no standalone illustration box. Local WebP assets work offline. Existing property/date selection, notification targeting, headcount, voting, closing and edit-before-deadline flow remain. Owners can optionally publish a menu and same-day serving window; an existing weekly property menu is used when no menu is provided. Historical polls missing a menu use the current weekly menu if one is available. Photos are representative; only real published menu information appears as text.
+- Resident complaints: no priority selector; a single attachment action offers camera, gallery or document. JPG, PNG, WebP and PDF (up to 5 MiB); preview image or document filename, remove or replace before submitting. Existing private-file authorization and magic-byte validation remain. New resident submissions default to Medium; legacy priority remains visible to assigned staff and owners. PDF content is downloadable through the existing attachment viewer, not rendered inline.
+- Home: responsive owner/resident bento layout with wide rent summary, key statistics and feature shortcuts; resident accommodation and complaint shortcuts; owner short stays; community and announcement access. Existing financial visibility control, AI launcher, home tour, staff task view and navigation retained.
+- Subscription: one volume rate for every active billable resident in the organization, monthly before GST: 1–30 ₹49, 31–60 ₹29, 61–120 ₹26, 121–250 ₹23. An active owner remains ₹29/month; over 250 residents the prior ₹29/resident rate remains pending a separate pricing decision. This is not progressive/marginal pricing; reaching a new slab can reduce the total. Owner and resident counts remain distinct, authorized discounts remain, and 18% GST is added after discounts. No pricing changes to already issued invoices, active paid periods, trials or excluded residents. Updated server catalog, estimates, invoice snapshots, owner mobile (non-iOS billing flow), owner web, admin and AI knowledge. iOS continues the existing status-only subscription experience.
+- No changes to 2Factor, phone auth, SMS transport, production configuration, iOS icon assets, or Explore repository. This source archive includes the 6041 baseline versions of unchanged files; independently modified local OTP files and your already approved iOS icons must be preserved using the merge archive.
+
+## Deployment
+Use the changed-files package for the installed repository, not a wholesale overwrite from the complete ZIP. The included merge utility validates checksums, stops on conflicts and only copies manifest paths. The rebuild script reconstructs the complete archive separately from the original 6041 full ZIP.
+
+Do not publish a forced update or deploy directly to production until Flutter and staging tests complete. Update backend before publishing mobile, as previous APIs cannot accept complaint PDFs or new poll metadata.

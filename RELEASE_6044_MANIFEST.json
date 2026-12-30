@@ -1,0 +1,84 @@
+{
+  "release": 6044,
+  "base_release": 6043,
+  "mobile_version": "1.0.20+6044",
+  "base_file_count": 540,
+  "complete_file_count": 546,
+  "accepted_base_archive_sha256": [
+    "224BD807180EA74FF765A593F9D5E2D17BDFA0475BE07BB66160A38D5CADA1EF"
+  ],
+  "updated_files": [
+    "codemagic.yaml",
+    "mobile/lib/features/account/account.dart",
+    "mobile/lib/features/account/help_tickets.dart",
+    "mobile/lib/features/community/meal_polls.dart",
+    "mobile/pubspec.yaml"
+  ],
+  "new_files": [
+    "QA_6044.md",
+    "RELEASE_6044.md",
+    "RELEASE_6044_MANIFEST.json",
+    "mobile/test/release_6044_test.dart",
+    "scripts/merge_6044.ps1",
+    "scripts/rebuild_6044.ps1"
+  ],
+  "removed_files": [],
+  "protected_local_files": [
+    "backend/sms_transport.py",
+    "backend/phone_auth.py",
+    "backend/main.py",
+    "backend/production_config.py"
+  ],
+  "checksums": {
+    "codemagic.yaml": {
+      "incoming_sha256": "4DBE22AA465DC912104DEF2CA2D7C5F5F9DC6121DA79200B10EFA85C17B64D2E",
+      "base_sha256": "56F91849EA140B2F5501118CD9E2A9060ED1531F1B303B6A7159063A8251CE07",
+      "accepted_base_sha256": [
+        "DE076BAB93F6328771B978A030856C6A99D4A9C0A3145D8D7D1844626DD7263C"
+      ]
+    },
+    "mobile/lib/features/account/account.dart": {
+      "incoming_sha256": "A36E7123CDABE3849B34E82AC114128366543FEAAFB3190B5CBFD5651FA1F868",
+      "base_sha256": "40B7B5AB84205ADF09C3D5D444375BD1EF6E5839895EFD0899C972D3220AFCAD",
+      "accepted_base_sha256": [
+        "6E67815FEC399E045AAD289F7602D5DF31173E816B76195AECB3B207E737F954"
+      ]
+    },
+    "mobile/lib/features/account/help_tickets.dart": {
+      "incoming_sha256": "3C52235D044F51717A37ED761773D44C7FEDA576A204B8A56F72C8B627097349",
+      "base_sha256": "338F85A9C81CDCEF4AFD4B984BE2F42A8F5474B9E6D8527A14D3825A94D62163",
+      "accepted_base_sha256": [
+        "16ACE484A6D1042C47E5CF3F5331380A0EA56D0E1A967D772D1F67F72778D0A3"
+      ]
+    },
+    "mobile/lib/features/community/meal_polls.dart": {
+      "incoming_sha256": "5BAE636BFCD7A94F651A527D9FE755976907C0C7CEC189D3B8601CA42FDA63CA",
+      "base_sha256": "890C70545EDF50238F0ACBD1AE57EC86B682470D8C92439695BD681D4E0F78D1",
+      "accepted_base_sha256": [
+        "B5CD85AA5A9FAA57C3DC8242FB1E7D98C452DE67DA5D770ECA61BF5F98EB489B"
+      ]
+    },
+    "mobile/pubspec.yaml": {
+      "incoming_sha256": "C11835E095A4ED23D3C255D3735BB65B5A3686F741804C8059613C75E50A5E16",
+      "base_sha256": "510B3448A701E6E8A4173B4DB2F50B98216D46AA1164A60AE25FB2DDCA7F9D2B",
+      "accepted_base_sha256": [
+        "BD977B97B2D49FCA018113805BC8F6BCC9D52681782125A3439A6FB0210CEFC1"
+      ]
+    },
+    "QA_6044.md": {
+      "incoming_sha256": "37FED121ECFFED96E1B870859F457B605FDB83B34C9C9709EAAA407B214065C1"
+    },
+    "RELEASE_6044.md": {
+      "incoming_sha256": "7BC09E7A9DAA05418E505915C6B5B3B498665F531409A0E6F92CA08B8518D699"
+    },
+    "mobile/test/release_6044_test.dart": {
+      "incoming_sha256": "BA866F00B89865C83CCA528C072A2EB87730494A1F80C2BA1F60BD4CB0748691"
+    },
+    "scripts/merge_6044.ps1": {
+      "incoming_sha256": "971BA33C9865994F87045826167A5C2BA9A6EFF80F2CF2B275E4E3B61AB385D4"
+    },
+    "scripts/rebuild_6044.ps1": {
+      "incoming_sha256": "27488F9B0B2532E8A4489DB0F3472C6F7F2861B2D073D78359609F5423520328"
+    }
+  }
+}

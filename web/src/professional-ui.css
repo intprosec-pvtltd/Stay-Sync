@@ -34,3 +34,36 @@ body{font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
 .professional-owner main .ops-stars button{background:white!important;border:1px solid #e3d9ba;color:#92610b!important}.professional-owner main .resident-delete{color:#982e45;border-color:#edcbd4}.professional-owner main .ops-upload input{min-height:0}
 
 .subscription-payments .section-title{display:flex;align-items:center;gap:10px}.subscription-total{display:grid;gap:7px;padding:18px;margin:14px 0;background:#f3edf9;border-radius:12px}.subscription-total strong{font-size:1.65rem;color:#38204e}.subscription-invoice{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:16px 0;border-top:1px solid #e4e2eb}.subscription-invoice>div:first-child{flex:1}.subscription-invoice small{display:block;color:#666}.subscription-order{width:100%;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.subscription-order a{display:inline-flex;align-items:center;gap:5px;font-weight:600;color:#6526a4}
+
+
+/* Clean, compact workspace with clear hierarchy and consistent contrast. */
+.professional-owner{--ui-ink:#211d2c;--ui-accent:#653791;--ui-soft:#f0eaf7;--surface:#fff;--border:#e6e3eb;--muted:#676171}
+.professional-owner main{background:#f6f6f9;padding:24px clamp(18px,3vw,42px)}
+.professional-owner main>header{padding:0 0 18px;margin:0 0 22px;border-bottom:1px solid var(--border)}
+.professional-owner main>header small{font-size:12px;color:#666071;font-weight:600}
+.professional-owner main>header h1{margin:4px 0 0;font-size:clamp(24px,2.5vw,30px);font-weight:720;letter-spacing:-.035em}
+.professional-owner .owner-sidebar{background:#2f1d40;box-shadow:none}
+.professional-owner .owner-sidebar nav button{font-size:13px!important;min-height:40px!important;letter-spacing:0}
+.professional-owner .owner-sidebar nav button.active{background:#f1e9fa;box-shadow:none;border-left:3px solid #ab84d4}
+.professional-owner .stats{gap:14px;margin-bottom:18px}
+.professional-owner .stat{min-height:112px;padding:16px;border-radius:12px;box-shadow:none}
+.professional-owner .stat strong{font-size:clamp(20px,2.2vw,28px);margin-top:12px}
+.professional-owner main section{padding:20px;border-radius:12px;box-shadow:none}
+.professional-owner main section h2{margin-top:0}
+.professional-owner .ui-task-grid{gap:12px;margin:12px 0}
+.professional-owner .ui-task-grid>div{background:#f7f7fa;padding:14px;border-radius:8px}
+.professional-owner main .actions{gap:8px}
+.professional-owner main table th{font-size:12px;font-weight:650;letter-spacing:.02em;background:#f6f5f8;color:#514a5d}
+.professional-owner main table td{padding:12px;vertical-align:middle}
+.professional-owner main table tr:hover td{background:#faf9fc}
+.professional-owner main input,.professional-owner main select,.professional-owner main textarea{max-width:100%}
+.professional-owner main .ops-card,.professional-owner main .ops-empty{box-shadow:none}
+@media(max-width:780px){
+ .professional-owner main{padding:18px 14px}
+ .professional-owner main>header{margin-bottom:16px}
+ .professional-owner main section{padding:15px}
+ .professional-owner .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .professional-owner .stat{padding:12px;min-height:100px}
+ .professional-owner .owner-sidebar nav{max-height:230px;overflow-y:auto}
+}
+@media(max-width:360px){.professional-owner .stats{grid-template-columns:1fr}}

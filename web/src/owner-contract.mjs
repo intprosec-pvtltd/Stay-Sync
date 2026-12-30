@@ -8,3 +8,8 @@ export const depositLimit=b=>b.status==='completed'?Math.max(0,Math.min(Number(b
 export const cancellationLimit=b=>['cancelled','no_show','rejected'].includes(b.status)?Math.max(0,Number(b.cancellation_refund_limit??(b.paid-b.refunded))):0;
 export const actionLimit=(b,a)=>a==='refund'?depositLimit(b):a==='cancellation_refund'?cancellationLimit(b):Math.max(0,Number(b.total)-Number(b.paid)+Number(b.refunded));
 export function bookingActions(b){const active=['approved','checked_in','checkout_requested'].includes(b.status),terminal=['completed','cancelled','no_show','rejected'].includes(b.status),a=[];if(b.status==='requested')a.push('approve','reject','cancel');if(b.status==='approved')a.push('check_in','cancel','no_show');if(active)a.push(b.guest_activated===true?'reset_guest_access':'invite');if(active&&b.total-b.paid+b.refunded>0)a.push('payment');if(['checked_in','checkout_requested'].includes(b.status))a.push('check_out');if(b.extension&&b.status==='checked_in')a.push('approve_extension','reject_extension');if(b.status==='completed'&&depositLimit(b)>0)a.push('refund');if(terminal&&b.status!=='completed'&&cancellationLimit(b)>0)a.push('cancellation_refund');return a}
+
+export function propertyStayPayload(d){
+ const p=inventoryPayload({...d,capacity:1,weekly:0});
+ return {enabled:p.enabled,nightly:p.nightly,food_daily:p.food_daily,deposit:p.deposit,min_nights:p.min_nights,max_nights:p.max_nights};
+}

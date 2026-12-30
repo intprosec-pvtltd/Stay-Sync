@@ -1,0 +1,74 @@
+﻿STAY SYNC MANAGE - LATEST SOURCE CODE
+Generated: 12/16/2026 10:46:27
+Branch: main
+Commit: e2314ca07101587c905bbd20b4c63f9d2d96b063
+
+LATEST COMMITS:
+e2314ca Add owner property management, short stay and Explore integration
+3587407 Add short-stay guest management, push notifications and customer support improvements
+c047120 Fix onboarding illustration asset paths
+344f1ee Fix platform admin app feedback route
+b3a22af Add API cost management and customer support tickets
+96553a3 Optimize StaySync Manage APK assets without removing features
+622f3df Release StaySync Manage OTP diagnostics update
+e73f24a Improve StaySync registration OTP diagnostics and mobile verification guidance
+5339fd4 Release latest StaySync Manage production updates
+4942bfe Update StaySync Manage resident workflows, feedback, legal, security configuration and dashboards
+
+WORKING TREE STATUS:
+ M backend/app_feedback.py
+ M backend/phone_auth.py
+ M backend/short_stay.py
+ M backend/tests/test_phone_auth_phase2.py
+ M backend/v3_api.py
+ M docs/NOTIFICATION_SUPPORT_UPDATE_20261202.md
+ M docs/PHASE2_RELEASE_AND_QA.md
+ M mobile/lib/app/router.dart
+ M mobile/lib/core/api_client.dart
+ M mobile/lib/features/account/account.dart
+ M mobile/lib/features/auth/phone_verification.dart
+ M mobile/lib/features/community/chat.dart
+ M mobile/lib/features/dashboard/dashboard.dart
+ M mobile/lib/features/management/short_stay.dart
+ M scripts/Test-Phase2.ps1
+ M web/src/OwnerOperations.jsx
+ M web/src/main.jsx
+ M web/src/owner-contract.mjs
+?? backend/guest_features.py
+?? backend/short_stay_capacity.py
+?? backend/short_stay_policy.py
+?? backend/tests/test_production_guest_workflow.py
+?? backend/tests/test_short_stay_capacity.py
+?? backend/tests/test_short_stay_policy.py
+?? mobile/android/app/google-services.json
+?? mobile/lib/features/management/property_reviews.dart
+?? web/src/OwnerReviews.jsx
+?? web/src/production-owner.css
+?? web/tests/production-short-stay.test.mjs
+?? web/tests/shared-stay-ui.test.mjs
+
+LOCAL VS REMOTE:
+0	0
+
+MODIFIED FILE SUMMARY:
+ backend/app_feedback.py                          |   7 +
+ backend/phone_auth.py                            |   5 +-
+ backend/short_stay.py                            | 183 ++++++++++++++-----
+ backend/tests/test_phone_auth_phase2.py          |  38 ++++
+ backend/v3_api.py                                |  10 +-
+ docs/NOTIFICATION_SUPPORT_UPDATE_20261202.md     |   2 +-
+ docs/PHASE2_RELEASE_AND_QA.md                    |   2 +-
+ mobile/lib/app/router.dart                       |  10 +-
+ mobile/lib/core/api_client.dart                  |   2 +-
+ mobile/lib/features/account/account.dart         |   3 +
+ mobile/lib/features/auth/phone_verification.dart |   2 +-
+ mobile/lib/features/community/chat.dart          |   3 +-
+ mobile/lib/features/dashboard/dashboard.dart     |   4 +-
+ mobile/lib/features/management/short_stay.dart   | 213 +++++++++++++++++------
+ scripts/Test-Phase2.ps1                          |   5 +-
+ web/src/OwnerOperations.jsx                      |  34 ++--
+ web/src/main.jsx                                 |   5 +-
+ web/src/owner-contract.mjs                       |   5 +-
+ 18 files changed, 405 insertions(+), 128 deletions(-)
+
+SOURCE FILE COUNT: 309

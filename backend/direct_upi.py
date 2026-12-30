@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 IST=timezone(timedelta(hours=5,minutes=30))
-DEFAULT_SLABS=[{'max':60,'rate':2900},{'max':150,'rate':2600},{'max':250,'rate':2300},{'max':500,'rate':2000}]
+DEFAULT_SLABS=[{'max':30,'rate':4900},{'max':60,'rate':2900},{'max':120,'rate':2600},{'max':250,'rate':2300}]
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 

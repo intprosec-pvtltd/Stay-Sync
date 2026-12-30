@@ -186,7 +186,7 @@ def test_allowances_reconciliation_csv_and_revenue_overlap(actors, tmp_path, mon
     maps = providers(report)['google_maps']
     assert (maps['estimated_micros'], maps['variance_micros'], maps['used_free_units'],
             maps['failed'], maps['retries'], maps['budget_alert']) == (1200000, 300000, 2, 1, 1, True)
-    assert report['revenue_micros'] == 126000000  # Paid revenue excludes GST
+    assert report['revenue_micros'] == 166000000  # Paid revenue excludes GST
     pg_group = next(row for row in report['breakdowns']['property'] if row['property_id'] == 240 and row['tenant_id'] == org_owner.tenant_id)
     assert pg_group['estimated_micros'] == 1200000
     assert {row['customer_status'] for row in report['usage'] if row['provider'] == 'google_maps'} == {

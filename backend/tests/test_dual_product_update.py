@@ -49,7 +49,7 @@ def test_bridge_session_and_direct_upi(monkeypatch):
     period=call('GET',base+'/me',200,auth)['current_period']
     invoice=call('POST',base+'/me/invoice/'+period+'?months=3',200,auth)
     order=call('POST',base+'/me/direct-order/'+invoice['id'],200,auth)
-    assert order['amount_cents']==20532 and order['upi_uri'].startswith('upi://pay?')
+    assert order['amount_cents']==27612 and order['upi_uri'].startswith('upi://pay?')
     assert call('POST',base+'/me/direct-order/'+invoice['id'],200,auth)['reference']==order['reference']
     payment=call('POST',base+'/me/direct-payment',200,auth,json={'invoice_id':invoice['id'],'utr':'QAUTR123456'})
     assert payment['status']=='pending' and call('GET',base+'/me',200,auth)['invoices'][0]['status']=='unpaid'

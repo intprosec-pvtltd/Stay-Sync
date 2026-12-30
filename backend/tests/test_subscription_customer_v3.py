@@ -11,7 +11,7 @@ def setup(tmp_path,count=0):
 def test_zero_count_catalog(tmp_path):
     store,c=setup(tmp_path);d=c.get('/api/owner-subscriptions/me').json()
     assert d['billable_residents']==0 and d['billable_users']==1 and d['estimate']['amount_cents']==3422
-    assert d['plans'][0]['rate_cents']==2900 and len(d['plans'])==5
+    assert d['plans'][0]['rate_cents']==4900 and len(d['plans'])==5
     assert d['plans'][0]['features']==d['plans'][3]['features']
     assert d['entitlement']['status']=='pending'
     assert c.post('/api/owner-subscriptions/me/invoice/'+d['current_period']).status_code==400
@@ -40,5 +40,5 @@ def test_catalog_admin_rate_and_custom_owner_isolation(tmp_path):
     assert not c.get('/api/owner-subscriptions/me').json()['estimate']['custom_required']
     store.save_setting('admin','slabs',[{'max':60,'rate':2500},{'max':150,'rate':2200},{'max':250,'rate':1900},{'max':500,'rate':1600}]);store.save_setting('admin','custom:1',1400)
     d=c.get('/api/owner-subscriptions/me').json()
-    assert d['plans'][0]['rate_cents']==2900 and d['plans'][-1]['rate_cents']==2900
+    assert d['plans'][0]['rate_cents']==4900 and d['plans'][-1]['rate_cents']==2900
     assert d['estimate']['amount_cents']==502*3422 and store.plan_catalog('2')[-1]['rate_cents']==2900

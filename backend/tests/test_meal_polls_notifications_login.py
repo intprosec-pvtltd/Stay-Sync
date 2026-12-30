@@ -80,6 +80,7 @@ def test_meal_poll_voting_scopes_and_notification_hide(monkeypatch):
     alerts=req('GET','/v3/state',resident)['notifications']
     n=next(n for n in alerts if n['destination']=='mealPolls')
     assert n['id'] in [q['id'] for q in req('GET','/v3/state',resident2)['notifications']]
+    req('POST',f"/v3/read/alert/{n['id']}",resident2)
     req('POST','/v3/notifications/dismiss',elsewhere,{'ids':[n['id']]},404)
     req('POST','/v3/notifications/dismiss',foreign,{'ids':[n['id']]},404)
     req('POST','/v3/notifications/dismiss',resident,{'ids':[n['id']]})
@@ -88,7 +89,11 @@ def test_meal_poll_voting_scopes_and_notification_hide(monkeypatch):
     assert n['id'] in [q['id'] for q in req('GET','/v3/state',resident2)['notifications']]
     second=req('POST',root,owner,{**payload,'meal':'lunch','closes_at':'11:00'},201)
     updated=[q for q in req('GET','/v3/state',resident)['notifications'] if q['destination']=='mealPolls']
-    assert len(updated)==1 and updated[0]['id']==n['id'] and updated[0]['entity_id']==second['id']
+    assert len(updated)==1 and updated[0]['id']!=n['id'] and updated[0]['entity_id']==second['id']
+    assert updated[0]['read'] is False
+    refreshed=[q for q in req('GET','/v3/notifications',resident2)['notifications'] if q['destination']=='mealPolls']
+    assert refreshed==updated
+    assert req('GET',f"/v3/notifications/{n['id']}/target",resident2)['entity_id']==poll['id']
     # A property delete removes its polls, and cannot leak them via an old ID.
     req('DELETE',f'/v3/entities/property/{pid}',owner)
     req('POST',endpoint+'/close',owner,expected=404)
@@ -113,7 +118,7 @@ def test_upi_bootstrap_does_not_override_admin(tmp_path,monkeypatch):
     assert invoice.status_code==200,invoice.text
     checkout=c.post(root+'/direct-order/'+invoice.json()['id'])
     assert checkout.status_code==200,checkout.text
-    assert checkout.json()['amount_cents']==6844 and checkout.json()['qr_data'].startswith('data:image/png;base64,')
+    assert checkout.json()['amount_cents']==9204 and checkout.json()['qr_data'].startswith('data:image/png;base64,')
     assert len(store.invoices('1'))==1
     store.save_setting('admin','upi',{**cfg,'enabled':False})
     assert not store.seed_corporate_upi() and not store.upi()['enabled']

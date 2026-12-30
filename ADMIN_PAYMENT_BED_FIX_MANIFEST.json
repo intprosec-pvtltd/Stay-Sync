@@ -1,0 +1,51 @@
+{
+  "product": "Manage",
+  "baseline": "StaySync_Manage_Complete_Subscription_UI_6021_20261217.zip",
+  "release": "20261217-admin-payment-bed-fix",
+  "baseline_files": 384,
+  "changed": [
+    "backend/platform_api.py",
+    "backend/short_stay.py",
+    "backend/staysync_subscriptions.py",
+    "backend/tests/test_platform_admin.py",
+    "backend/tests/test_production_guest_workflow.py",
+    "backend/tests/test_short_stay.py",
+    "backend/v3_api.py",
+    "mobile/lib/features/finance/finance.dart",
+    "mobile/lib/features/management/short_stay.dart",
+    "platform-admin/src/SubscriptionPayments.jsx",
+    "platform-admin/src/main.jsx",
+    "web/src/OwnerOperations.jsx",
+    "backend/direct_upi.py",
+    "backend/tests/test_direct_upi.py",
+    "platform-admin/src/PaymentForms.jsx"
+  ],
+  "added": [
+    "backend/tests/test_payment_bed_release.py",
+    "platform-admin/src/payment-workspace.css",
+    "mobile/lib/core/direct_payment_card.dart",
+    "ADMIN_PAYMENT_BED_FIX_RELEASE.md",
+    "ADMIN_PAYMENT_BED_FIX_MANIFEST.json"
+  ],
+  "removed": [],
+  "sha256": {
+    "backend/platform_api.py": "512987ed75075c14016ea9c055d87e57aa61739c18d9c52428c54dd177123aee",
+    "backend/short_stay.py": "50a78bd179ba1a9b211b3cfeddbc79d49517fc1ba0bcbfc4241e7c33107f0e2b",
+    "backend/staysync_subscriptions.py": "f761434170ee167d70d3223bd1017fb3767920bd5fa8e4d70b95c4f76414135a",
+    "backend/tests/test_platform_admin.py": "bd2fe51434c20d8d509afbd7820c2f144b7395c9535f1948f73f761a57e7ba86",
+    "backend/tests/test_production_guest_workflow.py": "8711e691da9547cf4c2872e21d55597b16cfbacc781cf2680525fa808661a6d2",
+    "backend/tests/test_short_stay.py": "e7af68acb4955d80df14ec2fa538f3d4ee313ee44b45f9c62459b5644cf43ea1",
+    "backend/v3_api.py": "94b19a19cd0d0bc4226fa49c5b84e2c0d5b87abb59252c86cc6c12407acea1bc",
+    "mobile/lib/features/finance/finance.dart": "f7710fa1cf584f6381b3a158f1467a7b28f81b011593801efbeb402ea78cb1ec",
+    "mobile/lib/features/management/short_stay.dart": "6538ae90b91402d4177342aca536b10e07ddb9d195c480f054e62d24206f5909",
+    "platform-admin/src/SubscriptionPayments.jsx": "9119a0b13eb166ad2e2764df7ecc9d89af38e8465655217655bcab52a4bba360",
+    "platform-admin/src/main.jsx": "c32cad5f3cb3e816096ca2f23e21fa3def7ab7ccb4f6d326ffab67b0a148b75c",
+    "web/src/OwnerOperations.jsx": "959f4fc4338cfa8e2e7b3ef7be193479c562c0a126c975f3333a6de7b0da7e17",
+    "backend/direct_upi.py": "00ff2e47c9c3d4b996648ec9e481748a79af12a08dc7f7fc3d971eb59d294be2",
+    "backend/tests/test_direct_upi.py": "67e7143125fd014ed010da4062eca98bb932fd7d6154a321dd4d0e6511b080b2",
+    "platform-admin/src/PaymentForms.jsx": "f12686f521d0dca10ae69b61ef385f78b6fcaad399c8114226142c15b86e0650",
+    "backend/tests/test_payment_bed_release.py": "91027e26655e73c374b48b9f9605d1b4919be688dd17879443de04e8c155dd4d",
+    "platform-admin/src/payment-workspace.css": "f2b561397c45d7334c18e3a2fca7bbcec43b69f108ad32a61aac7e175b9603d4",
+    "mobile/lib/core/direct_payment_card.dart": "22d53c4d62d73fa96a1f79e03a889621ea2def2c9d871c14bdf19f69297670d3"
+  }
+}

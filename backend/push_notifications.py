@@ -113,10 +113,19 @@ def eligible(s, alert, user):
     if alert.audience not in ('all','owners', user.role): return False
     md = meta(s, alert.tenant_id, 'alert_meta', alert.id)
     if md.get('created_by') == user.id and alert.user_id != user.id: return False
+    if 'recipient_ids' in md and user.id not in md['recipient_ids']: return False
+    if md.get('meal_reminder'):
+        # A delayed retry must not disturb a resident who has since voted.
+        from v3_api import Document
+        from meal_polls import closed
+        poll=s.get(Document,md.get('entity_id'))
+        if (poll is None or poll.tenant_id!=alert.tenant_id or poll.kind!='meal_poll'
+                or closed(poll.payload) or str(user.id) in poll.payload.get('votes',{})):
+            return False
     pid = md.get('property_id')
     if pid is not None and user.role in ('resident','staff'):
         kind = 'resident_meta' if user.role == 'resident' else 'staff_meta'
-        if int(meta(s, user.tenant_id, kind, user.id).get('property_id', -1)) != int(pid):
+        if int(meta(s, user.tenant_id, kind, user.id).get('property_id', 0 if getattr(alert,'destination',None)=='mealPolls' else -1)) != int(pid):
             return False
     return True
 
