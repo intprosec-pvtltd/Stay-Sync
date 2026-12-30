@@ -28,22 +28,35 @@ import direct_upi as direct
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_QR_BYTES = 2 * 1024 * 1024
 FIXED_OWNER_RATE_CENTS = 2900
-FIXED_RESIDENT_RATE_CENTS = 2900
+# Release 6042: one volume rate for every billable resident in an organization.
+# Above 250 no new price was supplied; continue the previous ₹29 rate.
+RESIDENT_SLABS = tuple((slab['max'],slab['rate']) for slab in direct.DEFAULT_SLABS)
+LEGACY_LARGE_RESIDENT_RATE_CENTS = 2900
+PRICING_POLICY = 'resident_volume_6042'
+
+def resident_volume_rate(residents:int)->int:
+    if not isinstance(residents,int) or isinstance(residents,bool) or residents<0:
+        raise ValueError('Invalid billable resident count')
+    if residents==0:return 0
+    return next((rate for maximum,rate in RESIDENT_SLABS if residents<=maximum),
+                LEGACY_LARGE_RESIDENT_RATE_CENTS)
 GST_BASIS_POINTS = 1800
 
 def calculate_invoice(residents: int, owners: int=0, gst_basis_points: int=GST_BASIS_POINTS) -> dict:
-    """Fixed subscription base for each active, eligible person; paise only."""
-    if not all(isinstance(n,int) and n>=0 for n in (residents,owners)):
+    """Volume rate per resident, unchanged owner rate, paise only."""
+    if not all(type(n) is int and n>=0 for n in (residents,owners)):
         raise ValueError('Invalid billable count')
     count=residents+owners
     owner_charge=owners*FIXED_OWNER_RATE_CENTS
-    resident_charge=residents*FIXED_RESIDENT_RATE_CENTS
+    resident_rate=resident_volume_rate(residents)
+    resident_charge=residents*resident_rate
     subtotal=owner_charge+resident_charge
     gst=(subtotal*gst_basis_points+5000)//10000
     return {'residents':residents,'owners':owners,'billable_users':count,
-            'owner_rate_cents':FIXED_OWNER_RATE_CENTS,'resident_rate_cents':FIXED_RESIDENT_RATE_CENTS,
+            'owner_rate_cents':FIXED_OWNER_RATE_CENTS,'resident_rate_cents':resident_rate,
             'owner_charge_cents':owner_charge,'resident_charge_cents':resident_charge,
             'gross_cents':subtotal,'discount_cents':0,'months':1,'custom_required':False,
+            'pricing_policy':PRICING_POLICY,
             'subtotal_cents':subtotal,'gst_basis_points':gst_basis_points,
             'gst_cents':gst,'amount_cents':subtotal+gst}
 
@@ -212,21 +225,22 @@ class BillingStore:
             return True
 
     def pricing(self):
-        return {'slabs':[{'max':n,'rate':FIXED_RESIDENT_RATE_CENTS} for n in (60,150,250,500)],
-                'bed_rate':'0.00','owner_rate':rupees(FIXED_OWNER_RATE_CENTS),'resident_rate':rupees(FIXED_RESIDENT_RATE_CENTS),
-                'owner_rate_cents':FIXED_OWNER_RATE_CENTS,'resident_rate_cents':FIXED_RESIDENT_RATE_CENTS,
+        return {'slabs':[{'max':n,'rate':rate} for n,rate in RESIDENT_SLABS],
+                'bed_rate':'0.00','owner_rate':rupees(FIXED_OWNER_RATE_CENTS),'resident_rate':None,
+                'owner_rate_cents':FIXED_OWNER_RATE_CENTS,'resident_rate_cents':None,
+                'large_resident_rate_cents':LEGACY_LARGE_RESIDENT_RATE_CENTS,
                 'gst_rate_percent':'18.00','tax_enabled':True,'prices_include_tax':False,
-                'policy':'flat_per_active_person'}
+                'policy':PRICING_POLICY}
     def set_pricing(self,actor,bed_rate,resident_rate):
-        raise ValueError('Subscription rate is fixed at ₹29 per active billable person plus 18% GST')
+        raise ValueError('New subscription pricing uses the published resident volume tiers')
     def plan_catalog(self, owner):
-        """Volume labels retain their feature entitlement; every tier is ₹29/person."""
+        """All tiers include the same features; resident count determines the rate."""
         names=['Starter','Growth','Business','Scale','Enterprise']
         features=['Property, rooms and resident management','Rent, dues and payment tracking','Staff and daily operations','Community, announcements and complaints','Reports and expense tracking','Short-stay management where available','Support and account security']
         plans=[];minimum=1
-        for name,maximum in zip(names,(60,150,250,500,None)):
+        for name,(maximum,rate) in zip(names,(*RESIDENT_SLABS,(None,LEGACY_LARGE_RESIDENT_RATE_CENTS))):
             plans.append({'id':name.lower(),'name':name,'min_residents':minimum,'max_residents':maximum,
-                          'rate_cents':FIXED_RESIDENT_RATE_CENTS,'features':features})
+                          'rate_cents':rate,'features':features,'legacy_rate':maximum is None})
             if maximum is not None:minimum=maximum+1
         return plans
 
@@ -401,7 +415,7 @@ class BillingStore:
             self.audit(db, actor, 'qr_enabled_changed', 'qr', {'enabled': enabled})
         return self.qr()
 
-    def issue_invoice(self, owner_id: str, period: str, beds: int, residents: int, legacy_guard=None, owners: int=1, months:int=1, expected_amount_cents=None):
+    def issue_invoice(self, owner_id: str, period: str, beds: int, residents: int, legacy_guard=None, owners: int=1, months:int=1, expected_amount_cents=None, require_single_unpaid=False):
         if not (isinstance(beds, int) and isinstance(residents, int)) or min(beds, residents) < 0:
             raise ValueError('Invalid bed/resident count')
         if len(period) != 7 or period[4] != '-' or not period[:4].isdigit() or not period[5:].isdigit() or not 1 <= int(period[5:]) <= 12:
@@ -409,6 +423,7 @@ class BillingStore:
         with self.lock, self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             if months not in (1,3,12):raise ValueError('Invalid billing duration')
+            if require_single_unpaid and db.execute("SELECT 1 FROM ss_invoices WHERE owner_id=? AND period<>? AND status='unpaid'",(owner_id,period)).fetchone():raise ValueError('Complete the existing invoice first')
             periods=[f'{(int(period[:4])*12+int(period[5:])-1+j)//12:04d}-{(int(period[5:])-1+j)%12+1:02d}' for j in range(months)]
             existing = db.execute('SELECT * FROM ss_invoices WHERE owner_id=? AND period=?', (owner_id,period)).fetchone()
             if existing:
@@ -595,7 +610,7 @@ def create_router(store:BillingStore, principal_dependency:Callable, count_provi
 
     @router.put('/admin/pricing')
     def pricing(body:Rates,p=Depends(admin)):
-        raise HTTPException(409,'Fixed pricing retired; use slab settings')
+        raise HTTPException(409,'Pricing is defined by the published resident volume tiers')
 
     @router.post('/admin/qr')
     async def qr_upload(beneficiary:str=Form(...),upi_id:str=Form(...),qr:UploadFile=File(...),p=Depends(admin)):
@@ -646,17 +661,23 @@ def create_router(store:BillingStore, principal_dependency:Callable, count_provi
 
     @router.put('/admin/slabs')
     def configure_slabs(body:direct.SlabConfig,p=Depends(admin)):
-        if any(r!=FIXED_RESIDENT_RATE_CENTS for r in body.rates):raise HTTPException(422,'All tiers are fixed at ₹29 per person')
+        if body.rates!=[rate for _,rate in RESIDENT_SLABS]:raise HTTPException(422,'Use the published resident volume tier rates')
         return store.pricing()['slabs']
 
     @router.put('/admin/custom-rate/{owner_id}')
     def custom_rate(owner_id:str,rate:int,p=Depends(admin)):
-        if not owner_id.isdigit() or rate!=FIXED_RESIDENT_RATE_CENTS:raise HTTPException(422,'Subscription rate is fixed at ₹29 per person')
-        return FIXED_RESIDENT_RATE_CENTS
+        raise HTTPException(422,'Custom rates are not enabled; use the resident volume pricing policy')
 
     @router.post('/me/billing-profile')
     def save_profile(body:direct.BillingProfile,p=Depends(owner)):
         return store.save_profile(p['owner_id'],direct.profile_values(body))
+
+    def next_renewal_period(entitlement, current_period):
+        paid_until=(entitlement or {}).get('paid_until')
+        if (entitlement or {}).get('status')=='paid' and paid_until and paid_until[:7]>=current_period:
+            year, month = map(int,paid_until[:7].split('-'))
+            return f'{year + (month == 12):04d}-{month % 12 + 1:02d}'
+        return current_period
 
     @router.get('/me')
     def my_subscription(p=Depends(owner)):
@@ -664,7 +685,8 @@ def create_router(store:BillingStore, principal_dependency:Callable, count_provi
         estimate=store.quote(p['owner_id'],residents,owners)
         current_period=datetime.now(direct.IST).strftime('%Y-%m')
         with store.connect() as con:covered=bool(con.execute('SELECT 1 FROM ss_reserved_periods WHERE owner_id=? AND period=?',(p['owner_id'],current_period)).fetchone())
-        return {'plans':store.plan_catalog(p['owner_id']),'entitlement':entitlement_provider(p['owner_id']) if entitlement_provider else None,'pricing':store.pricing(),'qr':store.qr(),'upi':direct.account_preview(store.upi()),'billing_profile':store.profile(p['owner_id']),'billable_residents':residents,'billable_owners':owners,'billable_users':residents+owners,'current_period':current_period,'current_covered':covered,'estimate':estimate,'beds':beds,'invoices':store.invoices(p['owner_id']),'legacy_invoice':legacy_invoice_provider(p['owner_id']) if legacy_invoice_provider else None,'payments':store.submissions(p['owner_id'])}
+        entitlement=entitlement_provider(p['owner_id']) if entitlement_provider else None
+        return {'renewal_period':next_renewal_period(entitlement,current_period),'plans':store.plan_catalog(p['owner_id']),'entitlement':entitlement,'pricing':store.pricing(),'qr':store.qr(),'upi':direct.account_preview(store.upi()),'billing_profile':store.profile(p['owner_id']),'billable_residents':residents,'billable_owners':owners,'billable_users':residents+owners,'current_period':current_period,'current_covered':covered,'estimate':estimate,'beds':beds,'invoices':store.invoices(p['owner_id']),'legacy_invoice':legacy_invoice_provider(p['owner_id']) if legacy_invoice_provider else None,'payments':store.submissions(p['owner_id'])}
 
     @router.post('/me/direct-order/{invoice_id}')
     def create_direct_order(invoice_id:str,p=Depends(owner)):
@@ -705,10 +727,22 @@ def create_router(store:BillingStore, principal_dependency:Callable, count_provi
     @router.post('/me/invoice/{period}')
     def owner_invoice(period:str,months:int=1,expected_amount_cents:int|None=None,p=Depends(owner)):
         try:
-            if period!=datetime.now(direct.IST).strftime('%Y-%m'):raise ValueError('Owner invoice must begin in the current billing month')
-            beds,residents=count_provider(p['owner_id'])
-            owners = owner_count_provider(p['owner_id']) if owner_count_provider else 1
-            return store.issue_invoice(p['owner_id'],period,beds,residents,legacy_guard=legacy_guard,owners=owners,months=months,expected_amount_cents=expected_amount_cents)
+            current_period=datetime.now(direct.IST).strftime('%Y-%m')
+            entitlement=entitlement_provider(p['owner_id']) if entitlement_provider else None
+            allowed=next_renewal_period(entitlement,current_period)
+            if period not in (current_period,allowed):raise ValueError('Choose the current or next uncovered billing period')
+            if (entitlement or {}).get('status')=='suspended':raise ValueError('Contact support to review your suspended subscription')
+            # Existing invoice remains payable; do not generate a second unpaid
+            # renewal while payment verification or reconciliation is pending.
+            with store.lock:
+                invoices=store.invoices(p['owner_id'])
+                if any(i['status']=='unpaid' and i['period']!=period for i in invoices):
+                    raise ValueError('Complete the existing invoice first')
+                if period==current_period and allowed!=current_period and not any(i['period']==period for i in invoices):
+                    raise ValueError('Current subscription is already covered')
+                beds,residents=count_provider(p['owner_id'])
+                owners = owner_count_provider(p['owner_id']) if owner_count_provider else 1
+                return store.issue_invoice(p['owner_id'],period,beds,residents,legacy_guard=legacy_guard,owners=owners,months=months,expected_amount_cents=expected_amount_cents,require_single_unpaid=True)
         except (LookupError,ValueError,TypeError) as exc:
             raise HTTPException(400,str(exc)) from exc
 

@@ -144,7 +144,7 @@ class AdminPasswordIn(BaseModel):
 
 class PlatformUserIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
-    email: str = Field(min_length=5, max_length=160)
+    email: str | None = Field(default=None, max_length=160)
     role: str = Field(pattern=r'^(owner|manager|resident|staff)$')
     room: str = Field(default='', max_length=30)
     is_active: bool
@@ -247,9 +247,8 @@ def _subscription(s, tenant_id):
     return row
 
 
-# New subscription estimates use ₹29 per active owner and billable resident.
+# Subscription estimates use the authoritative volume quote in BillingStore.
 # Older issued invoices are immutable financial records.
-STAYSYNC_FIXED_RESIDENT_RATE = Decimal('29.00')
 
 
 def _minor(v):
@@ -305,7 +304,7 @@ def _owner_out(s, t, detail=False):
     billed=Decimal(detail_amount['amount_cents'] or 0) / 100
     from trial_api import state as entitlement_state
     entitlement=entitlement_state(s,t.id)
-    out={'id':t.id,'business_name':t.name,'owners':[{'id':u.id,'name':u.name,'email':u.email} for u in owners], 'pg_count':c['pg_count'], 'total_beds':c['total_beds'], 'total_residents':c['total_residents'], 'billable_residents':c['billable_residents'], 'billable_owners':detail_amount['owners'], 'billable_users':detail_amount['billable_users'], 'occupancy_percent':c['occupancy_percent'], 'unassigned_rooms':c['unassigned_rooms'],'unassigned_residents':c['unassigned_residents'], 'subscription':{'status':sub.status,'effective_status':entitlement['status'],'paid_until':entitlement['paid_until'],'trial_expires_at':entitlement['expires_at'],'price_per_resident':_minor(Decimal(detail_amount['resident_rate_cents'])/100),'price_per_owner':_minor(Decimal(detail_amount['owner_rate_cents'])/100),'estimated_owner_charge':_minor(Decimal(detail_amount['owner_charge_cents'])/100),'estimated_resident_charge':_minor(Decimal(detail_amount['resident_charge_cents'])/100),'estimated_gross':_minor(Decimal(detail_amount['gross_cents'])/100),'quote_available':detail_amount['quote_available'],'profile_required':detail_amount['profile_required'],'supplier_required':detail_amount['supplier_required'],'estimated_subtotal':_minor(Decimal(detail_amount['subtotal_cents'])/100),'estimated_gst':_minor(Decimal(detail_amount['gst_cents'])/100),'estimated_discount':_minor(Decimal(detail_amount['discount_cents'])/100),'gst_rate_percent':'18.00','trial_until':sub.trial_until,'billing_notes':sub.billing_notes,'estimated_monthly':_minor(billed),'currency':'INR'}}
+    out={'id':t.id,'business_name':t.name,'owners':[{'id':u.id,'name':u.name,'email':u.email} for u in owners], 'pg_count':c['pg_count'], 'total_beds':c['total_beds'], 'total_residents':c['total_residents'], 'billable_residents':c['billable_residents'], 'billable_owners':detail_amount['owners'], 'billable_users':detail_amount['billable_users'], 'occupancy_percent':c['occupancy_percent'], 'unassigned_rooms':c['unassigned_rooms'],'unassigned_residents':c['unassigned_residents'], 'subscription':{'status':sub.status,'effective_status':entitlement['status'],'paid_until':entitlement['paid_until'],'trial_expires_at':entitlement['expires_at'],'price_per_resident':_minor(Decimal(detail_amount['resident_rate_cents'])/100),'price_per_owner':_minor(Decimal(detail_amount['owner_rate_cents'])/100),'pricing_policy':detail_amount.get('pricing_policy'),'estimated_owner_charge':_minor(Decimal(detail_amount['owner_charge_cents'])/100),'estimated_resident_charge':_minor(Decimal(detail_amount['resident_charge_cents'])/100),'estimated_gross':_minor(Decimal(detail_amount['gross_cents'])/100),'quote_available':detail_amount['quote_available'],'profile_required':detail_amount['profile_required'],'supplier_required':detail_amount['supplier_required'],'estimated_subtotal':_minor(Decimal(detail_amount['subtotal_cents'])/100),'estimated_gst':_minor(Decimal(detail_amount['gst_cents'])/100),'estimated_discount':_minor(Decimal(detail_amount['discount_cents'])/100),'gst_rate_percent':'18.00','trial_until':sub.trial_until,'billing_notes':sub.billing_notes,'estimated_monthly':_minor(billed),'currency':'INR'}}
     if detail:
         out.update({'properties':c['properties'],'rooms':c['rooms'],'residents':c['residents']})
     return out
@@ -393,7 +392,7 @@ def _user_out(s, u):
     tenant = s.get(Tenant, u.tenant_id)
     from phone_auth import VerifiedPhone
     login_phone=s.get(VerifiedPhone,u.id)
-    return {'login_phone_assigned':bool(login_phone),'login_phone_sms_verified':bool(login_phone and login_phone.verified_at>0),'id': u.id, 'tenant_id': u.tenant_id, 'tenant_name': tenant.name if tenant else '',
+    return {'login_phone':login_phone.phone if login_phone else '', 'login_phone_assigned':bool(login_phone),'login_phone_sms_verified':bool(login_phone and login_phone.verified_at>0),'id': u.id, 'tenant_id': u.tenant_id, 'tenant_name': tenant.name if tenant else '',
             'name': u.name, 'email': u.email, 'role': u.role, 'room': u.room,
             'is_active': bool(access.is_active) if access else True,
             'monthly_rent': (str(v3_meta(s,u.tenant_id,'resident_meta',u.id).get('monthly_rent','0')) if V3_AVAILABLE and u.role=='resident' else None)}
@@ -411,11 +410,15 @@ def update_platform_user(user_id: int, data: PlatformUserIn,
     user = s.get(User, user_id)
     if not user:
         raise HTTPException(404, 'User not found')
-    if user.role == 'former_resident':
+    if user.role in ('former_resident','former_owner'):
         raise HTTPException(
             409, 'Removed resident accounts cannot be reactivated'
         )
-    email = _email(data.email)
+    if data.role=='resident' and (not data.email or data.email.strip().lower()==user.email.lower()):
+        email=user.email
+    else:
+        if not data.email:raise HTTPException(422,'Email is required for this role')
+        email = _email(data.email)
     if s.scalar(select(User).where(User.email == email, User.id != user.id)):
         raise HTTPException(409, 'Email already in use')
     # Preserve at least one usable owner per PG organization.
@@ -424,6 +427,11 @@ def update_platform_user(user_id: int, data: PlatformUserIn,
                                                  User.role == 'owner', User.id != user.id)).all()
         if not any(_user_out(s, other)['is_active'] for other in others):
             raise HTTPException(409, 'Cannot remove the last active PG owner')
+    if V3_AVAILABLE and data.role=='resident' and (user.room!=data.room.strip() or user.role!='resident'):
+        from v3_api import allocation_check
+        md=v3_meta(s,user.tenant_id,'resident_meta',user.id)
+        allocation_check(s,user,data.room.strip(),0,int(md.get('property_id',0)),exclude=user.id)
+        v3_put(s,user.tenant_id,'resident_meta',user.id,{**md,'bed':0})
     user.name = data.name.strip()
     user.email = email
     user.role = data.role
@@ -531,6 +539,8 @@ def assign_room(tenant_id:int,property_id:int,room_id:int,admin:AdminUser=Depend
         old = v3_meta(s,tenant_id,'room_meta',room.id)
         # In V3 an occupied room must not be moved across properties directly.
         if int(old.get('property_id',0) or 0)!=property_id:
+            from short_stay import guard_room_change
+            guard_room_change(s,room.id)
             occupied = [u for u in s.scalars(select(User).where(User.tenant_id==tenant_id,User.role=='resident',User.room==room.name)).all() if int(v3_meta(s,tenant_id,'resident_meta',u.id).get('property_id',0) or 0)==int(old.get('property_id',0) or 0)]
             if occupied:raise HTTPException(409,'Move residents from this room in the owner app before changing its property')
         v3_put(s,tenant_id,'room_meta',room.id,{**old,'property_id':property_id})

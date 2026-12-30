@@ -290,8 +290,7 @@ def display_photo(s, tenant_id, kind, identifier):
 
 
 def photo_revision(s, tenant_id, kind, identifier):
-    item = display_photo(s, tenant_id, kind, identifier)
-    return item.revision if item else 0
+    return s.scalar(select(DisplayPhoto.revision).where(DisplayPhoto.tenant_id==tenant_id,DisplayPhoto.kind==kind,DisplayPhoto.subject_id==identifier)) or 0
 
 
 def _photo_target(s, u, kind, identifier, write=False):
@@ -299,8 +298,23 @@ def _photo_target(s, u, kind, identifier, write=False):
         subject = s.scalar(select(User).where(User.id == identifier, User.tenant_id == u.tenant_id))
         if not subject: raise HTTPException(404, 'Profile not found')
         if write and identifier != u.id: raise HTTPException(403, 'Only your own profile photo can be changed')
-        if identifier != u.id and (u.role not in ('owner', 'manager') or subject.role != 'resident'):
-            raise HTTPException(403, 'Profile photo access denied')
+        if identifier != u.id:
+            from v3_api import chat_access, meta
+            from main import _platform_user_enabled
+            if u.role=='resident' and meta(s,u.tenant_id,'onboarding',u.id).get('documents_required') and identity_progress(s,u)['needs_submission']:
+                raise HTTPException(403, 'Complete identity submission first')
+            if not _platform_user_enabled(s, identifier):
+                raise HTTPException(404, 'Profile not found')
+            if u.role in ('owner','manager') and subject.role == 'resident':
+                return
+            if u.role not in ('owner','manager','resident') or subject.role not in ('owner','manager','resident'):
+                raise HTTPException(403, 'Profile photo access denied')
+            if u.role in ('owner','manager'):
+                return
+            pid = int(meta(s,u.tenant_id,'resident_meta',u.id).get('property_id',0) or 0)
+            chat_access(s,u,pid)
+            if subject.role == 'resident' and int(meta(s,u.tenant_id,'resident_meta',subject.id).get('property_id',0) or 0) != pid:
+                raise HTTPException(403, 'Profile photo access denied')
     elif kind == 'property':
         from v3_api import property_exists, visible_property
         if identifier < 0: raise HTTPException(404, 'Property not found')
@@ -351,10 +365,11 @@ async def save_display_photo(kind: str, identifier: int, file: UploadFile = File
     item = display_photo(s, u.tenant_id, kind, identifier)
     if item:
         item.content = clean_bytes
+        item.mime = 'image/jpeg'
         item.revision += 1
     else:
         item = DisplayPhoto(tenant_id=u.tenant_id, kind=kind, subject_id=identifier,
-                            content=clean_bytes, revision=1)
+                            content=clean_bytes, mime='image/jpeg', revision=1)
         s.add(item)
     s.commit()
     return {'ok': True, 'revision': item.revision}

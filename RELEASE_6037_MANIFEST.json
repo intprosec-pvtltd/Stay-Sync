@@ -1,0 +1,146 @@
+{
+  "release": 6037,
+  "version": "1.0.14",
+  "base_release": 6036,
+  "base_archive": "StaySync_Manage_Release_6036_Complete_Source.zip",
+  "base_archive_sha256": "1ddadc06662697063a4dbb95c36ed48189edfdd1b459d3cbd0325365d33007f4",
+  "accepted_base_archive_sha256": [
+    "1ddadc06662697063a4dbb95c36ed48189edfdd1b459d3cbd0325365d33007f4",
+    "7914b46f3f82d9fc0f7a624f04e58b63088340e78e3504d9be4e569e95f20a9c"
+  ],
+  "base_file_count": 493,
+  "complete_file_count": 500,
+  "updated_files": [
+    "backend/identity_api.py",
+    "backend/private_chat.py",
+    "backend/staysync_subscriptions.py",
+    "backend/trial_api.py",
+    "backend/v2_api.py",
+    "backend/v3_api.py",
+    "codemagic.yaml",
+    "mobile/android/app/src/main/kotlin/com/intprosec/pg_resident/MainActivity.kt",
+    "mobile/ios/Runner/AppDelegate.swift",
+    "mobile/lib/core/display_photo.dart",
+    "mobile/lib/features/account/identity_proof.dart",
+    "mobile/lib/features/community/chat.dart",
+    "mobile/lib/features/community/private_chat.dart",
+    "mobile/lib/features/dashboard/dashboard.dart",
+    "mobile/lib/features/subscription/owner_subscription_page.dart",
+    "mobile/pubspec.yaml",
+    "mobile/test/owner_property_delete_20261222_test.dart",
+    "mobile/test/release_6034_test.dart",
+    "mobile/test/subscription_customer_v3_test.dart"
+  ],
+  "new_files": [
+    "QA_6037.md",
+    "RELEASE_6037.md",
+    "RELEASE_6037_MANIFEST.json",
+    "backend/tests/test_release_6037.py",
+    "mobile/lib/core/photo_crop.dart",
+    "mobile/lib/core/screen_privacy.dart",
+    "scripts/rebuild_6037.ps1"
+  ],
+  "deleted_files": [],
+  "checksums": {
+    "backend/identity_api.py": {
+      "base_sha256": "714e1f9e9d3dbfa0f516d7cf22c86e553f1d349391ce8b6c52af34aeef7acbb7",
+      "incoming_sha256": "b65eb39e6628250dcb2dcd2ceadca2462d1a97054d79ef6ca6e9b042cc81030a"
+    },
+    "backend/private_chat.py": {
+      "base_sha256": "acfcb7d608c8f6fe5db381b7c9a8cc68b0a39da6bc7d86d8968f577fe4fd2f15",
+      "incoming_sha256": "6cde845653c032cb597ee6ee9a24acbc2eda8786d902a113d5fdef93f9442e6b"
+    },
+    "backend/staysync_subscriptions.py": {
+      "base_sha256": "80db94cdf034ee3c041479a91032ce9a14b7f1ce9183656fa576fb7fb68e59d1",
+      "incoming_sha256": "9c4e53b265917217c29955990122b68b875992a9f19f91c8bfcf2b9f0f6a2259"
+    },
+    "backend/trial_api.py": {
+      "base_sha256": "e693ba0851cd70d774162a4dff4248414e9122fb9197d2643a411742d75605d1",
+      "incoming_sha256": "90ee3d13e748b0db27bccd87b6118ef6e430a1f64e5257f9ae748a747323041d"
+    },
+    "backend/v2_api.py": {
+      "base_sha256": "6b2b67a5ee3419bd90ae3ed2407b63f1be46e93eb24aea6b3d09485864682881",
+      "incoming_sha256": "97f332c3679409635587453b25c0f804a55b86f47bebf3617ba35ecb6075535b"
+    },
+    "backend/v3_api.py": {
+      "base_sha256": "e57f9e696c38ba1b8fa5b75793ec908bcaef23d523126346b0c7e100e286cd05",
+      "incoming_sha256": "58ab192ddfc1424571139446838b7d81134f9884591bd0554fa1c758699e41f9"
+    },
+    "codemagic.yaml": {
+      "base_sha256": "7159cdf2b9d2e7d878d7807b1db73e9cc007bbc0215b8215aa84fc10b768e20c",
+      "incoming_sha256": "665427f8846529723a6c36a4c7b8b17b97e849647bcbe46538a37e0f85a9c8d6"
+    },
+    "mobile/android/app/src/main/kotlin/com/intprosec/pg_resident/MainActivity.kt": {
+      "base_sha256": "b5bbfc07ff4933d0cf6e1ba2eccbf607028a4c1cf2eb130d5aec8bd89be7ec3e",
+      "incoming_sha256": "53c1fb5c487e95d93f30ec2fbe60726d9aaba923da96b7e310736fda6a9b3fea"
+    },
+    "mobile/ios/Runner/AppDelegate.swift": {
+      "base_sha256": "9bc86273a1dea16b52a08c9a7adfd3645c6d23ab3ead16c3e0580eac29836393",
+      "incoming_sha256": "b148264ba357216c5a190736187bc966806424f275cf52a53458db474986be4f"
+    },
+    "mobile/lib/core/display_photo.dart": {
+      "base_sha256": "65c3119bc5a87120c7569c91331ad6dec8d4e8355fa8d0c91b09bc4a53c63d36",
+      "incoming_sha256": "ec38dec75c1059243759d50edf17699d31a39fdeb42df23cbba6d2ab09c6f9a3"
+    },
+    "mobile/lib/features/account/identity_proof.dart": {
+      "base_sha256": "62f39adf142caff8448842abe8cd9af8d233ddd49d294ffadca433713d1c42f3",
+      "incoming_sha256": "0452e1c5255f6b94595cf3c3c90bf9aeb4b0009211c567cbdc74db15383db06d"
+    },
+    "mobile/lib/features/community/chat.dart": {
+      "base_sha256": "65634d83520d439c10ee711305c2ef0e020acccc6538818071c1e706ca31e5ba",
+      "incoming_sha256": "dfebc09fbfc6adbacd609eb75b2d7fef161bfdad0a497c36e0a303c8dda8a15f"
+    },
+    "mobile/lib/features/community/private_chat.dart": {
+      "base_sha256": "1f2e61329c1b249f14b445fe6fd9600bdf23c61fcfd562ebd5cdc15b7976e5b4",
+      "incoming_sha256": "0bb5b1931992ec87a1f2f79871fe38338177eb4a20212c0abbfea8cd1bb335fe"
+    },
+    "mobile/lib/features/dashboard/dashboard.dart": {
+      "base_sha256": "f62b9c41ac208ec29e62ab672669f6c48b9942a844bede1506eeb0e80218a901",
+      "incoming_sha256": "b526b83a4a46cf111fd598385a7181b1ef8b20a782b7344cfbecfdec989e362f"
+    },
+    "mobile/lib/features/subscription/owner_subscription_page.dart": {
+      "base_sha256": "5dddb4764f6198fa09502b454e6a024d3ecd72a1a1f61bd8b5bb2033fdb8f9db",
+      "incoming_sha256": "7ee212dcc85caf2b364c58b007b663a15f68dfbbedd209f447d324db3ea32c6c"
+    },
+    "mobile/pubspec.yaml": {
+      "base_sha256": "f3d8e8c9125fdac7d38b2fdae7cd13f3092e0af092b2fab213f86cd1a8f4a9ee",
+      "incoming_sha256": "41cb7114f7e0e26e07b87e25cd23eae8bf501d908a95c017c3508d65d3bb9a71"
+    },
+    "mobile/test/owner_property_delete_20261222_test.dart": {
+      "base_sha256": "797a98d9e1d7711d13692afbaa5a2ed9c84786a124a328d437797e6b6e7f7295",
+      "incoming_sha256": "c473b7a290bb116b818181d7ff938cab58f83a45e71d70faf64d8efbe6e1b54a"
+    },
+    "mobile/test/release_6034_test.dart": {
+      "base_sha256": "89a257a95d56198eef3e2c5db12c6e8fc248340d4f0ff34c5e3c4eeebac83830",
+      "incoming_sha256": "30937fde5280e30da1bc46bdbbc28bb37d0f30ab8b6b086230c84ae39617fd53"
+    },
+    "mobile/test/subscription_customer_v3_test.dart": {
+      "base_sha256": "2280c5ae16efa1484ab4bc444c5f8ff1bf4e9ee29deda93712fdb419d9730aa3",
+      "incoming_sha256": "0cd76b1219080eb721f09aa5090f0b265856897f67df6ef50704e8741db01ebb"
+    },
+    "QA_6037.md": {
+      "base_sha256": null,
+      "incoming_sha256": "8f5fc694d95f05c6aa515b90191cfcf42e8e285aca2ef360d55c36b34f882d0c"
+    },
+    "RELEASE_6037.md": {
+      "base_sha256": null,
+      "incoming_sha256": "89e50c5d303f01b88fb7f7d38a7d514bbfde0590179e3a3e581cc8c60b1d8914"
+    },
+    "backend/tests/test_release_6037.py": {
+      "base_sha256": null,
+      "incoming_sha256": "524ddf9b48cda5a31cf67280e19f2ad33f0f46c1f991d1289520e46301c3c3a4"
+    },
+    "mobile/lib/core/photo_crop.dart": {
+      "base_sha256": null,
+      "incoming_sha256": "02468a92b1b947e3ad90b81ff404d48e5101bbaaa43b1d27e4d09ff9836b17a8"
+    },
+    "mobile/lib/core/screen_privacy.dart": {
+      "base_sha256": null,
+      "incoming_sha256": "b7bc92733c432d357c7636990e8fb8e05fadd5184699085c6a8ef2679f76a534"
+    },
+    "scripts/rebuild_6037.ps1": {
+      "base_sha256": null,
+      "incoming_sha256": "52a64522989cd79cc42bed557a7af4ff9fcc3181663ab137e7ec30b778b7850b"
+    }
+  }
+}

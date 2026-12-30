@@ -32,7 +32,8 @@ class AccountPage extends StatelessWidget {
             const SizedBox(width:14),
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text('${p['name']}',style:Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w800)),
-              Text('${p['email']}',overflow:TextOverflow.ellipsis,style:TextStyle(color:secondaryText(context))),
+              if(p['role']!='resident'&&!'${p['email']}'.endsWith('@staysync.invalid'))
+                Text('${p['email']}',overflow:TextOverflow.ellipsis,style:TextStyle(color:secondaryText(context))),
               if('${p['login_phone']??''}'.isNotEmpty)
                 Text('${p['login_phone']} · Login mobile',style:TextStyle(color:secondaryText(context),fontSize:12)),
               const SizedBox(height:5),
@@ -96,8 +97,7 @@ class AccountPage extends StatelessWidget {
 } class _ProfileEditorPageState extends State<ProfileEditorPage>{
   final form=GlobalKey<FormState>();
   final name=TextEditingController(),
-  email=TextEditingController(),
-  phone=TextEditingController();
+  email=TextEditingController();
   bool init=false,
   busy=false;
   @override void didChangeDependencies(){
@@ -106,13 +106,11 @@ class AccountPage extends StatelessWidget {
       final p=AppScope.of(context).profile;
       name.text='${p['name']}';
       email.text='${p['email']}';
-      phone.text='${p['phone']??''}'.trim();
       init=true;
     }
   }@override void dispose(){
     name.dispose();
     email.dispose();
-    phone.dispose();
     super.dispose();
   }@override Widget build(BuildContext context)=>PageBody(title:'Edit profile',
   children:[
@@ -124,6 +122,7 @@ class AccountPage extends StatelessWidget {
       decoration:const InputDecoration(labelText:'Full name'),
       validator:(v)=>(v??'').trim().length<2?'Use at least 2 characters':null),
       const SizedBox(height:16),
+      if(AppScope.of(context).profile['role']!='resident'&&!'${AppScope.of(context).profile['email']}'.endsWith('@staysync.invalid'))
       TextFormField(controller:email,
       keyboardType:TextInputType.emailAddress,
       decoration:const InputDecoration(labelText:'Email'),
@@ -152,8 +151,7 @@ class AccountPage extends StatelessWidget {
           Align(alignment:Alignment.centerRight,child:TextButton.icon(
             onPressed:busy?null:() {
               final p=AppScope.read(context).profile;
-              if(name.text.trim()!='${p['name']}' || email.text.trim()!='${p['email']}' ||
-                phone.text.trim()!='${p['phone']??''}') {
+              if(name.text.trim()!='${p['name']}' || email.text.trim()!='${p['email']}') {
                 feedback(context,'Save profile changes before changing the login number.');
                 return;
               }
@@ -165,13 +163,6 @@ class AccountPage extends StatelessWidget {
         ]),
       ),
       const SizedBox(height:8),
-      ExpansionTile(
-        tilePadding:EdgeInsets.zero,
-        childrenPadding:const EdgeInsets.only(bottom:8),
-        title:const Text('Alternate contact (optional)',style:TextStyle(fontSize:14)),
-        children:[TextFormField(controller:phone,keyboardType:TextInputType.phone,
-          decoration:const InputDecoration(labelText:'Contact phone',helperText:'For PG contact only.'))],
-      ),
       const SizedBox(height:12),
       FilledButton(onPressed:busy?null:()async{
         if(!form.currentState!.validate())return;
@@ -179,8 +170,7 @@ class AccountPage extends StatelessWidget {
         final ok=await perform(context,
         ()=>AppScope.of(context).updateProfile({
           'name':name.text.trim(),
-          'email':email.text.trim(),
-          'phone':phone.text.trim()
+          if(AppScope.read(context).profile['role']!='resident')'email':email.text.trim()
         }),
         success:'Profile updated');
         if(mounted){
@@ -377,16 +367,14 @@ class _AccommodationInfo extends StatelessWidget {
     const SizedBox(height:4),
     Text(value,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w700))
   ]);
-} class HelpPage extends StatelessWidget {
-  const HelpPage({
-    super.key
-  });
-  @override Widget build(BuildContext context)=>PageBody(title:'Help & support',
-  children:[
-    const HelpTicketsPanel(),
-    if(const {'owner','resident','manager','staff'}.contains(AppScope.of(context).profile['role'])) ...[const SectionTitle('Need technical access?'),FeatureTile(title:'Account Assistance',subtitle:'Generate a temporary code for an authorized support engineer',icon:Icons.security_outlined,onTap:()=>openPage(context,'supportAccess'))],
-    const SectionTitle('Frequently asked questions'),
-    for(final row in [
+} class HelpPage extends StatefulWidget {
+  const HelpPage({super.key,this.ticketId});
+  final String? ticketId;
+  @override State<HelpPage> createState()=>_HelpPageState();
+}
+class _HelpPageState extends State<HelpPage> {
+  int? _openFaq;
+  static const _faqs=[
       ('How do I pay rent?',
       'Pay your PG owner using the displayed UPI or bank details. Then upload payment proof in My rent. The owner checks the bank credit and approves it.'),
       ('How do I report an issue?',
@@ -395,18 +383,30 @@ class _AccommodationInfo extends StatelessWidget {
       'Use Forgot password on sign-in. Use your verified mobile number and SMS code. If SMS recovery is unavailable, contact your PG owner or platform support.'),
       ('Who can see my messages?',
       'Community messages are restricted by the server to members of your PG. Delete for me hides a message from your account. Unsend is available to the sender within 15 minutes.')
-    ])Surface(child:ExpansionTile(tilePadding:EdgeInsets.zero,
-    title:Text(row.$1,
-    style:const TextStyle(fontSize:13,
-    fontWeight:FontWeight.w800)),
+    ];
+  @override Widget build(BuildContext context)=>PageBody(title:'Help & support',
     children:[
-      Padding(padding:const EdgeInsets.symmetric(vertical:12),
-      child:Text(row.$2,
-      style:TextStyle(color:secondaryText(context),
-      fontSize:12,
-      height:1.6)))
-    ]))
-  ]);
+      HelpTicketsPanel(ticketId:widget.ticketId),
+      if(const {'owner','resident','manager','staff'}.contains(AppScope.of(context).profile['role'])) ...[const SectionTitle('Need technical access?'),FeatureTile(title:'Account Assistance',subtitle:'Generate a temporary code for an authorized support engineer',icon:Icons.security_outlined,onTap:()=>openPage(context,'supportAccess'))],
+      const SectionTitle('Frequently asked questions'),
+      for(var i=0;i<_faqs.length;i++)_faqCard(context,i),
+    ]);
+  Widget _faqCard(BuildContext context,int index){
+    final (question,answer)=_faqs[index];
+    final expanded=_openFaq==index;
+    return Surface(key:ValueKey('faq-$index'),child:Column(
+      crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Semantics(expanded:expanded,child:ListTile(
+          contentPadding:EdgeInsets.zero,
+          title:Text(question,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w800)),
+          trailing:Icon(expanded?Icons.expand_less:Icons.expand_more),
+          onTap:()=>setState(()=>_openFaq=expanded?null:index),
+        )),
+        AnimatedSize(duration:const Duration(milliseconds:200),alignment:Alignment.topCenter,
+          child:expanded?Padding(padding:const EdgeInsets.symmetric(vertical:12),
+            child:Text(answer,style:TextStyle(color:secondaryText(context),fontSize:12,height:1.6))):const SizedBox.shrink()),
+      ]));
+  }
 } class LegalPage extends StatelessWidget {
   const LegalPage({
     super.key
@@ -419,20 +419,20 @@ class FirstLoginPasswordPage extends StatefulWidget {
   @override State<FirstLoginPasswordPage> createState()=>_FirstLoginPasswordPageState();
 }
 class _FirstLoginPasswordPageState extends State<FirstLoginPasswordPage> {
-  bool showTemporary=false, showNew=false, showConfirm=false;
+  bool showNew=false, showConfirm=false;
   final form=GlobalKey<FormState>();
-  final initial=TextEditingController();
+  final current=TextEditingController();
   final newer=TextEditingController();
   final confirm=TextEditingController();
   bool busy=false;
   String? error;
-  @override void dispose(){initial.dispose();newer.dispose();confirm.dispose();super.dispose();}
+  @override void dispose(){current.dispose();newer.dispose();confirm.dispose();super.dispose();}
   Future<void> save()async{
     if(!form.currentState!.validate())return;
     setState(()=>busy=true);
     final app=AppScope.of(context);
     try{
-      await app.api.request('/v3/password',method:'POST',body:{'current_password':initial.text,'new_password':newer.text});
+      await app.api.request('/v3/password',method:'POST',body:{'new_password':newer.text,if(app.profile['role']!='resident') 'current_password':current.text});
       await app.logout(); // server revokes previous session after password change
     }catch(e){if(mounted)setState(()=>error='$e');}
     finally{if(mounted)setState(()=>busy=false);}
@@ -447,8 +447,10 @@ class _FirstLoginPasswordPageState extends State<FirstLoginPasswordPage> {
       const Text('Your PG owner gave you temporary access. Change that password before using Stay Sync Manage. You will sign in again afterward.'),
       const SizedBox(height:25),
       Form(key:form,child:Column(children:[
-        TextFormField(controller:initial,obscureText:!showTemporary,decoration:InputDecoration(labelText:'Temporary password',suffixIcon:IconButton(tooltip:showTemporary?'Hide temporary password':'Show temporary password',icon:Icon(showTemporary?Icons.visibility_off_outlined:Icons.visibility_outlined),onPressed:()=>setState(()=>showTemporary=!showTemporary))),validator:(v)=>(v??'').isEmpty?'Required':null),
-        const SizedBox(height:15),
+        if(AppScope.of(context).profile['role']!='resident')... [
+          TextFormField(controller:current,obscureText:true,decoration:const InputDecoration(labelText:'Temporary password'),validator:(v)=>(v??'').isEmpty?'Enter your temporary password':null),
+          const SizedBox(height:15),
+        ],
         TextFormField(controller:newer,obscureText:!showNew,decoration:InputDecoration(labelText:'New password',suffixIcon:IconButton(tooltip:showNew?'Hide new password':'Show new password',icon:Icon(showNew?Icons.visibility_off_outlined:Icons.visibility_outlined),onPressed:()=>setState(()=>showNew=!showNew))),validator:(v)=>passwordIssue(v??'')),
         const SizedBox(height:15),
         TextFormField(controller:confirm,obscureText:!showConfirm,decoration:InputDecoration(labelText:'Confirm new password',suffixIcon:IconButton(tooltip:showConfirm?'Hide confirmation':'Show confirmation',icon:Icon(showConfirm?Icons.visibility_off_outlined:Icons.visibility_outlined),onPressed:()=>setState(()=>showConfirm=!showConfirm))),validator:(v)=>v!=newer.text?'Passwords do not match':null),

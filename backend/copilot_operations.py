@@ -510,7 +510,7 @@ def render_answer(data,plan,properties,day):
     return '\n'.join([header]+render_group(data,plan,properties,day,pid)+notes)
 
 
-def operational_answer(s,user,question,history,offset_minutes):
+def operational_answer(s,user,question,history,offset_minutes,language="en"):
     """Return None for feature guidance; live reports never reach the model."""
     q=normalize(question)
     initial=detected_metrics(question)
@@ -542,6 +542,9 @@ def operational_answer(s,user,question,history,offset_minutes):
         # Avoid truncating individual numbers or complete report rows.
         if len(answer)>1800:
             return {**result,'answer':'This report has too many details for one message. Please ask for one metric or one PG at a time.','live_plan':plan}
+        if language!='en':
+            from copilot_language import localize_report
+            answer=localize_report(answer,language,[p['name'] for p in properties])
         result.update(answer=answer,live_plan=plan,live_data=True,
                       sources=[{'title':METRICS[m][0],'route':METRICS[m][1]} for m in plan['metrics'][:4]])
         return result

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, date, timedelta
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 
@@ -12,7 +12,8 @@ from main import (
     monthly_rent_due_date,
     _platform_user_enabled,
 )
-from v3_api import meta
+from v3_api import meta, alert
+from rent_reminders import billing_today
 
 
 def current_rent_period():
@@ -136,7 +137,7 @@ def automatic_billing_eligibility(resident, settings, period):
     except (ValueError, TypeError):
         return 'invalid_start_date'
 
-    if period <= start.strftime('%Y-%m'):
+    if period < start.strftime('%Y-%m') or (period == start.strftime('%Y-%m') and not settings.get('single_rent_date')):
         return 'not_commenced'
 
     activation = settings.get('auto_billing_from_period')
@@ -155,15 +156,25 @@ def automatic_billing_eligibility(resident, settings, period):
     return None
 
 
+def automatic_invoice_ready(due_date, today):
+    return today >= date.fromisoformat(due_date) - timedelta(days=1)
+
+
+def automatic_periods(today):
+    period=today.strftime('%Y-%m')
+    return [period, next_rent_period(period)] if (today+timedelta(days=1)).month!=today.month else [period]
+
+
 def generate_monthly_rent(session, tenant_id, period=None, *, automatic=False):
     period = period or current_rent_period()
 
     # Validate billing period before processing.
     monthly_rent_due_date(period, 1)
 
-    if automatic and period != current_rent_period():
+    today=billing_today()
+    if automatic and period not in automatic_periods(today):
         raise ValueError(
-            'Automatic billing is restricted to the current month'
+            'Automatic billing is restricted to the current month or next month on its preceding day'
         )
 
 
@@ -253,17 +264,29 @@ def generate_monthly_rent(session, tenant_id, period=None, *, automatic=False):
             settings.get('rent_due_day', 1)
         )
 
+        if automatic and not automatic_invoice_ready(due_date,today):
+            result['not_due_yet']=result.get('not_due_yet',0)+1
+            continue
+
         try:
             with session.begin_nested():
-                session.add(Invoice(
+                invoice=Invoice(
                     tenant_id=tenant_id,
                     resident_id=resident.id,
                     period=period,
                     amount=rent,
                     paid=Decimal('0.00'),
                     due_date=due_date
-                ))
+                )
+                session.add(invoice)
                 session.flush()
+                if automatic:
+                    # Explicitly targeted self-alerts are delivered; the target must receive
+                    # the alert. No public file or invoice data is exposed.
+                    alert(session,resident,'Rent invoice ready',
+                          f'Your rent for {period} is INR {rent:,.2f}. Due {due_date}. Open My rent to view your invoice.',
+                          'rent',user_id=resident.id,audience='resident',entity_id=invoice.id)
+                    session.flush()
 
             result['created'] += 1
 

@@ -1,7 +1,7 @@
 name: pg_resident
 publish_to: none
 description: COME.in owner, resident and maintenance mobile application
-version: 1.0.12+6035
+version: 1.0.21+6045
 environment:
   sdk: '>=3.8.0 <4.0.0'
 dependencies:
@@ -28,6 +28,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/meals/
     - assets/brand/intprosec_dark.webp
     - assets/brand/intprosec_on_dark.png
     - assets/branding/stay_sync_logo_transparent.png

@@ -1,0 +1,20 @@
+{
+  "base": "StaySync_Manage_Complete_Direct_UPI_GST_20261217.zip",
+  "release": "subscription_customer_v3_20261217",
+  "files": {
+    "backend/staysync_subscriptions.py": "e90665d9232a3a744d4046d2e5c69f77a6e4743a1635dca6b1e4ec358049c648",
+    "backend/subscription_integration.py": "987d0cb9df557674dacd28000f151cd5ddf0994a1ea8ead741b689e69ae2a8c0",
+    "mobile/lib/app/router.dart": "f61a2b2adca7b96b96b5028da0986373a3549f12a3945ed6f5120345f5a8540a",
+    "mobile/lib/features/dashboard/dashboard.dart": "90b1fdf6d20e5c245cf2cc7eceb2098f43053ea267713edd96558e081103005c",
+    "mobile/lib/features/subscription/owner_subscription_page.dart": "a5ae00e4c684c28e93c4f43f121d0bbe6bce1afb3911a5c942dbbcff7202dd01",
+    "mobile/lib/main.dart": "0e05515378592f85263371bf97013834f6c11304101d922da302c8afa9a6aea4",
+    "web/src/SubscriptionPayments.jsx": "c5de111da85e147549964356f4115f445bdfd5b148758e5fd98ae9cf404fd0ec",
+    "web/src/main.jsx": "bfb40b6b8413c9c952ac0ca7af5aa9c38196f180e02e71be98e8d8df412a3f4d",
+    "backend/tests/test_subscription_customer_v3.py": "02473bfce9d6b23bb4c4e6f31077d4b6159e46ed0c63bd34989c3195c49b5f76",
+    "mobile/test/subscription_customer_v3_test.dart": "fae3482c44042e5a08ca66d5d092acd18f4b272b30235deb0d1b3b2b0e2583aa",
+    "web/tests/subscription-customer-v3.test.mjs": "3d14c293deccc4c2d9a595455007b28de5c4cf8cfb0a193ff3345eb745f6c340",
+    "web/src/subscription-customer.css": "3be6bedb15a19ca15f70206965e4abebbc0dffd47d07e9fdd27e20df75c30c9d",
+    "SUBSCRIPTION_CUSTOMER_V3_RELEASE.md": "e497a0380e6d1b2a0645ecdd8c9fabde70ac490832c2a12e25ace927b8831fec"
+  },
+  "removed": []
+}

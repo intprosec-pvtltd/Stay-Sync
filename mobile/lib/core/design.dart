@@ -1,4 +1,5 @@
 import 'localization.dart';
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
@@ -102,6 +103,7 @@ class PageBody extends StatelessWidget {
     this.eager=false,
     this.notificationKey,
     this.floatingActionButton,
+    this.bottomAction,
     this.floatingPreferenceKey,
     this.actions=const [
     ],
@@ -110,7 +112,7 @@ class PageBody extends StatelessWidget {
   final String title;
   final bool homeHeader,eager;
   final Key? notificationKey;
-  final Widget? floatingActionButton;
+  final Widget? floatingActionButton, bottomAction;
   final String? floatingPreferenceKey;
   final String? subtitle;
   final List<Widget> children,
@@ -128,7 +130,7 @@ class PageBody extends StatelessWidget {
       ListView(padding:padding,physics:const AlwaysScrollableScrollPhysics(),children:content);
     final Widget page = refresh==null?list:RefreshIndicator(onRefresh:refresh!,child:list);
     return Scaffold(backgroundColor:dark?Theme.of(context).scaffoldBackgroundColor:workspaceBackground,appBar:workspaceAppBar(context,title,actions:actions,homeHeader:homeHeader,notificationKey:notificationKey),
-    body:SafeArea(top:false,child:floatingActionButton==null?page:FloatingAiOverlay(
+    body:SafeArea(top:false,child:bottomAction!=null?Column(children:[Expanded(child:page),Padding(padding:const EdgeInsets.fromLTRB(18,8,18,12),child:SizedBox(width:double.infinity,child:bottomAction))]):floatingActionButton==null?page:FloatingAiOverlay(
       preferenceKey:floatingPreferenceKey??'floating_ai_position',
       button:floatingActionButton!,child:page,
     )));
@@ -348,6 +350,11 @@ Future<void> Function() fn,
 Uint8List bytes,
 String name) async {
   try{
+    if(!kIsWeb&&defaultTargetPlatform==TargetPlatform.android){
+      final saved=await const MethodChannel('staysync/files').invokeMethod<String>('download',{'name':name,'bytes':bytes});
+      if(context.mounted)feedback(context,saved==null?'Download failed':'Saved to Downloads: $saved');
+      return;
+    }
     final path=await FilePicker.platform.saveFile(dialogTitle:'Save $name',
     fileName:name,
     bytes:bytes);

@@ -2,7 +2,7 @@
 import json
 import os
 import re
-from urllib.parse import urlencode
+from urllib.parse import urlencode, quote
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError, URLError
 
@@ -61,10 +61,19 @@ def validate_templates():
 def submit_sms(api_key,sender,peid,ctid,phone,code,*,body):
     if not re.fullmatch(r'\+91[6-9][0-9]{9}',phone) or not re.fullmatch(r'[0-9]{6}',code):
         raise SmsDeliveryError('invalid_destination')
-    req=Request('https://2factor.in/API/R1/',data=urlencode({
-        'module':'TRANS_SMS','apikey':api_key,'to':phone[1:],
-        'from':sender,'msg':body,'peid':peid,'ctid':ctid
-    }).encode(),headers={'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},method='POST')
+    otp_templates = {'1077473840027246015': 'SSM_VERIFICATION_OTP', '1077391590000094674': 'SSM_PASSWORD_RESET_V2'}
+    template_name = otp_templates.get(ctid)
+    if os.getenv('TWOFACTOR_SMS_OTP_V1', '0') == '1' and template_name:
+        endpoint = 'https://2factor.in/API/V1/' + '/'.join(
+            quote(value, safe='') for value in
+            (api_key, 'SMS', phone[3:], code, template_name)
+        )
+        req = Request(endpoint, headers={'Accept': 'application/json'}, method='GET')
+    else:
+        req=Request('https://2factor.in/API/R1/',data=urlencode({
+            'module':'TRANS_SMS','apikey':api_key,'to':phone[1:],
+            'from':sender,'msg':body,'peid':peid,'ctid':ctid
+        }).encode(),headers={'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},method='POST')
     try:
         with urlopen(req,timeout=15) as response:
             raw=response.read(65537)

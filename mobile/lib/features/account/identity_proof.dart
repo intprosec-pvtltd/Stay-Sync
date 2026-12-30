@@ -1,15 +1,17 @@
 import '../../core/managed_dialog.dart';
 import '../../core/localization.dart';
-import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
+import 'package:flutter/services.dart';
+import '../../core/screen_privacy.dart';
 import '../../app/controller.dart';
 import '../../core/design.dart';
 
 /// Manual review by the correct PG owner. Not DigiLocker verification.
 class IdentityProofPage extends StatefulWidget {
-  const IdentityProofPage({super.key, this.residentId});
+  const IdentityProofPage({super.key, this.residentId,this.documentFirst=false});
+  final bool documentFirst;
   final int? residentId;
 
   @override
@@ -28,14 +30,11 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
   bool consent = false;
   bool requested = false;
   Map<String,dynamic>? portrait;
-  bool portraitLoading = false;
   String? error;
 
   bool get ownerView => widget.residentId != null;
 
   Map<String, dynamic>? get latest => proofs.isEmpty ? null : proofs.first;
-  bool get canSubmit => !ownerView && !loading && error == null &&
-      (latest == null || latest!['status'] == 'rejected');
 
   @override
   void didChangeDependencies() {
@@ -74,52 +73,57 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
     }
   }
 
-  Future<void> submit() async {
-    if (!canSubmit || uploading) return;
-    if (!consent) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Please agree to share the document with your PG owner.')));
-      return;
-    }
-    final file = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
-      withData: true,
-    );
-    if (file == null || file.files.isEmpty || !mounted) return;
-    final selected = file.files.single;
-    if (selected.size > 5 * 1024 * 1024 || selected.bytes == null ||
-        selected.bytes!.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Choose a JPG, PNG or PDF file smaller than 5 MB.')));
-      return;
-    }
-    final mime = switch (selected.extension?.toLowerCase()) {
-      'jpg' || 'jpeg' => 'image/jpeg',
-      'png' => 'image/png',
-      'pdf' => 'application/pdf',
-      _ => '',
-    };
-    if (mime.isEmpty) return;
-    setState(() => uploading = true);
-    try {
-      await AppScope.read(context).api.upload(
-        '/identity/proofs', selected.name, selected.bytes!, mime);
-      if (!mounted) return;
-      await refresh();
-      if (mounted) await AppScope.of(context).refresh();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Document submitted. Your PG owner will review it.')));
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Upload failed: $e')));
-        // Server may have accepted a concurrent upload; get the latest status.
-        await refresh();
+  ({String name, Uint8List data, String mime})? pendingPortrait, pendingDocument;
+  bool replacingPortrait=false;
+  bool get needsPortrait => replacingPortrait || portrait == null || portrait?['status']=='rejected';
+  bool get needsDocument => latest == null || latest?['status']=='rejected';
+  Future<void> chooseProof(bool photo, String source) async {
+    if(uploading||ownerView)return;
+    try{
+      String name;
+      Uint8List bytes;
+      if(source=='document'){
+        final result=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:photo?['jpg','jpeg','png']:['pdf','jpg','jpeg','png'],withData:true);
+        if(result==null)return;
+        final file=result.files.single;
+        if(file.bytes==null)throw Exception('Unable to read file');
+        name=file.name;bytes=file.bytes!;
+      }else{
+        final x=await ImagePicker().pickImage(source:source=='camera'?ImageSource.camera:ImageSource.gallery,
+          preferredCameraDevice:photo?CameraDevice.front:CameraDevice.rear,imageQuality:85,maxWidth:1800);
+        if(x==null)return;
+        name=x.name;bytes=await x.readAsBytes();
       }
-    } finally {
-      if (mounted) setState(() => uploading = false);
-    }
+      if(!mounted)return;
+      final mime=switch(name.toLowerCase().split('.').last){
+        'jpg'||'jpeg'=>'image/jpeg','png'=>'image/png','pdf'=>'application/pdf',_=>'',
+      };
+      if(mime.isEmpty||(photo&&mime=='application/pdf')||bytes.isEmpty||bytes.length>(photo?2:5)*1024*1024){
+        feedback(context,photo?'Choose a JPG or PNG photo under 2 MB.':'Choose a JPG, PNG or PDF under 5 MB.');return;
+      }
+      final selected=(name:name,data:bytes,mime:mime);
+      setState((){if(photo){pendingPortrait=selected;}else{pendingDocument=selected;}});
+    }catch(e){if(mounted)feedback(context,e);}
+  }
+  Future<void> submit() async {
+    if(ownerView||uploading||!consent||(needsPortrait&&pendingPortrait==null)||(needsDocument&&pendingDocument==null))return;
+    setState(()=>uploading=true);
+    final app=AppScope.read(context);
+    try{
+      final photo=pendingPortrait, document=pendingDocument;
+      if(needsPortrait&&photo!=null){
+        await app.api.upload('/identity/portrait',photo.name,photo.data,photo.mime);
+        if(mounted)setState((){pendingPortrait=null;replacingPortrait=false;});
+      }
+      if(needsDocument&&document!=null){
+        await app.api.upload('/identity/proofs',document.name,document.data,document.mime);
+        if(mounted)setState(()=>pendingDocument=null);
+      }
+      if(mounted){await refresh();if(mounted)feedback(context,'Verification submitted for owner review.');}
+      await app.refresh();
+    }catch(e){
+      if(mounted){await refresh();if(mounted)feedback(context,'Submission incomplete: $e. Retry any missing proof.');}
+    }finally{if(mounted)setState(()=>uploading=false);}
   }
 
   Future<void> view(Map<String, dynamic> proof) async {
@@ -142,10 +146,8 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
             ],
           ));
         if (allow == true) {
-          await Share.shareXFiles([
-            XFile.fromData(Uint8List.fromList(bytes),
-              mimeType: 'application/pdf', name: 'resident-identity-proof.pdf'),
-          ]);
+          if(!mounted)return;
+          await openPrivatePdf(bytes);
         }
       }
     } catch (e) {
@@ -154,9 +156,18 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
     }
   }
 
+  Future<void> savePrivateFile(String path, String mime, String name) async {
+    try {
+      final bytes=await AppScope.read(context).api.download(path);
+      if(!mounted)return;
+      await saveBytes(context,bytes,name);
+    } catch (_) {
+      if(mounted)feedback(context,'Unable to save file. Please try again.');
+    }
+  }
+
   Future<void> review(Map<String, dynamic> proof, String decision) async {
     if (loading || latest?['id'] != proof['id'] || proof['status'] != 'pending') return;
-    final noteController = TextEditingController();
     try {
       final accepted = await showManagedDialog<bool>(context: context,
         builder: (ctx) => AlertDialog(
@@ -165,13 +176,6 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
             Text(decision == 'approved'
               ? 'Confirm that you manually reviewed this resident document.'
               : 'The resident can upload a replacement only after rejection.'),
-            if (decision == 'rejected') ...[
-              const SizedBox(height: 12),
-              TextField(controller: noteController, maxLength: 500, maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Reason for rejection (optional)',
-                  border: OutlineInputBorder())),
-            ],
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false),
@@ -186,15 +190,13 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
       if (accepted != true || !mounted) return;
       await AppScope.read(context).api.request(
         '/identity/proofs/${proof['id']}/review', method: 'POST',
-        body: {'decision': decision, 'note': noteController.text.trim()});
+        body: {'decision': decision, 'note': ''});
       await refresh();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(decision == 'approved' ? 'Document approved.' : 'Document rejected. Resident may resubmit.')));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Review failed: $e')));
-    } finally {
-      noteController.dispose();
     }
   }
 
@@ -243,64 +245,47 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
           padding: const EdgeInsets.only(top: 10),
           child: Text('Owner note: $note')),
         const SizedBox(height: 14),
-        SizedBox(width: double.infinity, child: OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: blue, backgroundColor: const Color(0xFFEAF2FF),
-            side: const BorderSide(color: Color(0xFF9BBCEB)),
-            padding: const EdgeInsets.symmetric(vertical: 12)),
-          onPressed: () => view(proof),
-          icon: const Icon(Icons.visibility_outlined),
-          label: Text(tr(context,'Open document')))),
+        Row(children:[
+          Expanded(child:OutlinedButton.icon(onPressed:()=>view(proof),
+            icon:const Icon(Icons.visibility_outlined),label:const Text('Open'))),
+          if(ownerView)...[
+            const SizedBox(width:10),
+            Expanded(child:OutlinedButton.icon(
+              onPressed:()=>savePrivateFile('/identity/proofs/${proof['id']}/file','${proof['mime']}','identity-proof.${proof['mime']=='application/pdf'?'pdf':proof['mime']=='image/png'?'png':'jpg'}'),
+              icon:const Icon(Icons.download_outlined),label:const Text('Download'))),
+          ],
+        ]),
         if (ownerView && current && status == 'pending') ...[
           const SizedBox(height: 10),
           Row(children: [
-            Expanded(child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: green, foregroundColor: Colors.white),
-              onPressed: () => review(proof, 'approved'),
-              icon: const Icon(Icons.check_circle_outline),
-              label: Text(tr(context,'Approve')))),
-            const SizedBox(width: 10),
             Expanded(child: FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: red, foregroundColor: Colors.white),
               onPressed: () => review(proof, 'rejected'),
               icon: const Icon(Icons.cancel_outlined),
               label: Text(tr(context,'Reject')))),
+            const SizedBox(width: 10),
+            Expanded(child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: green, foregroundColor: Colors.white),
+              onPressed: () => review(proof, 'approved'),
+              icon: const Icon(Icons.check_circle_outline),
+              label: Text(tr(context,'Approve')))),
           ]),
         ],
       ],
     ));
   }
 
-  Future<void> uploadPortrait() async {
-    if (portraitLoading || ownerView || portrait?['status']=='pending') return;
-    if (!consent) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content:Text('Please agree to share your photograph with your PG owner.')));
-      return;
-    }
-    final picked=await FilePicker.platform.pickFiles(
-      type:FileType.custom,allowedExtensions:['jpg','jpeg','png'],withData:true);
-    if(picked==null||picked.files.isEmpty||!mounted)return;
-    final selected=picked.files.single;
-    if(selected.bytes==null||selected.bytes!.isEmpty||selected.size>2*1024*1024){
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Choose a JPG or PNG photo smaller than 2 MB.')));
-      return;
-    }
-    setState(()=>portraitLoading=true);
-    try{
-      await AppScope.read(context).api.upload('/identity/portrait',selected.name,
-        selected.bytes!,selected.extension?.toLowerCase()=='png'?'image/png':'image/jpeg');
-      await refresh();
-      if(mounted)await AppScope.of(context).refresh();
-    }catch(e){
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Photo upload failed: $e')));
-    }finally{if(mounted)setState(()=>portraitLoading=false);}
+  Future<void> openPrivatePdf(Uint8List bytes) async {
+    await const MethodChannel('staysync/files').invokeMethod<void>('openPdf',bytes);
   }
 
-  Future<void> _previewImage(Uint8List bytes, String title) {
-    return showDialog<void>(
+  Future<void> _previewImage(Uint8List bytes, String title, {bool protect=false}) async {
+    if(protect)await ScreenPrivacy.acquire();
+    try {
+    if(!mounted)return;
+    await showDialog<void>(
       context: context,
       builder: (dialogContext) => Dialog(
         clipBehavior: Clip.antiAlias,
@@ -326,6 +311,7 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
         ),
       ),
     );
+    } finally {if(protect)await ScreenPrivacy.release();}
   }
 
   Future<void> viewPortrait() async {
@@ -333,7 +319,7 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
     try{
       final bytes=await AppScope.read(context).api.download('/identity/portrait/${portrait!['id']}/file');
       if(!mounted)return;
-      await _previewImage(bytes, 'Resident photograph');
+      await _previewImage(bytes, 'Resident photograph',protect:true);
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Cannot open photograph.')));}
   }
 
@@ -358,56 +344,66 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
     Text(portrait==null?'Not submitted':'Status: ${portrait!['status']}',
       style:const TextStyle(fontSize:14)),
     const SizedBox(height:10),
-    if(portrait!=null)OutlinedButton.icon(onPressed:viewPortrait,
-      icon:const Icon(Icons.visibility_outlined),label:const Text('View photograph')),
-    if(!ownerView&&(portrait==null||portrait!['status']=='rejected'||portrait!['status']=='approved'))
-      FilledButton.icon(onPressed:portraitLoading||!consent?null:uploadPortrait,
-        icon:const Icon(Icons.add_a_photo_outlined),label:Text(portraitLoading?'Uploading…':portrait==null?'Upload photograph':'Change photograph')),
-    if(ownerView&&portrait?['status']=='pending')Wrap(spacing:8,runSpacing:6,children:[
-      FilledButton(onPressed:()=>reviewPortrait('approved'),child:const Text('Approve photo')),
-      OutlinedButton(onPressed:()=>reviewPortrait('rejected'),child:const Text('Request replacement')),
+    if(portrait!=null)Row(children:[
+      Expanded(child:OutlinedButton.icon(onPressed:viewPortrait,
+        icon:const Icon(Icons.visibility_outlined),label:const Text('View photo'))),
+      if(ownerView)...[
+        const SizedBox(width:10),
+        Expanded(child:OutlinedButton.icon(
+          onPressed:()=>savePrivateFile('/identity/portrait/${portrait!['id']}/file','${portrait!['mime']??'image/jpeg'}','resident-photo.${portrait!['mime']=='image/png'?'png':'jpg'}'),
+          icon:const Icon(Icons.download_outlined),label:const Text('Download'))),
+      ],
+    ]),
+    const SizedBox(height:12),
+    if(ownerView&&portrait?['status']=='pending')Row(children:[
+      Expanded(child:FilledButton(onPressed:()=>reviewPortrait('rejected'),style:FilledButton.styleFrom(backgroundColor:red,foregroundColor:Colors.white),child:const Text('Reject'))),
+      const SizedBox(width:10),
+      Expanded(child:FilledButton(onPressed:()=>reviewPortrait('approved'),style:FilledButton.styleFrom(backgroundColor:green,foregroundColor:Colors.white),child:const Text('Approve'))),
     ]),
   ]));
 
-  Widget _uploadForm() => Surface(child: Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const Text('Submit an identity document',
-        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: plum)),
-      const SizedBox(height: 8),
-      const Text('Upload a clear ID photo or PDF for PG owner review.'),
-      const SizedBox(height: 12),
-      Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(15),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF5EFF8),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFE5D6E9))),
-        child: const Column(children: [
-          Icon(Icons.upload_file_outlined, size: 37, color: plum),
-          SizedBox(height: 6),
-          Text('JPG, PNG or PDF', style: TextStyle(fontWeight: FontWeight.w800)),
-          Text('Up to 5 MB • One pending submission',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: Color(0xFF76657C))),
-        ]),
+  Widget _proofInput(bool photo) {
+    final selected=photo?pendingPortrait:pendingDocument;
+    final title=photo?'Resident photograph':'Identity document';
+    return Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Row(children:[Icon(photo?Icons.person_outline:Icons.badge_outlined,color:Theme.of(context).colorScheme.primary),
+        const SizedBox(width:10),Expanded(child:Text(title,style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w800))),
+        if(selected!=null)const Icon(Icons.check_circle,color:green)]),
+      const SizedBox(height:8),
+      if(selected!=null)...[
+        if(selected.mime.startsWith('image/'))GestureDetector(onTap:()=>_previewImage(selected.data,title,protect:photo),child:ClipRRect(borderRadius:BorderRadius.circular(12),child:Image.memory(selected.data,height:132,fit:BoxFit.contain))),
+        Text(selected.name,maxLines:1,overflow:TextOverflow.ellipsis),
+        if(selected.mime=='application/pdf')TextButton.icon(onPressed:()async{
+          final allow=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Preview private PDF?'),content:const Text('Open only in a trusted app.'),actions:[
+            TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+            FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Open PDF'))]));
+          if(allow!=true||!mounted)return;
+          try{await openPrivatePdf(selected.data);}catch(e){if(mounted)feedback(context,e);}
+        },icon:const Icon(Icons.visibility_outlined),label:const Text('Preview PDF')),
+
+        const Text('Ready to submit',style:TextStyle(color:green)),
+      ]else Text(photo?'Take a clear face photo or select one.':'Photograph your ID or upload a PDF.'),
+      const SizedBox(height:8),
+      OutlinedButton.icon(
+        onPressed:uploading?null:() async {
+          final source=await showModalBottomSheet<String>(
+            context:context,
+            useSafeArea:true,
+            showDragHandle:true,
+            builder:(ctx)=>SafeArea(child:Wrap(children:[
+              ListTile(leading:const Icon(Icons.camera_alt_outlined),title:const Text('Camera'),onTap:()=>Navigator.pop(ctx,'camera')),
+              ListTile(leading:const Icon(Icons.photo_library_outlined),title:const Text('Gallery'),onTap:()=>Navigator.pop(ctx,'gallery')),
+              ListTile(leading:const Icon(Icons.folder_open_outlined),title:Text(photo?'Image file':'Document'),onTap:()=>Navigator.pop(ctx,'document')),
+            ])),
+          );
+          if(source!=null&&mounted)await chooseProof(photo,source);
+        },
+        icon:const Icon(Icons.add_circle_outline),
+        label:Text(selected==null?(photo?'Upload photo':'Upload document'):'Replace file'),
       ),
-      const SizedBox(height: 10),
-      const Text('Use masked Aadhaar or another accepted ID. Never upload unmasked Aadhaar.',
-        style: TextStyle(fontSize: 12, color: Color(0xFF76657C))),
-      const SizedBox(height: 6),
-      SizedBox(width: double.infinity, child: FilledButton.icon(
-        style: FilledButton.styleFrom(backgroundColor: plum,
-          padding: const EdgeInsets.symmetric(vertical: 13)),
-        onPressed: uploading || !consent ? null : submit,
-        icon: uploading
-            ? const SizedBox(width: 18, height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-            : const Icon(Icons.file_upload_outlined),
-        label: Text(uploading ? 'Submitting…' : 'Upload ID proof'))),
-    ],
-  ));
+      if(!photo)const Text('Use masked Aadhaar or another accepted ID. Never upload unmasked Aadhaar.',style:TextStyle(fontSize:12)),
+    ]));
+  }
 
   Widget _residentSummary(Map<String, dynamic> proof) {
     final status = '${proof['status']}';
@@ -453,27 +449,34 @@ class _IdentityProofPageState extends State<IdentityProofPage> {
           TextButton(onPressed: refresh, child: const Text('Try again')),
         ])),
       if (!loading && error == null) ...[
-        if (!ownerView) Surface(child: CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          value: consent,
-          onChanged: uploading || portraitLoading ? null : (v) => setState(() => consent = v ?? false),
-          title: const Text('I agree to share my photograph and identity document with my PG owner for review.'),
-          controlAffinity: ListTileControlAffinity.leading,
-        )),
-        _portraitCard(),
         if (!ownerView) ...[
-          if (latest != null) _residentSummary(latest!),
-          if (canSubmit) ...[
-            if (latest != null) const SizedBox(height: 12),
-            _uploadForm(),
+          if(needsPortrait)...[
+            _proofInput(true),
+            if(replacingPortrait)TextButton(onPressed:uploading?null:()=>setState((){replacingPortrait=false;pendingPortrait=null;}),child:const Text('Cancel photo replacement')),
+          ]else ...[
+            _portraitCard(),
+            if(portrait?['status']=='approved')TextButton(onPressed:uploading?null:()=>setState(()=>replacingPortrait=true),child:const Text('Change photograph')),
+          ],
+          if(needsDocument)_proofInput(false) else if(latest!=null)_residentSummary(latest!),
+          if(needsPortrait||needsDocument)...[
+            Surface(child:CheckboxListTile(
+              contentPadding:EdgeInsets.zero,value:consent,
+              onChanged:uploading?null:(v)=>setState(()=>consent=v??false),
+              title:const Text('I agree to share these proofs with my PG owner for review.'),
+              controlAffinity:ListTileControlAffinity.leading)),
+            FilledButton.icon(onPressed:uploading||!consent||(needsPortrait&&pendingPortrait==null)||(needsDocument&&pendingDocument==null)?null:submit,
+              icon:uploading?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.check_circle_outline),
+              label:Text(uploading?'Submitting…':'Submit verification')),
           ],
         ] else ...[
+          if(!widget.documentFirst)_portraitCard(),
           if (proofs.isEmpty) const Surface(
             child: Text('This resident has not submitted an ID proof yet.')),
           for (var i = 0; i < proofs.length; i++) ...[
             _proofCard(proofs[i], current: i == 0),
             const SizedBox(height: 10),
           ],
+          if(widget.documentFirst)_portraitCard(),
         ],
       ],
     ],

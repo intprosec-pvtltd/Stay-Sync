@@ -55,14 +55,14 @@ def test_billable_people_and_gst_with_historical_invoices(tmp_path):
     store.save_setting('qa','tax',config())
     store.save_profile('1',profile())
     q=store.quote('1',1,1)
-    assert (q['billable_users'],q['subtotal_cents'],q['gst_cents'],q['amount_cents'])==(2,5800,1044,6844)
+    assert (q['billable_users'],q['subtotal_cents'],q['gst_cents'],q['amount_cents'])==(2,7800,1404,9204)
     assert store.quote('1',501,2,months=3)['amount_cents']==503*3422*3
-    i=store.issue_invoice('1','2026-11',20,1,owners=1,expected_amount_cents=6844)
+    i=store.issue_invoice('1','2026-11',20,1,owners=1,expected_amount_cents=9204)
     assert i['owners']==1 and i['billable_users']==2
-    assert store.issue_invoice('1','2026-11',99,99,owners=9)['amount_cents']==6844
-    assert calculate_invoice(100,1)['amount_cents']==345622
+    assert store.issue_invoice('1','2026-11',99,99,owners=9)['amount_cents']==9204
+    assert calculate_invoice(100,1)['amount_cents']==310222
     store.save_setting('qa','discount:1',1000)
-    assert store.quote('1',1,1)['discount_cents']==580
+    assert store.quote('1',1,1)['discount_cents']==780
 
 
 def test_distinct_active_owner_and_eligible_resident_count():

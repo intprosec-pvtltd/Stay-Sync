@@ -1,0 +1,170 @@
+{
+  "release": 6036,
+  "version": "1.0.13",
+  "base_release": 6035,
+  "base_archive": "StaySync_Manage_Release_6035_Complete_Source.zip",
+  "base_archive_sha256": "bb6bbff0399723fe560ab0ebef365999848ef57ab5c4a869c87f362399104033",
+  "updated_files": [
+    "backend/account_deletion.py",
+    "backend/copilot.py",
+    "backend/copilot_knowledge.json",
+    "backend/copilot_operations.py",
+    "backend/meal_polls.py",
+    "backend/monthly_rent.py",
+    "backend/push_notifications.py",
+    "backend/rent_scheduler.py",
+    "backend/test_identity_api.py",
+    "backend/tests/test_automatic_rent_generation.py",
+    "backend/tests/test_meal_polls_notifications_login.py",
+    "backend/tests/test_rent_scheduler.py",
+    "backend/v3_api.py",
+    "codemagic.yaml",
+    "mobile/lib/app/router.dart",
+    "mobile/lib/core/push_notifications.dart",
+    "mobile/lib/features/account/account.dart",
+    "mobile/lib/features/account/identity_proof.dart",
+    "mobile/lib/features/dashboard/copilot_page.dart",
+    "mobile/lib/features/management/entity_form.dart",
+    "mobile/lib/features/management/management.dart",
+    "mobile/lib/features/subscription/owner_subscription_page.dart",
+    "mobile/pubspec.yaml",
+    "mobile/test/release_6034_test.dart",
+    "mobile/test/release_6035_test.dart",
+    "mobile/test/subscription_customer_v3_test.dart"
+  ],
+  "new_files": [
+    "QA_6036.md",
+    "RELEASE_6036.md",
+    "RELEASE_6036_MANIFEST.json",
+    "backend/copilot_language.py",
+    "backend/tests/test_release_6036.py",
+    "docs/rent-automation-6036.md"
+  ],
+  "deleted_files": [],
+  "checksums": {
+    "QA_6036.md": {
+      "base_sha256": null,
+      "incoming_sha256": "9c0d5e1b782d488ca952cd4e2425b98d25aa4c0a0fd716af9780c89eff699ffa"
+    },
+    "RELEASE_6036.md": {
+      "base_sha256": null,
+      "incoming_sha256": "9a1d8fffc6adb72b3149dc661d43518969cb82b13a0fb604226d85fc28d1bb7b"
+    },
+    "backend/account_deletion.py": {
+      "base_sha256": "d157196e769910d9b7099f870cae8611184e4633862eeb8def066420d24328f6",
+      "incoming_sha256": "1e359211671d4d1e9405b0d870e9720b18807735e3fe492de6e526c1239bbbed"
+    },
+    "backend/copilot.py": {
+      "base_sha256": "65265c6aabc14dc865ccc001cc381ef4bc39ab50303010944c2f819ae00717b3",
+      "incoming_sha256": "fb6185fb3b9ffc39b7d77194cb827dc2c2c29ec4305a04dcb92fb6e612c10b2f"
+    },
+    "backend/copilot_knowledge.json": {
+      "base_sha256": "c688c6047f3d7b47a41823fc39bdc5c59a89e4ef812cd06ed35177243b81f489",
+      "incoming_sha256": "ffa62fb3692f891be32e7e5c16e488c7ac72798ebc52fb6fa80d53621d035e5d"
+    },
+    "backend/copilot_language.py": {
+      "base_sha256": null,
+      "incoming_sha256": "d9e61b2ab34d3772312577efa23289bccb59bea68f449af2feff4cbb38ab63d3"
+    },
+    "backend/copilot_operations.py": {
+      "base_sha256": "2814028ef06cf4e9ae3678abae639f95ec5b21b17a445495bd8dd2d7a2c8ccd9",
+      "incoming_sha256": "756e94e7a6af17b5265e66a57aa3e0f628c8751a47413546fa5760be6d6e4f3a"
+    },
+    "backend/meal_polls.py": {
+      "base_sha256": "e3db2074faf02908bd8efa41eedd82e88e6f4a64232d2a2a2e886bc73f52c71c",
+      "incoming_sha256": "ecb601a7a0db83165e24ae71e3acf3b6fd0752bf5e9c9933734ce99cc5ee72a2"
+    },
+    "backend/monthly_rent.py": {
+      "base_sha256": "b62bd53b0015f9d22873bd42178d1a2b0849c8707177baeeb736a53f9c4620d7",
+      "incoming_sha256": "8fcf3535fda47f260833377b2961d47a403a300db12a8ccc5aa3cb01dfa4efa0"
+    },
+    "backend/push_notifications.py": {
+      "base_sha256": "189e9ff98ce45d28536bd9e8cd77dcce9bc8a53a8d1fab199bd9be5ad2bfd75b",
+      "incoming_sha256": "26f491f2ec47851bfb557840e22b8d6c7316e15c7ab3a9e95fb7c963871897fe"
+    },
+    "backend/rent_scheduler.py": {
+      "base_sha256": "6cdc353f8a0bcfb939ed6d6db982781562925dd3633b93f5f59b26138c0353d0",
+      "incoming_sha256": "dce8943b2f24c568ceee9d503bfc6f18acfe3c27b15e25a47fd9906bfe1f4148"
+    },
+    "backend/test_identity_api.py": {
+      "base_sha256": "0f6c57169493bdeb0ea6d18aadffc5e41b136bf30b2deb306a8dd66b69c878c4",
+      "incoming_sha256": "7383eee0a2487b95aaa1fd0b533cb5c2c795eb1c6a6eeac3258891fada891651"
+    },
+    "backend/tests/test_automatic_rent_generation.py": {
+      "base_sha256": "93585d1f2c9f0675722bfc8bdce091ddd7fed36d55312d5ff82836f79512210c",
+      "incoming_sha256": "83ad014bc2606e728b3823b090918a48b9e153a8979c87b291817a477957e34a"
+    },
+    "backend/tests/test_meal_polls_notifications_login.py": {
+      "base_sha256": "4920a997d53263176cb323ff6199f312c1dab334f0607bcc697559fbbf53fdf6",
+      "incoming_sha256": "6f64a79ad3d1ccce46901cb317250e506477f0f8960f1952e43b57bdaafa775e"
+    },
+    "backend/tests/test_release_6036.py": {
+      "base_sha256": null,
+      "incoming_sha256": "8e59e735b0194a7002041d8c1776523104c6eb3daefce3059783b0df3c6d33a4"
+    },
+    "backend/tests/test_rent_scheduler.py": {
+      "base_sha256": "b331fc29a00afc656a5a368498383f27e9da8b5a32b56a37d50032070b98cc21",
+      "incoming_sha256": "c8e16b2419108421793fa69a156a52766f39353243258de609b3693e4cffa6e5"
+    },
+    "backend/v3_api.py": {
+      "base_sha256": "bb1a3b7f55268d4748dec6d803dae8a170eaa805a114a39e2074bb9120a90d6a",
+      "incoming_sha256": "e57f9e696c38ba1b8fa5b75793ec908bcaef23d523126346b0c7e100e286cd05"
+    },
+    "codemagic.yaml": {
+      "base_sha256": "c3ca0c013e29bb4dd8020731ec8df64cb1fb8fe34bb12665abf317f11464ba19",
+      "incoming_sha256": "7159cdf2b9d2e7d878d7807b1db73e9cc007bbc0215b8215aa84fc10b768e20c"
+    },
+    "docs/rent-automation-6036.md": {
+      "base_sha256": null,
+      "incoming_sha256": "ba60de4e1d1db4dea68772b459f57a6dc9366bd29ab03778f6d9d460f74bf60c"
+    },
+    "mobile/lib/app/router.dart": {
+      "base_sha256": "855c94e35d0460e3b9ae104093369cc4637bd47fba53f158963c1d42bc562dc3",
+      "incoming_sha256": "d80ebd651f9f8d4237fba59e8bd25f8abd1a996d43439defa3ecf8372595bd43"
+    },
+    "mobile/lib/core/push_notifications.dart": {
+      "base_sha256": "eb9b55bc2fc8b70b36d213340e590619ff51d4abe6e11dd039101d7ed5899c70",
+      "incoming_sha256": "2c0caa34646e2044694701a100e38102595ba6cdf7a63a4b895ea912f115e61b"
+    },
+    "mobile/lib/features/account/account.dart": {
+      "base_sha256": "d436e14e3b70c3de3685fdb3b05a8a613661d7203b96dc17c8487a45fd55dedf",
+      "incoming_sha256": "271276a30afaecbfe3899b74d4dc402a46df47e5e56cb4748a8ac504cacb24ea"
+    },
+    "mobile/lib/features/account/identity_proof.dart": {
+      "base_sha256": "3426dd3eff02a32acf6e81da0dccce3bb08f492542917909920056ef1ceb5fc2",
+      "incoming_sha256": "62f39adf142caff8448842abe8cd9af8d233ddd49d294ffadca433713d1c42f3"
+    },
+    "mobile/lib/features/dashboard/copilot_page.dart": {
+      "base_sha256": "7873c45dcf69b190c18bd0735892f82f929a7bc5f504dde44fba46cc68929d4f",
+      "incoming_sha256": "f035c45aa6caa21a1e6499957764e379d27f08fc70265d755273485afd8144ca"
+    },
+    "mobile/lib/features/management/entity_form.dart": {
+      "base_sha256": "79e1751b94bf1b96296c5279014f501ff54408009632bd233b134992e37b9742",
+      "incoming_sha256": "40f0c87d724ad0a37504e88ff0d70c3a9e1d330c8107cca2f9a5eedc87b69f97"
+    },
+    "mobile/lib/features/management/management.dart": {
+      "base_sha256": "fa3142644ea805ecd4ee0b86f1732ddda824fa79eaf62be0c458d057bd15ee5b",
+      "incoming_sha256": "b6a0b7e22968a4eabeef68430c76581909526605a93c1c53e430b2c8e3b04c32"
+    },
+    "mobile/lib/features/subscription/owner_subscription_page.dart": {
+      "base_sha256": "f302c5bb4a0f08bb8e22f100b1e748fa600b802407fe7f7a3daee2d3350aaac3",
+      "incoming_sha256": "5dddb4764f6198fa09502b454e6a024d3ecd72a1a1f61bd8b5bb2033fdb8f9db"
+    },
+    "mobile/pubspec.yaml": {
+      "base_sha256": "c348c4e12636a9ca191488ee8bd5b48d61f37b04d2b3679b3b659c94b2a4f3b7",
+      "incoming_sha256": "f3d8e8c9125fdac7d38b2fdae7cd13f3092e0af092b2fab213f86cd1a8f4a9ee"
+    },
+    "mobile/test/release_6034_test.dart": {
+      "base_sha256": "24bbca3c732c606cd31b3ac6f852ea1e20172875a07c7f2139cb578fd72b683d",
+      "incoming_sha256": "89a257a95d56198eef3e2c5db12c6e8fc248340d4f0ff34c5e3c4eeebac83830"
+    },
+    "mobile/test/release_6035_test.dart": {
+      "base_sha256": "dcb536804d363e4a3f3e28736dad88e84b3c18c657143fcc6469970329d8ab9a",
+      "incoming_sha256": "426a6e574d5ccf68eb72d435b19ee9e5cf331a4e8ce7540f9a3665ed193ddd4e"
+    },
+    "mobile/test/subscription_customer_v3_test.dart": {
+      "base_sha256": "7e3171ab8be62ea8ebc5d3476d81145c11bd7db8ffc2641d43f0dd007eff3264",
+      "incoming_sha256": "2280c5ae16efa1484ab4bc444c5f8ff1bf4e9ee29deda93712fdb419d9730aa3"
+    }
+  }
+}

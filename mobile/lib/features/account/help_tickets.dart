@@ -8,7 +8,8 @@ import '../../app/controller.dart';
 import '../../core/design.dart';
 
 class HelpTicketsPanel extends StatefulWidget {
-  const HelpTicketsPanel({super.key});
+  const HelpTicketsPanel({super.key,this.ticketId});
+  final String? ticketId;
   @override State<HelpTicketsPanel> createState()=>_HelpTicketsPanelState();
 }
 class _HelpTicketsPanelState extends State<HelpTicketsPanel> {
@@ -26,7 +27,7 @@ class _HelpTicketsPanelState extends State<HelpTicketsPanel> {
     super.didChangeDependencies();
     _route = ModalRoute.of(context);
   }
-  @override void initState(){super.initState();WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted) load();});timer=Timer.periodic(const Duration(seconds:15),(_){if(mounted&&_route?.isCurrent==true&&WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed&&offset==0&&!busy&&!polling)quietLoad();});}
+  @override void initState(){super.initState();WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted) load();});timer=Timer.periodic(const Duration(seconds:15),(_){if(mounted&&_route?.isCurrent==true&&WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed&&widget.ticketId==null&&offset==0&&!busy&&!polling)quietLoad();});}
   @override void dispose(){timer?.cancel();super.dispose();}
   Future<void> quietLoad() async {polling=true;try{final data=await AppScope.read(context).api.request('/v3/support/help?offset=0&limit=50') as List;if(mounted&&!busy&&offset==0)setState((){tickets=data.map((e)=>Map<String,dynamic>.from(e as Map)).toList();more=data.length==50;});}catch(_){/* Keep last successful results. */}finally{polling=false;}}
   Future<void> attach(String id) async {final pick=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['pdf','png','jpg','jpeg'],withData:true);if(!mounted||pick==null)return;final f=pick.files.single;if(f.bytes==null||f.size>2*1024*1024){setState(()=>error='Choose a PDF or image up to 2 MB.');return;}await load(path:'/v3/support/help/$id/attachments',body:{'name':f.name,'content':base64Encode(f.bytes!)});}
@@ -39,7 +40,7 @@ class _HelpTicketsPanelState extends State<HelpTicketsPanel> {
     try {
       if(path!=null){await api.request(path,method:'POST',body:body);if(mounted)setState(()=>notice='Your request was submitted.');}
       final target=page??offset;
-      final data=await api.request('/v3/support/help?offset=$target&limit=50') as List;
+      final data=widget.ticketId==null?await api.request('/v3/support/help?offset=$target&limit=50') as List:[await api.request('/v3/support/help/${Uri.encodeComponent(widget.ticketId!)}/notification-target')];
       if(mounted)setState((){tickets=data.map((e)=>Map<String,dynamic>.from(e as Map)).toList();offset=target;more=data.length==50;});
     }catch(e){if(mounted)setState(()=>error=e.toString());}
     finally{if(mounted)setState(()=>busy=false);}
@@ -69,9 +70,10 @@ class _HelpTicketsPanelState extends State<HelpTicketsPanel> {
     ]),
     const SizedBox(height:12),
     DropdownButtonFormField<String>(initialValue:filter,decoration:const InputDecoration(labelText:'Filter by status'),items:[for(final s in ['all','open','in_progress','waiting_customer','closed'])DropdownMenuItem(value:s,child:Text(human(s)))],onChanged:(v){if(v!=null)setState(()=>filter=v);}),
+    const SizedBox(height:12),
     if(busy)const LinearProgressIndicator(),if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!,style:TextStyle(color:theme.colorScheme.error))),if(notice!=null)Text(notice!),
     if(!busy&&error==null&&visible.isEmpty)const Surface(child:EmptyState('No tickets in this view. Raise a ticket to contact our support team.')),
-    for(final t in visible)Surface(child:ExpansionTile(key:ValueKey(t['id']),tilePadding:const EdgeInsets.symmetric(horizontal:8),childrenPadding:const EdgeInsets.all(12),title:Text('${t['subject']??t['category']}',style:const TextStyle(fontWeight:FontWeight.w600)),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Wrap(spacing:8,runSpacing:5,crossAxisAlignment:WrapCrossAlignment.center,children:[StatusPill('${t['status']}'),Text(human(t['category']),style:theme.textTheme.bodySmall)]),const SizedBox(height:4),Text(date(t['updated_at']),style:theme.textTheme.bodySmall)]),children:[
+    for(final t in visible)Surface(child:ExpansionTile(initiallyExpanded:widget.ticketId==t['id'],key:ValueKey(t['id']),tilePadding:const EdgeInsets.symmetric(horizontal:8),childrenPadding:const EdgeInsets.all(12),title:Text('${t['subject']??t['category']}',style:const TextStyle(fontWeight:FontWeight.w600)),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Wrap(spacing:8,runSpacing:5,crossAxisAlignment:WrapCrossAlignment.center,children:[StatusPill('${t['status']}'),Text(human(t['category']),style:theme.textTheme.bodySmall)]),const SizedBox(height:4),Text(date(t['updated_at']),style:theme.textTheme.bodySmall)]),children:[
       SelectableText('Ticket ${t['id']}'),Text('Priority: ${human(t['priority']??'normal')}'),const SizedBox(height:8),
       for(final m in (t['messages'] as List? ?? []))Align(alignment:m['sender']=='customer'?Alignment.centerRight:Alignment.centerLeft,child:Card(color:m['sender']=='customer'?theme.colorScheme.primaryContainer:theme.colorScheme.surfaceContainerHighest,child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(m['sender']=='customer'?'You':'Support',style:theme.textTheme.labelMedium),const SizedBox(height:4),Text('${m['body']}'),Text(date(m['created_at']),style:theme.textTheme.labelSmall)])))),
       if('${t['resolution']??''}'.isNotEmpty)Text('Resolution: ${t['resolution']}'),

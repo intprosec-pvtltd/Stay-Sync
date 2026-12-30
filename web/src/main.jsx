@@ -58,7 +58,7 @@ async function refresh({quiet=false,signal}={}){
     if(!valid())return;
     setMe(profile);
     const endpoints={notices:'/notices',tickets:'/tickets',invoices:'/invoices',payments:'/payments',
-      summary:'/summary',residents:'/residents',bank:'/v3/property-payment?property_id=0',policy:'/owner-features'};
+      summary:'/summary',residents:'/v3/residents',bank:'/v3/property-payment?property_id=0',policy:'/owner-features'};
     const results=await Promise.all(Object.entries(endpoints).map(async ([key,path])=>{
       try{return [key,await api(path,{signal})]}catch{return null}
     }));
@@ -176,10 +176,12 @@ async function deleteResident(resident){
     const path='/v3/residents/'+resident.id;
     const review=await api(path+'/deletion-review');
     if(!review.eligible)throw Error('This resident cannot be removed. Contact support if the issue persists.');
-    const email=window.prompt(`Remove ${resident.name}? Access will be revoked, occupancy released and required financial history retained. Type ${resident.email} to confirm.`);
-    if(email===null)return;
-    if(email.trim().toLowerCase()!==resident.email.toLowerCase())throw Error('Enter the exact resident email to confirm deletion.');
-    await api(path,{method:'DELETE',body:JSON.stringify({confirm_email:email.trim()})});
+    const phone=review.confirmation_phone||'';
+    const expected=phone||review.confirmation_name||resident.name;
+    const confirmation=window.prompt(`Remove ${resident.name}? Linked financial history is retained. Enter ${expected} to confirm.`);
+    if(confirmation===null)return;
+    if(confirmation.trim()!==expected.trim())throw Error('Confirmation does not match.');
+    await api(path,{method:'DELETE',body:JSON.stringify(phone?{confirm_phone:confirmation.trim()}:{confirm_resident_name:confirmation.trim()})});
     await refresh();
   }catch(e){setError(e.message)}finally{writes.current--}
 }
@@ -217,7 +219,7 @@ return <div className="layout professional-owner"><aside className="owner-sideba
 </aside><main>{tab!=='Subscription'&&<header><div><small>{me?.tenant?.name||'Owner dashboard'}</small><h1>{tab}</h1></div></header>}
 {error&&<div className="error" role="alert">{error}</div>}
 {['Properties','Rooms & Beds','Short Stay','Bookings','Guests','Explore Integration'].includes(tab)&&<OwnerOperations key={tab} tab={tab} api={api} base={API} token={token} me={me} setTab={setTab}/>}
-{tab==='Overview'&&<><div className="ui-welcome"><div><span className="ui-eyebrow">PROPERTY WORKSPACE</span><h2>Welcome, {me?.name||'PG team'}</h2></div><Building2 size={38} aria-hidden="true"/></div><div className="stats">{[['Residents',data.summary?.residents,Users],['Rent billed',data.summary?amount(data.summary.billed):'—',ClipboardList],['Collected',data.summary?amount(data.summary.collected):'—',Wallet],['Outstanding',data.summary?amount(data.summary.outstanding):'—',BarChart3],['Open tickets',data.summary?.open_tickets,Wrench]].map(([a,b,Icon])=><div className="stat" key={a}><div className="ui-stat-heading"><span>{a}</span><span className="ui-iconwell"><Icon size={19} aria-hidden="true"/></span></div><strong>{b??'—'}</strong></div>)}</div><section className="ui-action-center"><h2>Needs your attention</h2><div className="ui-task-grid"><div><span>Payments to verify</span><strong>{data.payments?data.payments.filter(x=>x.status==='pending').length:'—'}</strong></div><div><span>Unresolved maintenance tickets</span><strong>{data.tickets?data.tickets.filter(x=>x.status!=='resolved').length:'—'}</strong></div></div><div className="actions"><button onClick={()=>setTab('Rent & Dues')}>Review payments</button><button className="secondary" onClick={()=>setTab('Complaints')}>View complaints</button></div></section></>}
+{tab==='Overview'&&<><div className="stats">{[['Residents',data.summary?.residents,Users],['Rent billed',data.summary?amount(data.summary.billed):'—',ClipboardList],['Collected',data.summary?amount(data.summary.collected):'—',Wallet],['Outstanding',data.summary?amount(data.summary.outstanding):'—',BarChart3],['Open tickets',data.summary?.open_tickets,Wrench]].map(([a,b,Icon])=><div className="stat" key={a}><div className="ui-stat-heading"><span>{a}</span><span className="ui-iconwell"><Icon size={19} aria-hidden="true"/></span></div><strong>{b??'—'}</strong></div>)}</div><section className="ui-action-center"><h2>Pending tasks</h2><div className="ui-task-grid"><div><span>Payments to verify</span><strong>{data.payments?data.payments.filter(x=>x.status==='pending').length:'—'}</strong></div><div><span>Open complaints</span><strong>{data.tickets?data.tickets.filter(x=>x.status!=='resolved').length:'—'}</strong></div></div><div className="actions"><button onClick={()=>setTab('Rent & Dues')}>Review payments</button><button className="secondary" onClick={()=>setTab('Complaints')}>View complaints</button></div></section></>}
 {tab==='Private messages'&&me?.role==='owner'&&<PrivateChat key={me.id} api={api} userId={me.id} initialPeerId={chatPeer}/>}
 {tab==='Residents'&&rentResident&&
       <ResidentRentSettings
@@ -227,7 +229,7 @@ return <div className="layout professional-owner"><aside className="owner-sideba
         onSaved={refresh}
       />
     }
-    {tab==='Residents'&&<section><h2>Resident Directory</h2><table><thead><tr><th>Name</th><th>Room</th><th>Email</th>{me?.role==='owner'&&<th>Action</th>}</tr></thead><tbody>{data.residents?.map(r=><tr key={r.id}><td>{r.name}</td><td>{r.room}</td><td>{r.email}</td>{me?.role==='owner'&&<td><button type="button" className="secondary" onClick={()=>{setChatPeer(r.id);setTab('Private messages')}}>Message</button> <button type="button" className="secondary"
+    {tab==='Residents'&&<section><h2>Residents</h2><table><thead><tr><th>Name</th><th>Room</th><th>Mobile</th>{me?.role==='owner'&&<th>Action</th>}</tr></thead><tbody>{data.residents?.map(r=><tr key={r.id}><td>{r.name}</td><td>{r.room}</td><td>{r.login_phone||r.phone||"—"}</td>{me?.role==='owner'&&<td><button type="button" className="secondary" onClick={()=>{setChatPeer(r.id);setTab('Private messages')}}>Message</button> <button type="button" className="secondary"
       onClick={()=>setRentResident(r)}>Rent settings</button> <button type="button" className="secondary resident-delete" onClick={()=>deleteResident(r)}><Trash2 size={15}/> Delete permanently</button></td>}</tr>)}</tbody></table></section>}
 {tab==='Announcements'&&<div className="two"><section><h2>Publish Announcement</h2>{input('title','Announcement title')}<textarea placeholder="Notice details" value={form.body} onChange={e=>setForm({...form,body:e.target.value})}/><select value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>{['general','water','electricity','wifi','maintenance','emergency'].map(c=><option key={c}>{c}</option>)}</select><button onClick={()=>send('/notices',{title:form.title,body:form.body,category:form.category})}>Publish to residents</button></section><section><h2>Published Notices</h2>{data.notices?.map(n=><article key={n.id}><b>{n.title}</b><small>{n.category} • {n.status}</small><p>{n.body}</p></article>)}</section></div>}
 {tab==='Complaints'&&<section><h2>Maintenance Tickets</h2><table><thead><tr><th>Ticket</th><th>Resident / room</th><th>Issue</th><th>Status</th><th>Action</th></tr></thead><tbody>{data.tickets?.map(t=><tr key={t.id}><td>#{t.id}</td><td><b>{t.resident_name||"Resident unavailable"}</b><br/>{t.resident_room?"Room "+t.resident_room:"Room unavailable"}{t.resident_bed?" · Bed "+t.resident_bed:""}<br/><small>{t.resident_property_name}</small></td><td><b>{t.category}</b><br/>{t.description}</td><td>{t.status}</td><td><select value={t.status} onChange={e=>send('/tickets/'+t.id,{status:e.target.value},'PATCH')}>{['submitted','assigned','in_progress','resolved','reopened'].map(s=><option key={s}>{s}</option>)}</select></td></tr>)}</tbody></table></section>}

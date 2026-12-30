@@ -25,8 +25,9 @@ void main(){
     final a=tester.getTopLeft(find.text('Manage properties')).dy;
     final b=tester.getTopLeft(find.text('My Subscription')).dy;
     final c=tester.getTopLeft(find.text('Property reviews')).dy;
-    expect(a,lessThan(b));
+    expect(a,b);
     expect(b,lessThan(c));
+    expect(tester.getTopLeft(find.text('Manage properties')).dx,lessThan(tester.getTopLeft(find.text('My Subscription')).dx));
   });
 
   testWidgets('Manage has a themed top header and notification counter',(tester)async{

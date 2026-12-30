@@ -1,0 +1,33 @@
+{
+  "release": "Clean dashboard layout and footer removal",
+  "baseline_archive": "StaySync_Manage_Complete_API_ShortStay_Update_20261216.zip",
+  "baseline_file_count": 344,
+  "total_source_files": 346,
+  "changed_files": [
+    "UPDATE_MANIFEST.json",
+    "mobile/lib/features/dashboard/dashboard.dart",
+    "platform-admin/src/ManagementCentre.jsx",
+    "platform-admin/src/ShortStay.jsx",
+    "platform-admin/src/main.jsx",
+    "platform-admin/src/professional-ui.css",
+    "platform-admin/src/short-stay-admin.css",
+    "platform-admin/src/style.css",
+    "web/src/main.jsx",
+    "web/src/professional-ui.css",
+    "web/tests/professional-ui.test.mjs",
+    "web/tests/provider-registry-short-stay.test.mjs"
+  ],
+  "new_files": [
+    "docs/CLEAN_DASHBOARD_LAYOUT_UPDATE_20261216.md",
+    "web/tests/clean-dashboard-layout.test.mjs"
+  ],
+  "validation": {
+    "web_tests_passed": 49,
+    "jsx_parsed": 12,
+    "css_parsed": 10,
+    "backend_unchanged": true,
+    "vite_build": "pending Windows QA",
+    "flutter_analysis_and_tests": "pending Windows QA"
+  },
+  "note": "Presentation only; booking enablement, data limits, permissions and background refresh retained."
+}

@@ -19,6 +19,7 @@ class PollApi extends ApiClient {
   @override Future<dynamic> request(String path,{String method='GET',Map<String,dynamic>? body}) async {
     calls.add('$method $path');
     if(path=='/v3/state')return {'profile':profile,'notifications':notifications};
+    if(path=='/v3/notifications')return {'notifications':notifications};
     if(path=='/trial/me')return {};
     if(path.startsWith('/v3/meal-polls?'))return {'polls':[poll]};
     if(path=='/v3/meal-polls/10/vote'){vote=body!['attending'] as bool;return poll;}

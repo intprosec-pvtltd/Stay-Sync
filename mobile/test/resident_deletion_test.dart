@@ -12,7 +12,7 @@ class ResidentApi extends ApiClient {
   final data = <String, dynamic>{
     'profile': {'id': 1, 'role': 'owner', 'tenant': {'id': 1}},
     'residents': [
-      {'id': 7, 'name': 'QA Resident', 'email': 'qa@example.test', 'room': '101'},
+      {'id': 7, 'name': 'QA Resident', 'email': 'qa@example.test', 'login_phone': '+919876543210', 'room': '101'},
     ],
   };
   int deletes = 0;
@@ -24,7 +24,7 @@ class ResidentApi extends ApiClient {
   }) async {
     if (path == '/v3/residents/7/deletion-review') return {'eligible': eligible, 'history_retained': historyRetained};
     if (path == '/v3/residents/7' && method == 'DELETE') {
-      expect(body, {'confirm_email': 'qa@example.test'});
+      expect(body, {'confirm_phone': '+919876543210'});
       deletes++;
       data['residents'] = [];
       return {'deleted': true};
@@ -46,16 +46,16 @@ Future<void> showResidents(WidgetTester tester, ResidentApi api) async {
 }
 
 void main() {
-  testWidgets('Owner confirms the email before permanent deletion', (tester) async {
+  testWidgets('Owner confirms the login mobile before permanent deletion', (tester) async {
     final api = ResidentApi();
     await showResidents(tester, api);
     final confirm = find.widgetWithText(TextButton, 'Delete permanently');
-    final email = find.widgetWithText(TextField, 'Resident email');
+    final email = find.widgetWithText(TextField, 'Resident mobile number');
     expect(tester.widget<TextButton>(confirm).onPressed, isNull);
-    await tester.enterText(email, 'wrong@example.test');
+    await tester.enterText(email, '+919876543211');
     await tester.pump();
     expect(tester.widget<TextButton>(confirm).onPressed, isNull);
-    await tester.enterText(email, 'qa@example.test');
+    await tester.enterText(email, '+919876543210');
     await tester.pump();
     await tester.tap(confirm);
     await tester.pumpAndSettle();
@@ -77,12 +77,12 @@ void main() {
 
     expect(find.text('Remove resident?'), findsOneWidget);
 
-    final email = find.widgetWithText(TextField, 'Resident email');
+    final email = find.widgetWithText(TextField, 'Resident mobile number');
     final confirm = find.widgetWithText(TextButton, 'Delete permanently');
 
     expect(tester.widget<TextButton>(confirm).onPressed, isNull);
 
-    await tester.enterText(email, 'qa@example.test');
+    await tester.enterText(email, '+919876543210');
     await tester.pump();
 
     await tester.tap(confirm);

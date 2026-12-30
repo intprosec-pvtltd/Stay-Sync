@@ -1,0 +1,205 @@
+{
+  "release": 6038,
+  "base_release": 6037,
+  "mobile_version": "1.0.15+6038",
+  "base_file_count": 500,
+  "complete_file_count": 507,
+  "accepted_base_archive_sha256": [
+    "8dc31b63fd006af16c46f63eb7db19490f93a459e37cf7223b9815b79f524f5a",
+    "1e4dd6bcc9dec4e6957bd7efcf14d8195a327f5ced0859c64e4a96e0dac52c0f"
+  ],
+  "updated_files": [
+    "backend/account_deletion.py",
+    "backend/customer_support.py",
+    "backend/monthly_rent.py",
+    "backend/push_notifications.py",
+    "backend/rent_reminder_delivery.py",
+    "backend/short_stay.py",
+    "backend/v3_api.py",
+    "codemagic.yaml",
+    "mobile/android/app/src/main/AndroidManifest.xml",
+    "mobile/android/app/src/main/kotlin/com/intprosec/pg_resident/MainActivity.kt",
+    "mobile/ios/Runner/AppDelegate.swift",
+    "mobile/lib/app/router.dart",
+    "mobile/lib/core/design.dart",
+    "mobile/lib/core/display_photo.dart",
+    "mobile/lib/core/push_notifications.dart",
+    "mobile/lib/core/screen_privacy.dart",
+    "mobile/lib/features/account/account.dart",
+    "mobile/lib/features/account/help_tickets.dart",
+    "mobile/lib/features/account/identity_proof.dart",
+    "mobile/lib/features/community/chat.dart",
+    "mobile/lib/features/finance/finance.dart",
+    "mobile/lib/features/management/management.dart",
+    "mobile/lib/features/management/short_stay.dart",
+    "mobile/lib/features/operations/operations.dart",
+    "mobile/lib/features/subscription/owner_subscription_page.dart",
+    "mobile/pubspec.yaml",
+    "mobile/test/property_rent_6023_test.dart",
+    "mobile/test/resident_deletion_test.dart"
+  ],
+  "new_files": [
+    "QA_6038.md",
+    "RELEASE_6038.md",
+    "backend/tests/test_release_6038.py",
+    "mobile/android/app/src/main/res/xml/private_file_paths.xml",
+    "mobile/test/release_6038_test.dart",
+    "scripts/rebuild_6038.ps1",
+    "RELEASE_6038_MANIFEST.json"
+  ],
+  "checksums": {
+    "backend/account_deletion.py": {
+      "base_sha256": "1e359211671d4d1e9405b0d870e9720b18807735e3fe492de6e526c1239bbbed",
+      "incoming_sha256": "8855cabad905a8ec538fc870dcb03d27ea340798b5a6d633ff7aa59f3187dd8e"
+    },
+    "backend/customer_support.py": {
+      "base_sha256": "4a5d65398737cf918f9d77f6cd282a5f00b41e0761d9ba16f0e66495ccad166d",
+      "incoming_sha256": "74bdb3c47ed7624fdaad54937c9275a0441b41190191ede19264f27089d8905b"
+    },
+    "backend/monthly_rent.py": {
+      "base_sha256": "8fcf3535fda47f260833377b2961d47a403a300db12a8ccc5aa3cb01dfa4efa0",
+      "incoming_sha256": "3a7b588aea785b10026cb81000f6ea358f72ad7e96ef176deb94df5acc080077"
+    },
+    "backend/push_notifications.py": {
+      "base_sha256": "26f491f2ec47851bfb557840e22b8d6c7316e15c7ab3a9e95fb7c963871897fe",
+      "incoming_sha256": "ded8742ad674ba16aa6920c9cc20d12c3ed3534dfe43881ab7237b6d1ae41f7f"
+    },
+    "backend/rent_reminder_delivery.py": {
+      "base_sha256": "7a0fcc7d23c9cfff97f7214c1085e30f156cee5ad35589ef5236709c3404413e",
+      "incoming_sha256": "d9c57ecf3436d790cbb678127a09a20b2a7850f54975ac960ba0248ea8ce72b5"
+    },
+    "backend/short_stay.py": {
+      "base_sha256": "b0275c1e959137ccb952e300ecfb3222eb933af4e2e49deedb82c26a5d5ae628",
+      "incoming_sha256": "22a0456cd378751740a856343d2cc5b367b6a378357bf67e8ae1150ae2e86d4c"
+    },
+    "backend/v3_api.py": {
+      "base_sha256": "58ab192ddfc1424571139446838b7d81134f9884591bd0554fa1c758699e41f9",
+      "incoming_sha256": "8c89a0533f2e449a5e7f1aefbac32227a1615b59fedf9022399139f73a3f5f18"
+    },
+    "codemagic.yaml": {
+      "base_sha256": "665427f8846529723a6c36a4c7b8b17b97e849647bcbe46538a37e0f85a9c8d6",
+      "incoming_sha256": "8984d4f833c61ed3b692908cf412918795928f0c9434ecf6e4c9a0f8818be03a"
+    },
+    "mobile/android/app/src/main/AndroidManifest.xml": {
+      "base_sha256": "3005c84dc310e8c93366bb9e218186fbc5c2f2d2403db4ef65bb615852313d34",
+      "incoming_sha256": "ad7f8e4c5f3bc4b80a6ddc50cae9b494ebcee7e7c0a8660007deedb6a3b4fa6c"
+    },
+    "mobile/android/app/src/main/kotlin/com/intprosec/pg_resident/MainActivity.kt": {
+      "base_sha256": "53c1fb5c487e95d93f30ec2fbe60726d9aaba923da96b7e310736fda6a9b3fea",
+      "incoming_sha256": "4fe1a519988defa51df29f574b4e8d6b7d5f1b6fe08d709ce3304f694b8968ee"
+    },
+    "mobile/ios/Runner/AppDelegate.swift": {
+      "base_sha256": "b148264ba357216c5a190736187bc966806424f275cf52a53458db474986be4f",
+      "incoming_sha256": "c06d4e05620647da04758149ec10cedc75d48c46ef0e08c244d83f87aed0feac"
+    },
+    "mobile/lib/app/router.dart": {
+      "base_sha256": "d80ebd651f9f8d4237fba59e8bd25f8abd1a996d43439defa3ecf8372595bd43",
+      "incoming_sha256": "d499cb460a8a99997a1b8629eb893a8ccbd9116b6d3d50f7d739ed5bf28b5986"
+    },
+    "mobile/lib/core/design.dart": {
+      "base_sha256": "950134fa69cf6e8372d301bc2fb95cbf7d31d5152dbab6cf220fa05ab9904587",
+      "incoming_sha256": "3055a6617fad7a984a998fdf7a016e25ac2c566f3073e43e0b54911a26d54b93"
+    },
+    "mobile/lib/core/display_photo.dart": {
+      "base_sha256": "ec38dec75c1059243759d50edf17699d31a39fdeb42df23cbba6d2ab09c6f9a3",
+      "incoming_sha256": "b5ce2daa08fce5d73f026215c349b9e00a640106ec1df394396e5728ee3d360c"
+    },
+    "mobile/lib/core/push_notifications.dart": {
+      "base_sha256": "2c0caa34646e2044694701a100e38102595ba6cdf7a63a4b895ea912f115e61b",
+      "incoming_sha256": "95c21d6b04098811f80ade53c47c602dc36afcfdeebfc58b6217d766c38cc6b4"
+    },
+    "mobile/lib/core/screen_privacy.dart": {
+      "base_sha256": "b7bc92733c432d357c7636990e8fb8e05fadd5184699085c6a8ef2679f76a534",
+      "incoming_sha256": "ae6e1f92e192ee80c522eda06ce2ab6825241a7f210be97a67d349f4899efffd"
+    },
+    "mobile/lib/features/account/account.dart": {
+      "base_sha256": "271276a30afaecbfe3899b74d4dc402a46df47e5e56cb4748a8ac504cacb24ea",
+      "incoming_sha256": "40b7b5ab84205adf09c3d5d444375bd1ef6e5839895efd0899c972d3220afcad"
+    },
+    "mobile/lib/features/account/help_tickets.dart": {
+      "base_sha256": "b53ecfcbbcb526c4ab3e72adafb6f494d70f0abfc813adfe5fca3102ad25b520",
+      "incoming_sha256": "338f85a9c81cdcef4afd4b984be2f42a8f5474b9e6d8527a14d3825a94d62163"
+    },
+    "mobile/lib/features/account/identity_proof.dart": {
+      "base_sha256": "0452e1c5255f6b94595cf3c3c90bf9aeb4b0009211c567cbdc74db15383db06d",
+      "incoming_sha256": "8074a38d5d2461e6d4aa4241813a6e7818068d6867652ec6cdaee864f6f563ae"
+    },
+    "mobile/lib/features/community/chat.dart": {
+      "base_sha256": "dfebc09fbfc6adbacd609eb75b2d7fef161bfdad0a497c36e0a303c8dda8a15f",
+      "incoming_sha256": "814019d841706dc527cefafdd5f30f34c02beacf0d80c73df8a3f2bc4629a90f"
+    },
+    "mobile/lib/features/finance/finance.dart": {
+      "base_sha256": "e291dacad56f66aa656849428a1e3473c389f05e8101c30848ccb153ec32ee19",
+      "incoming_sha256": "af2435b1d91d259ee620194d897ecbe2f5e69c54d523ce914203226232336e2c"
+    },
+    "mobile/lib/features/management/management.dart": {
+      "base_sha256": "b6a0b7e22968a4eabeef68430c76581909526605a93c1c53e430b2c8e3b04c32",
+      "incoming_sha256": "dacf1cc76c3879fa53b89a17bffd2375ed9eb8d250730af658a5cd978bc4eca9"
+    },
+    "mobile/lib/features/management/short_stay.dart": {
+      "base_sha256": "efd45d5d43bf41fc11fe01009b8538216289e5696325400676104a3af8ddb25f",
+      "incoming_sha256": "8efa817431e2042b8c292e2bd5a9df21e7450e879340c8712149480415943ca6"
+    },
+    "mobile/lib/features/operations/operations.dart": {
+      "base_sha256": "0dd62134b427786a9ebebb5d5be7f93344ca5226129081d7985c0a7d0dd9ce32",
+      "incoming_sha256": "5c2c313183032621f6bd04d7ef0a1247aa8eb863c1c00ba2ef6aea36c437ea45"
+    },
+    "mobile/lib/features/subscription/owner_subscription_page.dart": {
+      "base_sha256": "7ee212dcc85caf2b364c58b007b663a15f68dfbbedd209f447d324db3ea32c6c",
+      "incoming_sha256": "1e3dcc0d32505e808fbd0e2bf54d6079c18d57640f6d45f5ebdb76ed38f0abd7",
+      "accepted_base_sha256": [
+        "17de13ddb0fa84c17f6b9cdcc2f6063552d8254228a819455947bc259d3fb8ad",
+        "5044802635479b0abf06afa7819ace91b771feca25cc7b5192985b7e55e2e6bf",
+        "578e541b845b8ea8bcbd26b89ab84109c77f63648dd5242960bc107e0ec2e356",
+        "5dc8b7c2b306097dfc94a6e3644b359c76052b1fdf3d0996bc85feac66739d78"
+      ]
+    },
+    "mobile/pubspec.yaml": {
+      "base_sha256": "41cb7114f7e0e26e07b87e25cd23eae8bf501d908a95c017c3508d65d3bb9a71",
+      "incoming_sha256": "e515205b6e5ad5f08fd4d03ebb2eec2488de94375ff87d87be7a8f0b8b3bebb6"
+    },
+    "mobile/test/property_rent_6023_test.dart": {
+      "base_sha256": "29be7d539e4f73421bd71e00f8e612b3589fa0426da3046f56770bde551b4352",
+      "incoming_sha256": "e0a63c59c4436158c43dfeba4905c4f6a1c1b3cdd18c5de563f6434e77652e97",
+      "accepted_base_sha256": [
+        "09403ca54a5bb21a7832a4265b4aee1ee6fa2ae582b97c55f3b81339736d4689",
+        "2bb88937fe55bfbc262283330e11f0c189ed6b54caae01cc8689bfd463998142",
+        "46c9ec2b5db57b27f7355a94b5d6da643725336015cacb9b6784c8110994bd9f",
+        "d3418d6dae4e60e5d8a26b1d3e864c58d7d6cde1414996405447a1ac6659d49f",
+        "d5eb883edd4c2f51edbcc2c79bb87554c563081b2ecf01a415294ffb0a8f740f",
+        "df5a2a8eb019cf0bbafae67dc4e34d4f321a173f26351d2485521288114529b4",
+        "e0a63c59c4436158c43dfeba4905c4f6a1c1b3cdd18c5de563f6434e77652e97",
+        "e477f27a1ab14da81100cec6427e3844edf68c7112185a65d17749b3760b3405"
+      ]
+    },
+    "mobile/test/resident_deletion_test.dart": {
+      "base_sha256": "6961557ee0a73dbaed3869bab9446cebdb8f4ec52104261bc1c4da702b27cff3",
+      "incoming_sha256": "ed39cbdc85da17df894ee48f158d63ebaec23a0260dfd0beb088adf6701c47e8"
+    },
+    "QA_6038.md": {
+      "base_sha256": null,
+      "incoming_sha256": "8475b687274a66abb53c22498f44b208068386348e2869478fca4cf943a2acd1"
+    },
+    "RELEASE_6038.md": {
+      "base_sha256": null,
+      "incoming_sha256": "50afd31c4c51ac7a7b023846164f09bfa67240aa17cd53c4378cc20cc588471b"
+    },
+    "backend/tests/test_release_6038.py": {
+      "base_sha256": null,
+      "incoming_sha256": "ddb3e31958a92b0c5979d87c5a24eb30d1e76c9b508bdbb89d9bb667962f0b3a"
+    },
+    "mobile/android/app/src/main/res/xml/private_file_paths.xml": {
+      "base_sha256": null,
+      "incoming_sha256": "9d76998797a7c81ec95f458adba572b81902b4b496780f500f20f3cdc5958bbf"
+    },
+    "mobile/test/release_6038_test.dart": {
+      "base_sha256": null,
+      "incoming_sha256": "9838ba446bb35c16d5de5f9436a25e3977d05a32ce5776be8df1b34f6859abb0"
+    },
+    "scripts/rebuild_6038.ps1": {
+      "base_sha256": null,
+      "incoming_sha256": "9e05362515d0e30a2504ab66cbf8e4c301c899482851b0ba41333380f9782ec7"
+    }
+  },
+  "notes": "Manifest self-hash omitted; outer ZIP SHA256 verifies it. Accepted alternate source checksums include 6037 local Flutter fixes."
+}

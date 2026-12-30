@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../features/dashboard/copilot_page.dart';
 import '../features/management/property_reviews.dart';
 import '../features/management/short_stay.dart';
@@ -66,7 +67,7 @@ Widget pageFor(String route,
   'staff'=>const StaffPage(),
   'staffDetail'=>StaffDetailPage(id:id!),
   'booking'=>const BookingsPage(),
-  'shortStay'=>shortStayEnabled ? const ShortStayOwnerPage() : const HelpPage(),
+  'shortStay'=>shortStayEnabled ? ShortStayOwnerPage(bookingId:args['target_id'] as String?) : const HelpPage(),
   'entity'=>EntityForm(kind:args[
     'kind'
   ] as String,
@@ -76,7 +77,7 @@ Widget pageFor(String route,
   ] as Map<String,
   dynamic>? ?? {
   }),
-  'rent'||'dues'=>const RentPage(),
+  'rent'||'dues'=>RentPage(invoiceId:id),
   'payments'=>const PaymentsPage(),
   'paymentDetail'=>PaymentDetailPage(id:id!),
   'submitPayment'=>SubmitPaymentPage(invoiceId:id!,initialAmountPaise:args['amount_paise'] as int?),
@@ -88,24 +89,24 @@ Widget pageFor(String route,
   'complaints'=>const ComplaintsPage(),
   'complaintDetail'=>ComplaintDetailPage(id:id!),
   'newComplaint'=>const NewComplaintPage(),
-  'facilities'=>const FacilitiesPage(),
+  'facilities'=>FacilitiesPage(facilityId:id),
   'announcements'=>const AnnouncementsPage(),
   'postDetail'=>NoticeDetailPage(id:id!),
   'meals'=>const MealsPage(),
   'notifications'=>const NotificationsPage(),
-  'community'=>const ChatPage(),
+  'community'=>ChatPage(propertyId:args['property_id'] as int?,messageId:id),
   'privateChat'=>PrivateChatInbox(peerId:id),
   'mealPolls'=>MealPollsPage(pollId:id),
   'groupInfo'=>GroupInfoPage(propertyId:args['property_id'] as int? ?? 0),
   'account'=>const AccountPage(),
   'identityProof'=>const IdentityProofPage(),
-  'residentProofReview'=>IdentityProofPage(residentId:id!),
+  'residentProofReview'=>IdentityProofPage(residentId:id!,documentFirst:args['document_first']==true),
   'profileEditor'=>const ProfileEditorPage(),
   'password'=>const PasswordPage(),
   'appearance'=>const AppearancePage(),
   'notificationSettings'=>const NotificationPreferencesPage(),
   'accommodation'=>const AccommodationPage(),
-  'support'=>const HelpPage(),
+  'support'=>HelpPage(ticketId:args['target_id'] as String?),
   'supportAccess'=>const SupportAccessPage(),
   'legal'=>const LegalPage(),
   _=>const HelpPage(),
@@ -168,6 +169,57 @@ args:{
   'kind':kind,
   'initial':initial
 });
+/// All notification taps use the authenticated server record rather than
+/// trusting destinations embedded in a push or routing everything to a list.
+Future<void> openNotification(BuildContext context,int alertId) async {
+  final app=AppScope.read(context);
+  final accountId=app.profile['id'];
+  try {
+    final target=await app.api.request('/v3/notifications/$alertId/target') as Map;
+    if(!context.mounted||!app.signedIn||app.profile['id']!=accountId)return;
+    await app.refresh();
+    if(!context.mounted||!app.signedIn||app.profile['id']!=accountId)return;
+    final raw=target['entity_id'];
+    final id=int.tryParse('${raw??''}');
+    final propertyId=int.tryParse('${target['property_id']??''}');
+    final destination='${target['destination']}';
+    final route=switch(destination){
+      'complaints' when id!=null => 'complaintDetail',
+      'announcements' when id!=null => 'postDetail',
+      'payments' when id!=null => 'paymentDetail',
+      _=>destination,
+    };
+    const allowed={'residentProofReview','residents','complaints','complaintDetail','announcements','postDetail','facilities','payments','paymentDetail','rent','accommodation','community','privateChat','mealPolls','shortStay','support','supportAccess','ownerSubscription'};
+    if(!allowed.contains(route))throw StateError('Notification destination unavailable');
+    if((ownerRoutes.contains(route)||route=='paymentDetail')&&!app.owner)throw StateError('Access unavailable');
+    final table=switch(route){
+      'residentProofReview'=>'residents','complaintDetail'=>'complaints','postDetail'=>'notices',
+      'paymentDetail'=>'payments','facilities'=>'facilities','rent'=>'invoices',_=>null,
+    };
+    if(table!=null&&id!=null&&app.find(table,id)==null)throw StateError('Record unavailable');
+    if(route=='residentProofReview'&&id==null)throw StateError('Resident unavailable');
+    if(propertyId!=null&&app.owner&&route!='community'){
+      final property=app.find('properties',propertyId);
+      if(property==null||property['archived']==true)throw StateError('PG unavailable');
+      app.selectProperty(propertyId);
+    }
+    if(route=='rent'&&id!=null&&app.owner){
+      final invoice=app.find('invoices',id);
+      if(invoice!=null)app.selectPeriod('${invoice['period']}');
+    }
+    await app.api.request('/v3/read/alert/$alertId',method:'POST');
+    try{await app.refreshNotifications();}catch(_){/* Opening the record still works if inbox refresh fails. */}
+    if(!context.mounted||!app.signedIn||app.profile['id']!=accountId)return;
+    await openPage(context,route,id:id,args:{
+      if(propertyId!=null)'property_id':propertyId,
+      if(raw!=null)'target_id':'$raw',
+      if(route=='residentProofReview')'document_first':target['title']=='Resident ID proof submitted',
+    });
+  } catch (_) {
+    if(context.mounted)feedback(context,'This notification is no longer available, or the record could not be opened. Refresh and try again.');
+  }
+}
+
 class AppShell extends StatefulWidget {
   const AppShell({
     super.key
@@ -176,29 +228,59 @@ class AppShell extends StatefulWidget {
 } class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   bool _permissionChecked = false;
   bool _permissionDialog = false;
+  Timer? _inboxTimer;
+  bool _inboxRefreshing=false,_inboxAgain=false;
   @override void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     StaySyncPush.opened.addListener(_openNotification);
-    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) { _checkPermission(); _openNotification(); } });
+    StaySyncPush.received.addListener(_refreshInbox);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if(!mounted)return;
+      if(AppScope.read(context).api.token!=null){
+        _inboxTimer=Timer.periodic(const Duration(seconds:15),(_)=>_refreshInbox());
+        _refreshInbox();
+      }
+      _checkPermission();_openNotification();
+    });
   }
   @override void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     StaySyncPush.opened.removeListener(_openNotification);
+    StaySyncPush.received.removeListener(_refreshInbox);
+    _inboxTimer?.cancel();
     super.dispose();
   }
   @override void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) StaySyncPush.checkPermission();
+    if (state == AppLifecycleState.resumed) {StaySyncPush.checkPermission();_refreshInbox();}
+  }
+  void _refreshInbox() {
+    if(!mounted||WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed)return;
+    final app=AppScope.read(context);
+    if(!app.signedIn||app.api.token==null)return;
+    if(_inboxRefreshing){_inboxAgain=true;return;}
+    unawaited(_readInbox(app));
+  }
+  Future<void> _readInbox(AppController app) async {
+    _inboxRefreshing=true;
+    try{
+      await app.refreshNotifications();
+    }catch(_){/* Keep the last verified inbox and retry on the next tick. */}
+    finally{
+      _inboxRefreshing=false;
+      if(_inboxAgain){_inboxAgain=false;_refreshInbox();}
+    }
   }
   void _openNotification() {
     if (!mounted || StaySyncPush.opened.value == null) return;
-    final destination=StaySyncPush.opened.value;
-    StaySyncPush.opened.value = null;
+    final alertId=StaySyncPush.openedAlertId;
+    StaySyncPush.openedAlertId=null;
+    StaySyncPush.openedEntityId=null;
+    StaySyncPush.opened.value=null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && AppScope.read(context).signedIn) {
-        final profile=AppScope.read(context).profile;
-        final route=destination=='privateChat'&&const {'owner','resident'}.contains(profile['role'])?'privateChat':destination=='mealPolls'&&const {'owner','resident'}.contains(profile['role'])?'mealPolls':destination=='support'?'support':destination=='supportAccess'&&const {'owner','resident','manager','staff'}.contains(profile['role'])?'supportAccess':shortStayEnabled && destination=='shortStay' && profile['role']=='owner'?'shortStay':'notifications';
-        openPage(context,route);
+      if(mounted&&AppScope.read(context).signedIn){
+        if(alertId!=null){openNotification(context,alertId);}
+        else{openPage(context,'notifications');}
       }
     });
   }

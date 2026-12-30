@@ -1,0 +1,4 @@
+﻿PROJECT: StaySync_Manage
+SOURCE: C:\StaySync-Manage-QA\SupportGuest_20261216
+GENERATED: 12/16/2026 16:00:28
+Source collected from local QA folder.

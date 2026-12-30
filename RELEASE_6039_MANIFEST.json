@@ -1,0 +1,93 @@
+{
+  "release": 6039,
+  "base_release": 6038,
+  "mobile_version": "1.0.16+6039",
+  "base_file_count": 507,
+  "complete_file_count": 513,
+  "accepted_base_archive_sha256": [
+    "a5f3c6c1ca3326daa573901ddfab1d3c164975112c69d7bd72b7bbc9a4dae305",
+    "b2760e8787f8fa3c7428f5361b7e9e6f1a64c2bc8e775a330c165b7c7490472f"
+  ],
+  "updated_files": [
+    "backend/account_deletion.py",
+    "backend/identity_api.py",
+    "backend/v3_api.py",
+    "codemagic.yaml",
+    "mobile/lib/app/controller.dart",
+    "mobile/lib/core/display_photo.dart",
+    "mobile/lib/core/photo_crop.dart",
+    "mobile/lib/features/account/identity_proof.dart",
+    "mobile/lib/features/community/chat.dart",
+    "mobile/lib/features/dashboard/dashboard.dart",
+    "mobile/pubspec.yaml"
+  ],
+  "new_files": [
+    "QA_6039.md",
+    "RELEASE_6039.md",
+    "RELEASE_6039_MANIFEST.json",
+    "backend/tests/test_release_6039.py",
+    "mobile/test/release_6039_test.dart",
+    "scripts/rebuild_6039.ps1"
+  ],
+  "checksums": {
+    "backend/account_deletion.py": {
+      "incoming_sha256": "a81dc5fcd5a44c1c5e71f93c3f05f01d9f6ab00826f8baa5c36504df0de2ceb5",
+      "base_sha256": "8855cabad905a8ec538fc870dcb03d27ea340798b5a6d633ff7aa59f3187dd8e"
+    },
+    "backend/identity_api.py": {
+      "incoming_sha256": "7194b86e29d87c1a4bfa81d6ac1adf9207a07e98241ee4b6f7d4fe2d86c84f34",
+      "base_sha256": "b65eb39e6628250dcb2dcd2ceadca2462d1a97054d79ef6ca6e9b042cc81030a"
+    },
+    "backend/v3_api.py": {
+      "incoming_sha256": "113930e00e88a9634849126299c77339a43f1a362cf18275c89165b8d25b105f",
+      "base_sha256": "8c89a0533f2e449a5e7f1aefbac32227a1615b59fedf9022399139f73a3f5f18"
+    },
+    "codemagic.yaml": {
+      "incoming_sha256": "3c6198bb07f21327ae0032baf172c70b6ed89fbf76d8fd70f223a717bc47173d",
+      "base_sha256": "8984d4f833c61ed3b692908cf412918795928f0c9434ecf6e4c9a0f8818be03a"
+    },
+    "mobile/lib/app/controller.dart": {
+      "incoming_sha256": "901f89dcdb763dcb8f4396da5efe0afa834b065cfd3e54ef7e73059d52985499",
+      "base_sha256": "216171e9e7170a081819d935c65a9c326ebac7b9556da0536ba34a8cd630913c"
+    },
+    "mobile/lib/core/display_photo.dart": {
+      "incoming_sha256": "a430cc09c8dba34d54abc0ca5f2a2b20c5f0d30f0ac7362c36cd18d92250510f",
+      "base_sha256": "b5ce2daa08fce5d73f026215c349b9e00a640106ec1df394396e5728ee3d360c"
+    },
+    "mobile/lib/core/photo_crop.dart": {
+      "incoming_sha256": "ab1b3d4c6f6a98f0780f8a3d791d7160b7128095c75f6367ccc1b58b9e895a25",
+      "base_sha256": "02468a92b1b947e3ad90b81ff404d48e5101bbaaa43b1d27e4d09ff9836b17a8"
+    },
+    "mobile/lib/features/account/identity_proof.dart": {
+      "incoming_sha256": "d143610a44e49f16421830a2ca94ea6844a55fe51de9816a038a106a596a539c",
+      "base_sha256": "8074a38d5d2461e6d4aa4241813a6e7818068d6867652ec6cdaee864f6f563ae"
+    },
+    "mobile/lib/features/community/chat.dart": {
+      "incoming_sha256": "4aee74ca0ee326cc1043ae4fe6b9feae2c4e69186deb7dd1dacbb6747fd88d99",
+      "base_sha256": "814019d841706dc527cefafdd5f30f34c02beacf0d80c73df8a3f2bc4629a90f"
+    },
+    "mobile/lib/features/dashboard/dashboard.dart": {
+      "incoming_sha256": "eadb8db71daa04b68c5bd18e4d6f3a43b8bd5a3e5c435f7eea94b62b33245303",
+      "base_sha256": "b526b83a4a46cf111fd598385a7181b1ef8b20a782b7344cfbecfdec989e362f"
+    },
+    "mobile/pubspec.yaml": {
+      "incoming_sha256": "3e2b48b49ab5d532b43e6538cc0238a634a6f9ea39470649a596dbf069623155",
+      "base_sha256": "e515205b6e5ad5f08fd4d03ebb2eec2488de94375ff87d87be7a8f0b8b3bebb6"
+    },
+    "QA_6039.md": {
+      "incoming_sha256": "cd315ae5e8654f9d0666d4087a5792ed09bc0960761ff2f19942beb59d1527de"
+    },
+    "RELEASE_6039.md": {
+      "incoming_sha256": "6e3741e6c541ce1d6e817f6f3e2c134e80bb6c6d9dc04cde2b251c1b87bdcf8e"
+    },
+    "backend/tests/test_release_6039.py": {
+      "incoming_sha256": "84966b876da4f284ecd916a01c2d79e29fb789048c352315c238d817b64de0af"
+    },
+    "mobile/test/release_6039_test.dart": {
+      "incoming_sha256": "6f7ec8a32ee110622933199d24a762e13a991a771c3037ad26154109ace5db32"
+    },
+    "scripts/rebuild_6039.ps1": {
+      "incoming_sha256": "040ceb78bbdbec0264cbeddaa2010f3a484de0737de2b5b88a683960acde7494"
+    }
+  }
+}

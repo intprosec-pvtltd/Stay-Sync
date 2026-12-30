@@ -39,7 +39,7 @@
       "manager"
     ],
     "keywords": "resident tenant invite add delete kyc verification rent due",
-    "answer": "Manage → Residents. Add residents, set rent and due day, view details and review identity proof. Deleting access retains financial history."
+    "answer": "Manage → Residents. Tap Add resident at the top. Enter the name, mobile number, monthly rent and rent date. Review identity proof from resident details. Deleting access retains financial history."
   },
   {
     "title": "Rent collection",
@@ -136,7 +136,7 @@
       "owner"
     ],
     "keywords": "subscription plan trial billing invoice renew pricing charge gst owner head people monthly tax rate cost 29 18",
-    "answer": "Home → My Subscription. New subscription charges count each active owner and active billable resident once per organization: owner charge = active owners × ₹29; resident charge = active billable residents × ₹29. Add these two amounts, subtract any approved discount, then add 18% GST on the combined subtotal. Example: one owner and ten residents = ₹29 + ₹290 = ₹319; GST ₹57.42; total ₹376.42 per month. The app displays both charge lines separately. Beds and PG counts are not charged. Free trials and resident exclusions remain. Review the estimate, choose a billing period, and complete billing details before payment. Issued invoices are unchanged."
+    "answer": "Home → My Subscription. New subscription charges count each active owner and active billable resident once per organization: owner charge = active owners × ₹29; resident charge = active billable residents × the volume rate (1–30 ₹49, 31–60 ₹29, 61–120 ₹26, 121–250 ₹23, above 250 existing ₹29). The same rate applies to all billable residents in the organization. Add the owner and resident charges, subtract any approved discount, then add 18% GST. Example: one owner and ten residents = ₹29 + ₹490 = ₹519; GST ₹93.42; total ₹612.42 per month. The app displays both charge lines separately. Beds and PG counts are not charged. Free trials and resident exclusions remain. Review the estimate, choose a billing period, and complete billing details before payment. Issued invoices are unchanged."
   },
   {
     "title": "Complaints & maintenance",
@@ -422,7 +422,7 @@
       "manager"
     ],
     "keywords": "monthly rent due date due day invoice automatic billing configure amount",
-    "answer": "Manage → Residents → select a resident and open rent settings. Set the monthly amount and due day, and enable automatic invoice generation where appropriate. Review the details before saving."
+    "answer": "Manage → Residents → select a resident and open rent settings. Set the monthly amount and monthly rent date (1–31). For an eligible allocated resident with positive rent, an automatic invoice is issued one day before the rent date when automation is enabled on the server. Review the details before saving."
   },
   {
     "title": "Resident identity review",
@@ -432,7 +432,7 @@
       "manager"
     ],
     "keywords": "identity proof review kyc aadhaar passport photo approve reject",
-    "answer": "Manage → Residents → select the resident → identity proof. Review the submitted document and photo according to PG policy, then approve or reject with a reason. Handle identity data securely."
+    "answer": "Manage → Residents → select the resident → identity proof. Review the submitted document and photo according to PG policy, then use Reject or Approve. No rejection reason is required. Use Save document or Save photograph to save a private copy securely."
   },
   {
     "title": "Submit payment proof",
@@ -486,7 +486,7 @@
       "owner"
     ],
     "keywords": "publish create poll deadline close prepare food headcount",
-    "answer": "Home → Food polls. Select a property, date and meal. Create the poll and choose the voting deadline in India time. Review Having, Skipping and Pending totals and close voting when appropriate."
+    "answer": "Home → Food polls. Select a property, date and meal. Create each poll with its voting deadline in India time. One daily notification covers the available meals. Review Having, Skipping and Pending totals and close voting when appropriate."
   },
   {
     "title": "Change a meal response",

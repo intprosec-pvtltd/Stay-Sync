@@ -17,11 +17,17 @@ void main(){
     (app.data['properties'][0] as Map)['floor_count']=0;
     expect(needsPropertyOnboarding(app),isFalse);
   });
-  testWidgets('resident directory is a two-column grid',(tester)async{
+  testWidgets('resident directory uses responsive feature cards',(tester)async{
     final app=fixtures.controller('resident');addTearDown(app.dispose);
     await tester.pumpWidget(wrap(app,const FeatureMenu()));
     expect(find.text('My PG Life'),findsOneWidget);
-    expect(tester.getTopLeft(find.text('My rent & receipts')).dx,lessThan(tester.getTopLeft(find.text('My accommodation')).dx));
+    expect(find.widgetWithText(Surface, 'My rent & receipts'), findsOneWidget);
+    expect(find.widgetWithText(Surface, 'My accommodation'), findsOneWidget);
+    final rent = tester.getTopLeft(find.text('My rent & receipts'));
+    final accommodation = tester.getTopLeft(find.text('My accommodation'));
+    expect(accommodation.dx, greaterThan(rent.dx));
+    expect(rent.dy, accommodation.dy);
+    expect(tester.takeException(), isNull);
   });
   testWidgets('rent has compact filter and two separate payment actions',(tester)async{
     tester.view.devicePixelRatio=1;tester.view.physicalSize=const Size(390,1200);addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);

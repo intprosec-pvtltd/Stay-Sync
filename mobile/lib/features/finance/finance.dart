@@ -104,15 +104,14 @@ dynamic>> scopedInvoices(AppController app){
     if(v!=null)app.selectPeriod(v);
   }));
 } class RentPage extends StatefulWidget {
-  const RentPage({
-    super.key
-  });
+  const RentPage({super.key,this.invoiceId});
+  final int? invoiceId;
   @override State<RentPage> createState()=>_RentPageState();
 } class _RentPageState extends State<RentPage>{
   String filter='All';
   @override Widget build(BuildContext context){
     final app=AppScope.of(context);
-    final all=scopedInvoices(app),
+    final all=widget.invoiceId==null?scopedInvoices(app):app.rows('invoices').where((i)=>i['id']==widget.invoiceId).toList(),
     payments=app.rows('payments'),
     inv=all.where((i)=>filter=='All'||invoiceReviewStatus(i,payments)==filter).toList();
     return PageBody(title:app.owner?'Rent & dues':'My rent',
@@ -505,7 +504,7 @@ class PaymentsPage extends StatelessWidget {
   @override Widget build(BuildContext context){
     final app=AppScope.of(context);
     return PageBody(title:app.owner?'Payment verification':'Payment history',
-
+    
     refresh:app.refresh,
     children:[
       for(final p in app.rows('payments').reversed)Surface(onTap:()=>openPage(context,
@@ -893,7 +892,7 @@ int id)async{
       'beds'
     ]as int));
     return PageBody(title:'Reports & analytics',
-
+    bottomAction:FilledButton.icon(onPressed:()=>export(context,invoices,expenses,app.period),icon:const Icon(Icons.download_outlined),label:const Text('Export CSV report')),
     refresh:app.refresh,
     children:[
       propertySelector(context),
@@ -938,13 +937,7 @@ int id)async{
           'outstanding'
         ]))
       ]))),
-      const SizedBox(height:16),
-      FilledButton.icon(onPressed:()=>export(context,
-      invoices,
-      expenses,
-      app.period),
-      icon:const Icon(Icons.download_outlined),
-      label:const Text('Export CSV report'))
+
     ]);
   } Widget _bar(String title,
   double value,

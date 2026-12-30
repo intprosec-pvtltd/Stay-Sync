@@ -6,7 +6,7 @@ import 'package:http/testing.dart';
 import 'package:pg_resident/features/subscription/owner_subscription_page.dart';
 
 void main() {
-  testWidgets('one owner and ten residents show separate charges and combined GST', (tester) async {
+  testWidgets('owner sees total only; component charge calculation remains in backend', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(480, 1600);
     addTearDown(tester.view.resetPhysicalSize);
@@ -32,13 +32,16 @@ void main() {
     addTearDown(client.close);
     await tester.pumpWidget(MaterialApp(home:OwnerSubscriptionPage(apiBase:'http://qa.test',bearerToken:'test',client:client)));
     await tester.pumpAndSettle();
-    expect(find.text('Owners (1 × ₹29.00)'),findsOneWidget);
-    expect(find.text('Residents (10 × ₹29.00)'),findsOneWidget);
-    expect(find.text('₹290.00'),findsOneWidget);
-    expect(find.text('Subtotal before GST'),findsOneWidget);
-    expect(find.text('₹319.00'),findsOneWidget);
-    expect(find.text('GST (18%)'),findsOneWidget);
-    expect(find.text('₹57.42'),findsOneWidget);
+    expect(find.text('Owners (1 × ₹29.00)'),findsNothing);
+    expect(find.text('Residents (10 × ₹29.00)'),findsNothing);
+    expect(find.text('₹290.00'),findsNothing);
+    expect(find.text('Subtotal before GST'),findsNothing);
+    expect(find.text('₹319.00'),findsNothing);
+    expect(find.text('GST (18%)'),findsNothing);
+    expect(find.text('₹57.42'),findsNothing);
+    expect(find.text('₹376.42'),findsNothing);
+    await tester.tap(find.text('Renew subscription'));
+    await tester.pumpAndSettle();
     expect(find.text('₹376.42'),findsOneWidget);
     expect(tester.takeException(),isNull);
   });

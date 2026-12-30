@@ -142,36 +142,54 @@ def run_due_reminders():
     from sqlalchemy.exc import IntegrityError
     from v3_api import Alert
     from push_notifications import PushJob
+    from v3_api import doc, put, Document
+    from datetime import date
     sent = 0
     with SessionLocal() as s:
-        active = s.scalars(select(OrganizationTrial).where(OrganizationTrial.status == 'trial_active')).all()
-        for trial in active:
-            if not trial.expires_at: continue
-            seconds = (aware(trial.expires_at) - now()).total_seconds()
-            days = max(0, int((seconds + 86399) // 86400))
-            milestone = next((m for m in (0,1,3,7) if days <= m), None)
-            if milestone is None: continue
-            # One message only per run: the nearest relevant milestone.
-            if s.scalar(select(TrialReminder.id).where(TrialReminder.tenant_id==trial.tenant_id,
-                         TrialReminder.milestone==milestone)):
+        tenant_ids=list(s.scalars(select(Tenant.id)))
+        for tid in tenant_ids:
+            s.scalar(select(Tenant).where(Tenant.id==tid).with_for_update())
+            entitlement=state(s,tid,strict=True)
+            status=entitlement['status']
+            if status in ('trial_active','trial_expired') and entitlement['expires_at']:
+                expiry=entitlement['expires_at']
+                seconds=(datetime.fromisoformat(expiry)-now()).total_seconds()
+                days=max(0,int((seconds+86399)//86400))
+                kind='trial'
+            elif status in ('paid','paid_expired') and entitlement['paid_until']:
+                expiry=entitlement['paid_until']
+                from direct_upi import IST
+                days=max(0,(date.fromisoformat(expiry)-datetime.now(IST).date()).days)
+                kind='subscription'
+            else:continue
+            milestone=next((m for m in (0,1,3,7) if days<=m),None)
+            if milestone is None:continue
+            # Expiry-specific key allows a fresh sequence after renewal/extension.
+            # Retain the previous trial deduplication records on upgrade.
+            key=f'{kind}:{expiry}:{milestone}'
+            if doc(s,tid,'subscription_reminder',key):continue
+            legacy = s.scalar(select(TrialReminder.id).where(TrialReminder.tenant_id==tid,TrialReminder.milestone==milestone)) if kind=='trial' else None
+            prior = s.scalar(select(Document.id).where(Document.tenant_id==tid,Document.kind=='subscription_reminder',Document.key.like(f'trial:%:{milestone}')).limit(1)) if kind=='trial' else None
+            if legacy and not prior:
+                # Migrate a reminder sent by the previous release, without replaying it.
+                put(s,tid,'subscription_reminder',key,{'migrated':True})
                 continue
-            owners = s.scalars(select(User).where(User.tenant_id==trial.tenant_id,User.role=='owner')).all()
+            owners=s.scalars(select(User).where(User.tenant_id==tid,User.role=='owner')).all()
             try:
                 with s.begin_nested():
-                    s.add(TrialReminder(tenant_id=trial.tenant_id,milestone=milestone))
+                    put(s,tid,'subscription_reminder',key,{'created_at':now().isoformat()})
+                    if kind=='trial' and not legacy:s.add(TrialReminder(tenant_id=tid,milestone=milestone))
                     s.flush()
                     for user in owners:
-                        text = ('Your free trial has ended. Pay to restore access.' if days == 0
-                                else f'Your Stay Sync trial ends in {days} day(s). View your subscription.')
-                        item = Alert(tenant_id=trial.tenant_id,user_id=user.id,
-                          audience='owners',title='Stay Sync subscription reminder',
-                          body=text,destination='ownerSubscription')
+                        from main import _platform_user_enabled
+                        if not _platform_user_enabled(s,user.id):continue
+                        message=('Your Stay Sync '+kind+' ends today or has expired. Open Subscription to renew.'
+                                 if milestone==0 else f'Your Stay Sync {kind} ends in {days} day(s). Open Subscription to renew.')
+                        item=Alert(tenant_id=tid,user_id=user.id,audience='owners',title='Stay Sync subscription reminder',body=message,destination='ownerSubscription')
                         s.add(item);s.flush()
-                        if os.getenv('PUSH_ENABLED') == '1':
-                            s.add(PushJob(alert_id=item.id))
-                    sent += 1
-            except IntegrityError:
-                continue
+                        if os.getenv('PUSH_ENABLED')=='1':s.add(PushJob(alert_id=item.id))
+                    sent+=1
+            except IntegrityError:continue
         s.commit()
     return sent
 

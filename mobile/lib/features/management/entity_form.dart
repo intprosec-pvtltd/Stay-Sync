@@ -55,7 +55,7 @@ class FieldSpec {
   'resident'||'staff'=>[
     const FieldSpec('name',
     'Full name'),
-    const FieldSpec('email',
+    if(kind=='staff')const FieldSpec('email',
     'Email'),
     FieldSpec('phone',
     'Phone',
@@ -65,7 +65,7 @@ class FieldSpec {
     secret:true),
     if(kind=='resident')...const [
       FieldSpec('monthly_rent','Monthly rent (₹)',number:true,defaultValue:'0'),
-      FieldSpec('rent_due_day','Monthly rent due day (1–31)',number:true,defaultValue:'1'),
+      FieldSpec('rent_due_day','Monthly rent date (1–31)',number:true,defaultValue:'1'),
       FieldSpec('room',
       'Room number',
       required:false),
@@ -196,17 +196,11 @@ class EntityForm extends StatefulWidget {
   final controls=<String,
   TextEditingController>{
   };
-  final rentStart=TextEditingController();
-  bool autoMonthlyRent=false;
   bool busy=false;
   String? error;
   int property=0;
   @override void initState(){
     super.initState();
-    if(widget.kind=='resident'){
-      rentStart.text=widget.initial['rent_start_date']?.toString()??'';
-      autoMonthlyRent=widget.initial['auto_monthly_rent']==true;
-    }
     fields=fieldsFor(widget.kind,
     editing:widget.id!=null);
     for(final f in fields){
@@ -234,7 +228,6 @@ class EntityForm extends StatefulWidget {
       'period'
     ]!.text=AppScope.of(context).period;
   } @override void dispose(){
-    rentStart.dispose();
     for(final c in controls.values)c.dispose();
     super.dispose();
   } Future<void> save()async{
@@ -242,17 +235,6 @@ class EntityForm extends StatefulWidget {
     if(widget.id==null&&const {'room','resident'}.contains(widget.kind)&&!activeCreationProperties(AppScope.of(context).rows('properties')).any((p)=>p['id']==property)){
       setState(()=>error='Select an active PG property before saving.');
       return;
-    }
-    if(widget.kind=='resident'&&autoMonthlyRent){
-      if(rentStart.text.isEmpty){
-        setState(()=>error='Select the rent start date.');
-        return;
-      }
-      final rent=num.tryParse(controls['monthly_rent']!.text);
-      if(rent==null||!rent.isFinite||rent<=0){
-        setState(()=>error='Enter a positive monthly rent.');
-        return;
-      }
     }
     if(['room','resident','staff','expense','facility','notice','meal','booking'].contains(widget.kind)&&property<0){
       setState(()=>error='Select the PG property before saving.');
@@ -272,8 +254,8 @@ class EntityForm extends StatefulWidget {
       ]!.text.trim()
     };
     if(widget.kind=='resident'){
-      payload['rent_start_date']=rentStart.text.trim();
-      payload['auto_monthly_rent']=autoMonthlyRent;
+      payload['single_rent_date']=true;
+      payload['auto_monthly_rent']=(num.tryParse(controls['monthly_rent']!.text)??0)>0;
     }
     if([
       'room',
@@ -461,47 +443,7 @@ class EntityForm extends StatefulWidget {
           if(f.key=='phone'&&widget.kind=='staff'&&widget.id==null)return mobileError(context,value);
           return null;
         })),
-        if(widget.kind=='resident')...[
-          const SizedBox(height:12),
-          TextFormField(
-            controller:rentStart,
-            readOnly:true,
-            decoration:const InputDecoration(
-              labelText:'Rent start date',
-              suffixIcon:Icon(Icons.calendar_today_outlined),
-            ),
-            onTap:busy?null:() async {
-              final first=DateTime(2000);
-              final last=DateTime(2100);
-              final stored=DateTime.tryParse(rentStart.text)??DateTime.now();
-              final initial=stored.isBefore(first)?first:stored.isAfter(last)?last:stored;
-              final selected=await showDatePicker(
-                context:context,
-                initialDate:initial,
-                firstDate:first,
-                lastDate:last,
-              );
-              if(selected!=null&&mounted){
-                setState(()=>rentStart.text=selected.toIso8601String().substring(0,10));
-              }
-            },
-            validator:(value){
-              if(autoMonthlyRent&&(value??'').isEmpty){
-                return 'Select the rent start date';
-              }
-              return null;
-            },
-          ),
-          SwitchListTile(
-            contentPadding:EdgeInsets.zero,
-            secondary:const Icon(Icons.autorenew),
-            title:const Text('Automatic monthly billing'),
-            subtitle:const Text('Generate monthly rent invoices automatically'),
-            value:autoMonthlyRent,
-            onChanged:busy?null:(value)=>setState(()=>autoMonthlyRent=value),
-          ),
-          const SizedBox(height:12),
-        ],
+        if(widget.kind=='resident') const Padding(padding:EdgeInsets.only(bottom:12),child:Text('Invoices are sent one day before the monthly rent date.')),
         if(widget.kind=='resident') _residentAllocation(app),
         if(error!=null)Padding(padding:const EdgeInsets.only(bottom:15),
         child:Semantics(liveRegion:true,

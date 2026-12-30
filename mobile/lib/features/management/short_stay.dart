@@ -20,20 +20,21 @@ Future<Map<String,dynamic>?> _fields(BuildContext context,String title,Map<Strin
   for(final c in controllers.values){c.dispose();}return result;
 }
 class ShortStayOwnerPage extends StatefulWidget {
-  const ShortStayOwnerPage({super.key});
+  const ShortStayOwnerPage({super.key,this.bookingId});
+  final String? bookingId;
   @override State<ShortStayOwnerPage> createState()=>_ShortStayOwnerPageState();
 }
 class _ShortStayOwnerPageState extends State<ShortStayOwnerPage>{
-  List rooms=[],bookings=[];bool busy=false,enabled=true,moreHistory=true;String? error;
+  List rooms=[],bookings=[],properties=[];bool busy=false,moreHistory=true;String? error;
   @override void initState(){super.initState();WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)load();});}
   Future<void> load({String? path,String method='POST',Map<String,dynamic>? body})async{
     if(busy)return;setState((){busy=true;error=null;});final api=AppScope.read(context).api;
-    try{if(path!=null)await api.request(path,method:method,body:body);final r=await api.request('/v3/short-stay/rooms') as Map;final b=await api.request('/v3/short-stay/bookings') as List;if(mounted)setState((){rooms=r['rooms'] as List;enabled=r['platform_enabled']==true;bookings=b;moreHistory=b.length==500;});}catch(e){if(mounted)setState(()=>error='$e');}finally{if(mounted)setState(()=>busy=false);}
+    try{if(path!=null)await api.request(path,method:method,body:body);final r=await api.request('/v3/short-stay/rooms') as Map;final b=widget.bookingId==null?await api.request('/v3/short-stay/bookings') as List:[await api.request('/v3/short-stay/bookings/${Uri.encodeComponent(widget.bookingId!)}/notification-target')];if(mounted)setState((){rooms=r['rooms'] as List;properties=r['properties'] as List? ?? [];bookings=b;moreHistory=b.length==500;if(widget.bookingId!=null&&b.isNotEmpty){final status=b.first['status'];filter=status=='requested'?0:const ['approved','checked_in','checkout_requested'].contains(status)?1:2;}});}catch(e){if(mounted)setState(()=>error='$e');}finally{if(mounted)setState(()=>busy=false);}
   }
-  Future<void> configure(Map r,{bool perBed=false})async{
-    final s=r['settings'] as Map? ?? {};
-    final data=await showDialog<Map<String,dynamic>>(context:context,builder:(_)=>_StayRatesDialog(settings:s,beds:(r['beds'] as num).toInt(),forcePerBed:perBed));
-    if(data!=null&&mounted)await load(path:'/v3/short-stay/rooms/${r['room_id']}',method:'PUT',body:data);
+  Future<void> configure(Map property)async{
+    final settings=property['settings'] as Map? ?? {};
+    final data=await showDialog<Map<String,dynamic>>(context:context,builder:(_)=>_PropertyStayRatesDialog(settings:settings,propertyName:'${property['property_name']}'));
+    if(data!=null&&mounted)await load(path:'/v3/short-stay/properties/${property['property_id']}/rates',method:'PUT',body:data);
   }
   Future<void> review(Map b)async{
     if(busy)return;
@@ -81,6 +82,7 @@ class _ShortStayOwnerPageState extends State<ShortStayOwnerPage>{
   }
   List<String> actions(Map b)=>switch(b['status']){'requested'=>[],'approved'=>[b['guest_activated']==true?'reset_guest_access':'invite','check_in',if((b['balance'] as num? ?? 0)>0)'payment','cancel','no_show'],'checked_in'=>[b['guest_activated']==true?'reset_guest_access':'invite',if((b['balance'] as num? ?? 0)>0)'payment','check_out',if('${b['extension']??''}'.isNotEmpty)...['approve_extension','reject_extension'],if(b['meal_upgrade']?['status']=='pending')...['approve_meals','reject_meals']],'checkout_requested'=>[b['guest_activated']==true?'reset_guest_access':'invite',if((b['balance'] as num? ?? 0)>0)'payment','check_out'],'completed'=>[if(_depositLimit(b)>0)'refund'],'cancelled'||'no_show'||'rejected'=>[if(_cancellationLimit(b)>0)'cancellation_refund'],_=>[]};
   Widget bookingCard(Map b)=>Card(clipBehavior:Clip.antiAlias,child:ExpansionTile(
+    initiallyExpanded:widget.bookingId==b['id'],
     tilePadding:const EdgeInsets.symmetric(horizontal:16,vertical:6),childrenPadding:const EdgeInsets.fromLTRB(16,0,16,16),
     title:Text('${b['name']} · ${b['room_name']}',style:const TextStyle(fontWeight:FontWeight.w700)),
     subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${b['property_name']} · ${b['arrival']} → ${b['departure']}'),const SizedBox(height:4),Chip(label:Text(_status(b['status'])),visualDensity:VisualDensity.compact)]),
@@ -91,15 +93,41 @@ class _ShortStayOwnerPageState extends State<ShortStayOwnerPage>{
       for(final a in actions(b))OutlinedButton(onPressed:busy?null:()=>action(b,a),child:Text(_actionLabel(a)))]) ]));
   Future<void> olderBookings()async{if(busy||!moreHistory)return;setState(()=>busy=true);try{final rows=await AppScope.read(context).api.request('/v3/short-stay/bookings?offset=${bookings.length}&limit=500') as List;if(mounted)setState((){bookings=[...bookings,...rows.where((r)=>!bookings.any((b)=>b['id']==r['id']))];moreHistory=rows.length==500;});}catch(e){if(mounted)setState(()=>error='$e');}finally{if(mounted)setState(()=>busy=false);}}
   int filter=0;
-  @override Widget build(BuildContext context){final incoming=bookings.where((b)=>b['status']=='requested').toList();final current=bookings.where((b)=>['approved','checked_in','checkout_requested'].contains(b['status'])).toList();final history=bookings.where((b)=>!['requested','approved','checked_in','checkout_requested'].contains(b['status'])).toList();final dedicated=rooms.where((r)=>r['settings']?['enabled']==true).length;final cleaning=rooms.where((r)=>r['settings']?['cleaning']==true).length;final active=bookings.where((b)=>['checked_in','checkout_requested'].contains(b['status'])).length;return Scaffold(appBar:AppBar(title:const Text('Short Stay'),actions:[IconButton(onPressed:busy?null:()=>load(),icon:const Icon(Icons.refresh))]),body:RefreshIndicator(onRefresh:()=>load(),child:ListView(padding:const EdgeInsets.all(16),children:[
+  @override Widget build(BuildContext context){final incoming=bookings.where((b)=>b['status']=='requested').toList();final current=bookings.where((b)=>['approved','checked_in','checkout_requested'].contains(b['status'])).toList();final history=bookings.where((b)=>!['requested','approved','checked_in','checkout_requested'].contains(b['status'])).toList();final vacant=rooms.fold<int>(0,(sum,r)=>sum+((r['settings']?['available_beds_today'] as num?)?.toInt()??0));final cleaning=rooms.where((r)=>r['settings']?['cleaning']==true).length;final active=bookings.where((b)=>['checked_in','checkout_requested'].contains(b['status'])).length;return Scaffold(appBar:AppBar(title:const Text('Short Stay'),actions:[IconButton(onPressed:busy?null:()=>load(),icon:const Icon(Icons.refresh))]),body:RefreshIndicator(onRefresh:()=>load(),child:ListView(padding:const EdgeInsets.all(16),children:[
     if(busy)const LinearProgressIndicator(),if(error!=null)_notice(context,error!,error:true),
-    Text('Your stay operations',style:Theme.of(context).textTheme.headlineSmall),const SizedBox(height:4),const Text('Manage requests, temporary guests, rooms and settlements.'),const SizedBox(height:12),
-    GridView.count(crossAxisCount:2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),crossAxisSpacing:8,mainAxisSpacing:8,childAspectRatio:1.65,children:[_stat('Requests',incoming.length,Icons.pending_actions),_stat('Active guests',active,Icons.people_outline),_stat('Dedicated rooms',dedicated,Icons.bed_outlined),_stat('Cleaning required',cleaning,Icons.cleaning_services_outlined)]),const SizedBox(height:14),
-    CompactFilter<int>(label:'Short Stay view',value:filter,options:const [0,1,2,3],labelFor:(v)=>const ['Requests','Active stays','History','Rooms'][v],onChanged:(v)=>setState(()=>filter=v)),const SizedBox(height:12),
-    if(filter==3)...[const Text('Room rates are displayed and entered in rupees. Dedicated rooms are unavailable for monthly allocations.'),for(final r in rooms)roomCard(r),if(rooms.isEmpty)const ListTile(title:Text('No rooms yet'))]else...[Text(['Incoming requests','Confirmed & active stays','Booking history'][filter],style:Theme.of(context).textTheme.titleLarge),if((filter==0?incoming:filter==1?current:history).isEmpty)const Card(child:ListTile(leading:Icon(Icons.event_available),title:Text('Nothing in this category'))),for(final b in (filter==0?incoming:filter==1?current:history))bookingCard(b),if(moreHistory)OutlinedButton(onPressed:busy?null:olderBookings,child:const Text('Load older bookings'))],
+
+    GridView.count(crossAxisCount:2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),crossAxisSpacing:8,mainAxisSpacing:8,childAspectRatio:1.65,children:[_stat('Requests',incoming.length,Icons.pending_actions),_stat('Active guests',active,Icons.people_outline),_stat('Available beds',vacant,Icons.bed_outlined),_stat('Cleaning required',cleaning,Icons.cleaning_services_outlined)]),const SizedBox(height:14),
+    CompactFilter<int>(label:'Short Stay view',value:filter,options:const [0,1,2,3],labelFor:(v)=>const ['Requests','Active stays','History','Availability'][v],onChanged:(v)=>setState(()=>filter=v)),const SizedBox(height:12),
+    if(filter==3)...[for(final p in properties)propertyCard(p),if(properties.isEmpty)const ListTile(title:Text('No properties yet'))]else...[Text(['Incoming requests','Confirmed & active stays','Booking history'][filter],style:Theme.of(context).textTheme.titleLarge),if((filter==0?incoming:filter==1?current:history).isEmpty)const Card(child:ListTile(leading:Icon(Icons.event_available),title:Text('Nothing in this category'))),for(final b in (filter==0?incoming:filter==1?current:history))bookingCard(b),if(moreHistory)OutlinedButton(onPressed:busy?null:olderBookings,child:const Text('Load older bookings'))],
   ])));}
   Widget _stat(String label,int count,IconData icon)=>Card(child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[Icon(icon,color:Theme.of(context).colorScheme.primary),Text('$count',style:Theme.of(context).textTheme.headlineSmall),Flexible(child:Text(label,style:Theme.of(context).textTheme.labelMedium))])));
-  Widget roomCard(Map r){final settings=r['settings'] as Map?;final configured=settings?['enabled']==true;return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Row(children:[const Icon(Icons.bed_outlined),const SizedBox(width:10),Expanded(child:Text('${r['property_name']} · ${r['room_name']}',style:Theme.of(context).textTheme.titleMedium)),Chip(label:Text(r['monthly_occupied']==true?'Occupied':configured?(settings?['cleaning']==true?'Cleaning':'Dedicated'):'Disabled'))]),Text('${r['beds']} beds'),if(configured)...[Text(settings?['shared']==true?'Per-bed booking · only requested beds reserved':'Private room · entire room reserved'),Text('${settings?['available_beds_today']??'—'} / ${settings?['capacity']} beds available today',style:const TextStyle(fontWeight:FontWeight.w700)),if(settings?['shared']!=true&&(settings?['capacity'] as num? ?? 0)>1)const Text('Private room. Switch to per-bed booking in Edit rates after existing stays finish.'),_value(settings?['shared']==true?'Daily rate per bed':'Daily rate per room',_money(settings?['nightly'])),_value('7-day rate',_money(settings?['weekly'])),_value('Deposit',_money(settings?['deposit']))],Wrap(spacing:8,runSpacing:8,children:[if(enabled&&r['monthly_occupied']!=true)FilledButton.tonal(onPressed:busy?null:()=>configure(r),child:Text(configured?'Edit rates':'Configure')),if(configured&&settings?['shared']!=true&&(settings?['capacity'] as num? ?? 0)>1)FilledButton.tonalIcon(onPressed:busy?null:()=>configure(r,perBed:true),icon:const Icon(Icons.bed_outlined),label:const Text('Switch to per-bed')),if(configured)OutlinedButton(onPressed:busy?null:()=>load(path:'/v3/short-stay/rooms/${r['room_id']}',method:'PUT',body:{for(final k in ['nightly','weekly','food_daily','deposit','capacity','min_nights','max_nights'])k:settings?[k],'enabled':false}),child:const Text('Disable')),if(configured&&settings?['cleaning']==true)FilledButton(onPressed:busy?null:()=>load(path:'/v3/short-stay/rooms/${r['room_id']}/ready'),child:const Text('Mark cleaned & ready'))])])));}
+  Widget propertyCard(Map p){
+    final settings=p['settings'] as Map?;
+    final rows=rooms.where((r)=>r['property_id']==p['property_id']).toList();
+    final count=rows.fold<int>(0,(sum,r)=>sum+((r['settings']?['available_beds_today'] as num?)?.toInt()??0));
+    return _section(context,'${p['property_name']}',Icons.apartment_outlined,[
+      _value('Available beds today','$count'),
+      _value('Nightly rate per bed',settings==null?'Not set':_money(settings['nightly'])),
+      FilledButton.tonalIcon(onPressed:busy?null:()=>configure(p),icon:const Icon(Icons.edit_outlined),label:Text(settings==null?'Set property rate':'Edit property rate')),
+      if(settings!=null&&settings['enabled']!=true)const Text('New short-stay bookings paused'),
+      if(settings==null)const Text('Set a rate to open vacant beds automatically.'),
+      for(final r in rows)roomCard(r),
+      if(rows.isEmpty)const Text('No rooms yet'),
+    ]);
+  }
+  Widget roomCard(Map r){
+    final settings=r['settings'] as Map?;
+    final vacant=(settings?['available_beds_today'] as num?)?.toInt()??0;
+    return Padding(padding:const EdgeInsets.only(top:8),child:Card(child:Padding(
+      padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(children:[const Icon(Icons.bed_outlined),const SizedBox(width:8),Expanded(child:Text('Room ${r['room_name']}',style:Theme.of(context).textTheme.titleSmall)),Chip(label:Text('$vacant free'))]),
+        Text("${r['monthly_occupied_beds']??0} monthly · ${r['beds']} total beds"),
+        if(r['automatic']!=true&&settings?['enabled']==true)const Text('Legacy room rate'),
+        if(settings?['cleaning']==true)OutlinedButton.icon(onPressed:busy?null:()=>load(path:'/v3/short-stay/rooms/${r['room_id']}/ready'),icon:const Icon(Icons.cleaning_services_outlined),label:const Text('Mark cleaned & ready')),
+      ]),
+    )));
+  }
+
 }
 
 class ShortStayGuestPage extends StatefulWidget {
@@ -216,10 +244,50 @@ class _StayConversationPageState extends State<_StayConversationPage>{
   Future<void> send()async{final msg=input.text.trim();if(!allowed||sending||msg.length<2)return;setState(()=>sending=true);try{await widget.api.request(path,method:'POST',body:{'body':msg});if(mounted)input.clear();await load();WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&scroll.hasClients)scroll.animateTo(scroll.position.maxScrollExtent,duration:const Duration(milliseconds:220),curve:Curves.easeOut);});}catch(e){if(mounted)setState((){error='$e';if(e is ApiException&&(e.statusCode==401||e.statusCode==403)){allowed=false;if(!widget.owner)rows=[];}});}finally{if(mounted)setState(()=>sending=false);}}
   @override Widget build(BuildContext context){final theme=Theme.of(context);return Scaffold(appBar:AppBar(title:Text(widget.owner?'Guest conversation':'Message your PG owner'),actions:[IconButton(onPressed:()=>load(),icon:const Icon(Icons.refresh))]),body:SafeArea(child:Column(children:[if(widget.owner)Padding(padding:const EdgeInsets.all(12),child:Text('${widget.booking['name']} · ${widget.booking['room_name']} · ${writable?'Active stay':'Archived conversation'}')),if(error!=null)_notice(context,error!,error:true),Expanded(child:ListView(controller:scroll,padding:const EdgeInsets.all(12),children:[if(widget.owner&&more&&rows.isNotEmpty)TextButton(onPressed:()=>load(older:true),child:const Text('Load earlier messages')),if(rows.isEmpty)const Center(child:Padding(padding:EdgeInsets.all(24),child:Text('No messages yet'))),for(final m in rows)Align(alignment:m['sender']==(widget.owner?'owner':'guest')?Alignment.centerRight:Alignment.centerLeft,child:Container(constraints:BoxConstraints(maxWidth:MediaQuery.sizeOf(context).width*.78),margin:const EdgeInsets.only(bottom:10),padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:m['sender']==(widget.owner?'owner':'guest')?theme.colorScheme.primaryContainer:theme.colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(15)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(m['sender']==(widget.owner?'owner':'guest')?'You':widget.owner?'Guest':'PG owner',style:theme.textTheme.labelMedium),const SizedBox(height:4),Text('${m['body']}'),const SizedBox(height:5),Text(_chatTime(m['created']),style:theme.textTheme.labelSmall)]))) ])),if(writable)Padding(padding:const EdgeInsets.all(12),child:Row(crossAxisAlignment:CrossAxisAlignment.end,children:[Expanded(child:TextField(controller:input,enabled:allowed&&!sending,maxLength:2000,minLines:1,maxLines:4,decoration:const InputDecoration(hintText:'Write a message',counterText:''))),const SizedBox(width:8),IconButton.filled(onPressed:allowed&&!sending?send:null,icon:const Icon(Icons.send))]))else const Padding(padding:EdgeInsets.all(12),child:Text('Booking history · conversation is read-only'))])));}
 }
-class _StayRatesDialog extends StatefulWidget{const _StayRatesDialog({required this.settings,required this.beds,this.forcePerBed=false});final Map settings;final int beds;final bool forcePerBed;@override State<_StayRatesDialog> createState()=>_StayRatesDialogState();}
-class _StayRatesDialogState extends State<_StayRatesDialog>{late final Map<String,TextEditingController> c;late bool shared;String? error;
- @override void initState(){super.initState();final s=widget.settings;shared=widget.forcePerBed||s['shared']==true||(s.isEmpty&&widget.beds>1);c={'Daily price (₹)':TextEditingController(text:widget.forcePerBed?'':_rupees(s['nightly']??75000)),'Meals per guest/day (₹)':TextEditingController(text:_rupees(s['food_daily']??0)),'Deposit per booking (₹)':TextEditingController(text:_rupees(s['deposit']??0)),'Bed capacity':TextEditingController(text:'${s['capacity']??widget.beds}'),'Minimum days':TextEditingController(text:'${s['min_nights']??1}'),'Maximum days':TextEditingController(text:'${s['max_nights']??30}')};}
- @override void dispose(){for(final t in c.values)t.dispose();super.dispose();}
- void save(){final nightly=_paise(c['Daily price (₹)']!.text),food=_paise(c['Meals per guest/day (₹)']!.text),deposit=_paise(c['Deposit per booking (₹)']!.text),cap=int.tryParse(c['Bed capacity']!.text),min=int.tryParse(c['Minimum days']!.text),max=int.tryParse(c['Maximum days']!.text);if(nightly==null||nightly<=0||nightly>10000000||food==null||food>10000000||deposit==null||deposit>10000000||cap==null||cap<1||cap>widget.beds||min==null||max==null||min<1||max>90||min>max){setState(()=>error='Check the price, capacity and stay limits.');return;}Navigator.pop(context,{'nightly':nightly,'weekly':nightly*7,'food_daily':food,'deposit':deposit,'capacity':cap,'min_nights':min,'max_nights':max,'enabled':true,'shared':shared});}
- @override Widget build(BuildContext context){final daily=_paise(c['Daily price (₹)']!.text)??0;return AlertDialog(title:Text(widget.forcePerBed?'Set per-bed rate':'Short stay rates'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Per-bed booking'),subtitle:Text(shared?'1 guest = 1 bed · price per bed':'Private room · all beds reserved'),value:shared,onChanged:widget.forcePerBed?null:(v)=>setState(()=>shared=v)),if(widget.forcePerBed)const Text('Enter the price for one bed per night. Existing private stays must finish first.'),for(final e in c.entries)...[TextField(controller:e.value,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:e.key),onChanged:(_)=>setState((){})),const SizedBox(height:8),if(e.key=='Daily price (₹)')...[_value('2 days',_money(daily*2)),_value('3 days',_money(daily*3)),_value('7 days',_money(daily*7))]],const Text('Deposit is per booking. Meal charges are per person/day. Existing reservations keep their agreed price.'),if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error))])),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:save,child:const Text('Save rates'))]);}
+class _PropertyStayRatesDialog extends StatefulWidget {
+  const _PropertyStayRatesDialog({required this.settings,required this.propertyName});
+  final Map settings;
+  final String propertyName;
+  @override State<_PropertyStayRatesDialog> createState()=>_PropertyStayRatesDialogState();
+}
+class _PropertyStayRatesDialogState extends State<_PropertyStayRatesDialog>{
+  late final Map<String,TextEditingController> fields;
+  late bool enabled;
+  String? error;
+  @override void initState(){
+    super.initState();
+    final s=widget.settings;
+    enabled=s['enabled']!=false;
+    fields={
+      'Nightly rate per bed (₹)':TextEditingController(text:s['nightly']==null?'':_rupees(s['nightly'])),
+      'Meals per guest/day (₹)':TextEditingController(text:_rupees(s['food_daily']??0)),
+      'Deposit per booking (₹)':TextEditingController(text:_rupees(s['deposit']??0)),
+      'Minimum nights':TextEditingController(text:'${s['min_nights']??1}'),
+      'Maximum nights':TextEditingController(text:'${s['max_nights']??30}'),
+    };
+  }
+  @override void dispose(){for(final c in fields.values)c.dispose();super.dispose();}
+  void save(){
+    final nightly=_paise(fields['Nightly rate per bed (₹)']!.text);
+    final meals=_paise(fields['Meals per guest/day (₹)']!.text);
+    final deposit=_paise(fields['Deposit per booking (₹)']!.text);
+    final min=int.tryParse(fields['Minimum nights']!.text);
+    final max=int.tryParse(fields['Maximum nights']!.text);
+    if(nightly==null||nightly<=0||nightly>10000000||meals==null||meals>10000000||deposit==null||deposit>10000000||min==null||max==null||min<1||max>90||min>max){setState(()=>error='Enter valid prices and stay limits.');return;}
+    Navigator.pop(context,{'enabled':enabled,'nightly':nightly,'food_daily':meals,'deposit':deposit,'min_nights':min,'max_nights':max});
+  }
+  @override Widget build(BuildContext context)=>AlertDialog(
+    title:Text(widget.propertyName),
+    content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+      SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Allow short stays'),value:enabled,onChanged:(v)=>setState(()=>enabled=v)),
+      const Text('One guest = one vacant bed. Existing bookings keep their price.'),
+      for(final entry in fields.entries)Padding(padding:const EdgeInsets.only(top:10),child:TextField(controller:entry.value,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:entry.key),onChanged:(_)=>setState((){}))),
+      if((_paise(fields['Nightly rate per bed (₹)']!.text)??0)>0)...[
+        const SizedBox(height:8),
+        for(final nights in [2,3,7])_value('$nights nights / bed',_money((_paise(fields['Nightly rate per bed (₹)']!.text)??0)*nights)),
+      ],
+      if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+    ])),
+    actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:save,child:const Text('Save rates'))],
+  );
 }

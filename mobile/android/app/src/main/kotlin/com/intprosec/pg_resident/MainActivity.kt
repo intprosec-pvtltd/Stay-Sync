@@ -30,10 +30,81 @@ class MainActivity : FlutterActivity() {
     private var flutterChannel: MethodChannel? = null
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra("staysync_local_alert", false)) flutterChannel?.invokeMethod("opened", null)
+        setIntent(intent)
+        if (intent.getBooleanExtra("staysync_local_alert", false)) {
+            flutterChannel?.let { channel ->
+                channel.invokeMethod("opened", intent.getStringExtra("staysync_alert_id"))
+                intent.removeExtra("staysync_local_alert")
+                intent.removeExtra("staysync_alert_id")
+            }
+        }
     }
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "staysync/files").setMethodCallHandler { call, result ->
+            if (call.method == "download") {
+                val name = call.argument<String>("name")?.substringAfterLast('/')?.substringAfterLast('\\')?.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                val bytes = call.argument<ByteArray>("bytes")
+                if (name.isNullOrBlank() || bytes == null || name == "." || name == "..") {
+                    result.error("INVALID_FILE", "Invalid download", null)
+                    return@setMethodCallHandler
+                }
+                if (Build.VERSION.SDK_INT < 29) {
+                    result.error("UNSUPPORTED", "Downloads require Android 10 or later", null)
+                    return@setMethodCallHandler
+                }
+                val mime = when (name.substringAfterLast('.').lowercase()) {
+                    "pdf" -> "application/pdf"
+                    "jpg", "jpeg" -> "image/jpeg"
+                    "png" -> "image/png"
+                    "csv" -> "text/csv"
+                    else -> "application/octet-stream"
+                }
+                // MediaStore uses scoped storage; no broad storage permissions.
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Stay Sync")
+                    put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                var uri: Uri? = null
+                try {
+                    val destination = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: throw java.io.IOException("Unable to create download")
+                    uri = destination
+                    contentResolver.openOutputStream(destination)?.use { it.write(bytes) }
+                        ?: throw java.io.IOException("Unable to write download")
+                    values.clear()
+                    values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                    if (contentResolver.update(destination, values, null, null) != 1) throw java.io.IOException("Unable to finalize download")
+                    val savedName = contentResolver.query(destination, arrayOf(android.provider.MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else name
+                    } ?: name
+                    result.success("Stay Sync/$savedName")
+                } catch (e: Exception) {
+                    uri?.let { try { contentResolver.delete(it, null, null) } catch (_: Exception) {} }
+                    result.error("DOWNLOAD_FAILED", "Unable to save file in Downloads", null)
+                }
+                return@setMethodCallHandler
+            }
+            if (call.method != "openPdf") { result.notImplemented(); return@setMethodCallHandler }
+            try {
+                val bytes = call.arguments as ByteArray
+                val dir = java.io.File(cacheDir, "private_previews").apply { mkdirs() }
+                dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3600000 }?.forEach { it.delete() }
+                val file = java.io.File.createTempFile("identity_", ".pdf", dir)
+                file.writeBytes(bytes)
+                val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.privatefiles", file)
+                startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                result.success(null)
+            } catch (e: Exception) { result.error("PDF_UNAVAILABLE", "No PDF viewer available or document could not be opened", null) }
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "staysync/privacy").setMethodCallHandler { call, result ->
+            if (call.method != "secure") { result.notImplemented(); return@setMethodCallHandler }
+            if (call.arguments == true) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            result.success(null)
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "staysync/update").setMethodCallHandler { call, result ->
             when (call.method) {
                 "build" -> {
@@ -79,14 +150,23 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                     return@setMethodCallHandler
                 }
+                if (call.method == "takeOpened") {
+                    val id = if (intent.getBooleanExtra("staysync_local_alert", false)) intent.getStringExtra("staysync_alert_id") ?: "" else null
+                    intent.removeExtra("staysync_local_alert")
+                    intent.removeExtra("staysync_alert_id")
+                    result.success(id)
+                    return@setMethodCallHandler
+                }
                 if (call.method != "show") { result.notImplemented(); return@setMethodCallHandler }
                 val title = call.argument<String>("title") ?: "Stay Sync Manage"
                 val body = call.argument<String>("body") ?: "New PG update"
                 val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 val intent = Intent(this, MainActivity::class.java)
                 intent.putExtra("staysync_local_alert", true)
+                val alertId = call.argument<String>("alert_id") ?: ""
+                intent.putExtra("staysync_alert_id", alertId)
                 intent.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                val pending = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                val pending = PendingIntent.getActivity(this, alertId.toIntOrNull() ?: System.currentTimeMillis().toInt(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     android.app.Notification.Builder(this, channelId)
                 } else {

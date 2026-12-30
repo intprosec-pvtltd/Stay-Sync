@@ -71,8 +71,8 @@ Base.metadata.create_all(engine)
 
 class ResidentCreate(BaseModel):
  name:str=Field(min_length=2,max_length=120)
- email:str=Field(min_length=5,max_length=160)
- password:str=Field(min_length=8,max_length=128)
+ email:str=Field(default="",max_length=160)
+ password:str=Field(default="",max_length=128)
  room:str=Field(default='',max_length=30)
 class ResidentEdit(BaseModel):
  name:str=Field(min_length=2,max_length=120)
@@ -135,9 +135,13 @@ def resident_create(data:ResidentCreate,u:User=Depends(current),s:Session=Depend
 def resident_edit(rid:int,data:ResidentEdit,u:User=Depends(current),s:Session=Depends(db)):
  owner(u);v=tenant_get(s,User,rid,u.tenant_id)
  if v.role!='resident':raise HTTPException(404,'Resident not found')
- from short_stay import guard_monthly
- guard_monthly(s,u.tenant_id,data.room.strip())
- v.name=data.name.strip();v.room=data.room.strip();s.commit();return {'ok':True}
+ from v3_api import allocation_check,meta,put
+ md=meta(s,u.tenant_id,'resident_meta',v.id)
+ name=data.room.strip()
+ if name!=v.room:
+  allocation_check(s,u,name,0,int(md.get('property_id',0)),exclude=v.id)
+  put(s,u.tenant_id,'resident_meta',v.id,{**md,'bed':0})
+ v.name=data.name.strip();v.room=name;s.commit();return {'ok':True}
 
 @router.get('/rooms')
 def rooms(u:User=Depends(current),s:Session=Depends(db)):
@@ -233,9 +237,9 @@ def get_community_attachment(attachment_id:int,u:User=Depends(current),s:Session
  role(u,'owner','manager','resident')
  a=tenant_get(s,ChatAttachment,attachment_id,u.tenant_id)
  msg=tenant_get(s,ChatMessage,a.message_id,u.tenant_id)
- from v3_api import chat_access,message_property
+ from v3_api import chat_access,message_property,meta
  chat_access(s,u,message_property(s,u,msg))
- if msg.deleted:raise HTTPException(404,'Attachment unavailable')
+ if msg.deleted or u.id in meta(s,u.tenant_id,'message_meta',msg.id).get('hidden_by',[]):raise HTTPException(404,'Attachment unavailable')
  path=CHAT_STORAGE / str(u.tenant_id) / a.storage_key
  if not path.is_file():raise HTTPException(404,'Attachment unavailable')
  return FileResponse(path,media_type=a.content_type,filename=a.filename,content_disposition_type='attachment')

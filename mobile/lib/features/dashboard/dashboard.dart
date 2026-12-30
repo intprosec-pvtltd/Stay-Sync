@@ -1,6 +1,5 @@
 import 'stay_sync_ai_mark.dart';
 import 'dart:async';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'home_tour.dart';
 import '../../core/localization.dart';
 import 'package:flutter/material.dart';
@@ -37,18 +36,27 @@ class _DashboardState extends State<Dashboard> {
     timer=Timer(const Duration(seconds:2),()=>autoGuide(0));
   }
   @override void dispose(){timer?.cancel();super.dispose();}
-  String preference(AppController app)=>'home_tour_v1:${app.api.baseUrl}:${app.profile['tenant']?['id']}:${app.profile['id']}:${app.profile['role']}';
   Future<void> autoGuide(int attempt)async{
     if(!mounted)return;
     if(ModalRoute.of(context)?.isCurrent!=true||!TickerMode.valuesOf(context).enabled){if(attempt<12)timer=Timer(const Duration(seconds:2),()=>autoGuide(attempt+1));return;}
     final app=AppScope.read(context);
-    try{final prefs=await SharedPreferences.getInstance();if(!mounted)return;if(widget.forceGuide||prefs.getBool(preference(app))!=true)await guide();}catch(_){}
+    try {
+      final generation=app.sessionGeneration;
+      final seen=await app.hasSeenHomeTour();
+      if(!mounted||!app.signedIn||app.sessionGeneration!=generation)return;
+      if(ModalRoute.of(context)?.isCurrent!=true||!TickerMode.valuesOf(context).enabled){
+        if(attempt<12)timer=Timer(const Duration(seconds:2),()=>autoGuide(attempt+1));
+        return;
+      }
+      if(widget.forceGuide||!seen){await guide();}
+      else if(app.profile['home_tour_seen']!=true){await app.markHomeTourSeen();}
+    }catch(_){}
   }
   Future<void> guide()async{
     if(running||!mounted)return;
     running=true;
     final app=AppScope.read(context);
-    final key=preference(app);
+    final generation=app.sessionGeneration;
     final steps=<TourStep>[
       TourStep(keys['notifications']!,'Notifications','Read alerts and important PG updates.'),
       TourStep(keys['guide']!,'Home tour','Restart this walkthrough whenever you need help.'),
@@ -66,10 +74,15 @@ class _DashboardState extends State<Dashboard> {
         TourStep(keys['residents']!,'Residents','Manage resident details and access.'),
         TourStep(keys['complaints']!,'Open issues','Review and update maintenance requests.'),
       ],
+      if(!app.owner&&!app.staff)TourStep(keys['complaints']!,'My complaints','Report an issue or follow its progress.'),
       TourStep(keys['notices']!,'Announcements','Tap a notice to view the full update.'),
       if(widget.navKey!=null)TourStep(widget.navKey!,'Navigation',app.staff?'Home, Tasks and Profile.':app.owner?'Home, Manage, Community, Reports and Account.':'Home, Explore, Community and Profile.'),
     ];
-    try{await presentHomeTour(context,steps);await (await SharedPreferences.getInstance()).setBool(key,true);}finally{running=false;}
+    try{
+      // Mark before the overlay opens, including Skip, Back and interrupted sessions.
+      await app.markHomeTourSeen();
+      if(mounted&&app.signedIn&&app.sessionGeneration==generation)await presentHomeTour(context,steps);
+    }finally{running=false;}
   }
   Widget target(String name,Widget child)=>KeyedSubtree(key:keys[name],child:child);
 
@@ -138,55 +151,30 @@ class _DashboardState extends State<Dashboard> {
       style:TextStyle(fontSize:14,
       color:secondaryText(context))),
       const SizedBox(height:14),
-      if(!app.owner && !app.staff) target('verification',Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: FeatureTile(
-          title: 'Complete resident verification',
-          icon: Icons.badge_outlined,
-          onTap: () => openPage(context, 'identityProof'),
-        ),
-      )),
-      if(app.owner)target('properties',Padding(
-        padding:const EdgeInsets.only(bottom:14),
-        child:Material(
-          color:Theme.of(context).brightness==Brightness.dark?Theme.of(context).cardColor:const Color(0xFFF4EBF6),
-          borderRadius:BorderRadius.circular(18),
-          child:InkWell(
-            borderRadius:BorderRadius.circular(18),
-            onTap:()=>openPage(context,'properties'),
-            child:Padding(
-              padding:const EdgeInsets.symmetric(horizontal:15,vertical:13),
-              child:Row(children:[
-                CircleAvatar(
-                  radius:20,backgroundColor:Theme.of(context).brightness==Brightness.dark?Theme.of(context).colorScheme.secondaryContainer:Colors.white,
-                  child:Icon(Icons.home_work_outlined,color:Theme.of(context).colorScheme.primary,size:22)),
-                const SizedBox(width:12),
-                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                  Text('Manage properties',
-                    style:TextStyle(fontWeight:FontWeight.w800,color:Theme.of(context).colorScheme.primary,fontSize:14)),
-                  const SizedBox(height:2),
-                  Text('${app.rows('properties').length} ${app.rows('properties').length==1?'property':'properties'} in your portfolio',
-                    style:TextStyle(color:secondaryText(context),fontSize:12)),
-                ])),
-                Icon(Icons.arrow_forward_ios_rounded,size:16,color:Theme.of(context).colorScheme.primary),
-              ]),
-            ),
-          ),
-        ),
-      )),
-      if(app.profile['role']=='owner') target('subscription',Padding(
-        padding:const EdgeInsets.only(bottom:14),
-        child:FeatureTile(
-          title:'My Subscription',
-          icon:Icons.qr_code_2,
-          onTap:()=>openPage(context,'ownerSubscription'),
-        ),
-      )),
-      if(const {'owner','manager','resident'}.contains(app.profile['role']))target('reviews',FeatureTile(title:app.profile['role']=='resident'?'Review your PG':'Property reviews',icon:Icons.reviews_outlined,onTap:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const PropertyReviewsPage())))),
-      const SizedBox(height:14),
-      if(const {'owner','resident'}.contains(app.profile['role']))target('polls',FeatureTile(title:'Food polls',icon:Icons.restaurant_outlined,onTap:()=>openPage(context,'mealPolls'))),
-      if(app.profile['role']=='resident')target('chat',FeatureTile(title:'Chat with PG owner',icon:Icons.chat_outlined,onTap:()=>openPage(context,'privateChat'))),
-      target('balance',app.staff?HeroCard(label:'Assigned maintenance requests',
+      LayoutBuilder(builder:(ctx,constraints){
+        final theme=Theme.of(context);
+        final single=constraints.maxWidth<270||MediaQuery.textScalerOf(context).scale(14)>21;
+        final columns=single?1:constraints.maxWidth>=720?4:2;
+        final tileWidth=(constraints.maxWidth-(columns-1)*10)/columns;
+        Widget tile(String key,String title,IconData icon,VoidCallback action,{String? value,bool wide=false,Color? tint}){
+          final color=tint??theme.colorScheme.primary;
+          final content=SizedBox(width:wide?constraints.maxWidth:tileWidth,child:Card(
+            margin:EdgeInsets.zero,elevation:0,clipBehavior:Clip.antiAlias,
+            color:Color.alphaBlend(color.withValues(alpha:.065),theme.colorScheme.surface),
+            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20),side:BorderSide(color:theme.colorScheme.outlineVariant)),
+            child:InkWell(onTap:action,child:ConstrainedBox(constraints:BoxConstraints(minHeight:value==null?106:130),
+              child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Row(children:[Icon(icon,color:color,size:25),const Spacer(),Icon(Icons.arrow_outward,size:16,color:theme.colorScheme.onSurfaceVariant)]),
+                const SizedBox(height:12),
+                if(value!=null)...[Text(value,style:theme.textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800)),const SizedBox(height:3)],
+                Text(tr(context,title),style:theme.textTheme.titleSmall?.copyWith(fontWeight:FontWeight.w700)),
+              ]))))));
+          return keys.containsKey(key)?target(key,content):content;
+        }
+        final dashboardTiles = <Widget>[
+          if(app.owner)tile('properties','Manage properties',Icons.home_work_outlined,()=>openPage(context,'properties')),
+          if(app.profile['role']=='owner')tile('subscription','My Subscription',Icons.card_membership_outlined,()=>openPage(context,'ownerSubscription')),
+          SizedBox(width:constraints.maxWidth,child:target('balance',app.staff?HeroCard(label:'Assigned maintenance requests',
       value:'$issues',
       detail:'Keep residents informed with progress updates.',
       child:FilledButton.tonal(onPressed:()=>openPage(context,
@@ -219,32 +207,73 @@ class _DashboardState extends State<Dashboard> {
         ])
       ]):FilledButton.tonal(onPressed:()=>openPage(context,
       'rent'),
-      child:Text(tr(context,'View rent & payment →'))))),
-      if(app.owner)Wrap(spacing:12,
-      runSpacing:12,
-      children:[
-        _metric(context,
-        'Rent pending',
-        showRent?inr(billed-collected):'₹ •••••',
-        Icons.schedule,
-        'dues'),
-        _metric(context,
-        'Vacant beds',
-        '${(beds-residents.where((r)=>'${r['room']}'.isNotEmpty).length).clamp(0,beds)}',
-        Icons.bed_outlined,
-        'rooms'),
-        _metric(context,
-        'Residents',
-        '${residents.length}',
-        Icons.people_outline,
-        'residents'),
-        _metric(context,
-        'Open issues',
-        '$issues',
-        Icons.handyman_outlined,
-        'complaints')
-      ]),
-      target('notices',const SectionTitle('Announcements')),
+      child:Text(tr(context,'View rent & payment →')))))),
+          if(app.owner)...[
+            tile('dues','Rent pending',Icons.schedule,()=>openPage(context,'dues'),value:showRent?inr(billed-collected):'₹ •••••'),
+            tile('rooms','Vacant beds',Icons.bed_outlined,()=>openPage(context,'rooms'),value:'${(beds-residents.where((r)=>'${r['room']}'.isNotEmpty).length).clamp(0,beds)}'),
+            tile('residents','Residents',Icons.people_outline,()=>openPage(context,'residents'),value:'${residents.length}'),
+            tile('complaints','Open issues',Icons.handyman_outlined,()=>openPage(context,'complaints'),value:'$issues'),
+            if(shortStayEnabled&&app.profile['role']=='owner')tile('shortStay','Short stays',Icons.calendar_month_outlined,()=>openPage(context,'shortStay')),
+          ],
+          if(!app.owner&&!app.staff)...[
+            tile('accommodation','My accommodation',Icons.bed_outlined,()=>openPage(context,'accommodation'),wide:true),
+            tile('verification','Resident verification',Icons.badge_outlined,()=>openPage(context,'identityProof')),
+            tile('complaints','My complaints',Icons.handyman_outlined,()=>openPage(context,'complaints'),value:'$issues'),
+          ],
+          if(const {'owner','resident'}.contains(app.profile['role']))tile('polls','Food polls',Icons.restaurant_outlined,()=>openPage(context,'mealPolls')),
+          if(app.profile['role']=='resident')tile('chat','Chat with PG owner',Icons.chat_outlined,()=>openPage(context,'privateChat')),
+          if(const {'owner','manager','resident'}.contains(app.profile['role']))tile('reviews',app.profile['role']=='resident'?'Review your PG':'Property reviews',Icons.reviews_outlined,()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const PropertyReviewsPage()))),
+          if(!app.staff)tile('community','Community',Icons.forum_outlined,()=>openPage(context,'community')),
+        ];
+
+        // Release 6045: Resident-only equal-height dashboard rows.
+        if (!app.owner && !app.staff &&
+            app.profile['role'] == 'resident') {
+          final shortcuts = dashboardTiles.skip(2).toList();
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              dashboardTiles[0],
+              const SizedBox(height: 10),
+              dashboardTiles[1],
+              for (var start = 0;
+                  start < shortcuts.length;
+                  start += columns) ...[
+                const SizedBox(height: 10),
+                if (columns == 1)
+                  shortcuts[start]
+                else
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var offset = 0;
+                            offset < columns;
+                            offset++) ...[
+                          if (offset > 0)
+                            const SizedBox(width: 10),
+                          Expanded(
+                            child: start + offset < shortcuts.length
+                                ? shortcuts[start + offset]
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+              ],
+            ],
+          );
+        }
+
+        return Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: dashboardTiles,
+        );
+      }),
+      target('notices',SectionTitle('Announcements',action:app.staff?null:()=>openPage(context,'announcements'))),
       for(final n in app.rows('notices').where((n)=>n[
         'status'
       ]!='archived').take(2))Surface(onTap:()=>openPage(context,
@@ -265,26 +294,7 @@ class _DashboardState extends State<Dashboard> {
       ])),
       if(app.rows('notices').isEmpty)const EmptyState('No announcements yet.')
     ]);
-  } Widget _metric(BuildContext context,
-  String label,
-  String value,
-  IconData icon,
-  String route)=>target(route,SizedBox(width:MediaQuery.sizeOf(context).width<350 || MediaQuery.textScalerOf(context).scale(14)>19 ? MediaQuery.sizeOf(context).width-36 : (MediaQuery.sizeOf(context).width-48)/2,
-  child:Surface(onTap:()=>openPage(context,
-  route),
-  child:Column(crossAxisAlignment:CrossAxisAlignment.start,
-  children:[
-    Icon(icon,
-    color:Theme.of(context).colorScheme.primary),
-    const SizedBox(height:14),
-    Text(value,
-    style:const TextStyle(fontWeight:FontWeight.w900,
-    fontSize:21)),
-    const SizedBox(height:4),
-    Text(tr(context,label),
-    style:TextStyle(color:secondaryText(context),
-    fontSize:13))
-  ]))));
+  }
 } class FeatureMenu extends StatelessWidget {
   const FeatureMenu({
     super.key

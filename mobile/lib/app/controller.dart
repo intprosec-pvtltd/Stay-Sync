@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../core/push_notifications.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,6 +12,7 @@ class AppController extends ChangeNotifier {
   final SessionManager sessions = SessionManager();
   int _sessionGeneration = 0;
   int _refreshSequence = 0;
+  int _notificationSequence = 0;
   bool _disposed = false;
   bool _signingOut = false;
   @override void notifyListeners() { if (!_disposed) super.notifyListeners(); }
@@ -26,6 +28,47 @@ class AppController extends ChangeNotifier {
     if (languageCode == code) return;
     await (await SharedPreferences.getInstance()).setString('language_code', code);
     languageCode = code;
+    notifyListeners();
+  }
+  // UI acknowledgements are account-scoped and survive logout. Keep the
+  // legacy key so upgrades do not replay a completed/dismissed walkthrough.
+  final Set<String> _seenHomeTours = {};
+  String get homeTourKey => 'home_tour_v1:${api.baseUrl}:${profile['tenant']?['id']}:${profile['id']}:${profile['role']}';
+  Future<bool> hasSeenHomeTour() async {
+    if (!signedIn) return false;
+    final key = homeTourKey;
+    if (profile['home_tour_seen'] == true || _seenHomeTours.contains(key)) return true;
+    try { return (await SharedPreferences.getInstance()).getBool(key) == true; }
+    catch (_) { return false; }
+  }
+  Future<void> markHomeTourSeen() async {
+    if (!signedIn) return;
+    final key = homeTourKey, generation = _sessionGeneration;
+    final serverSeen = profile['home_tour_seen'] == true;
+    _seenHomeTours.add(key);
+    try { await (await SharedPreferences.getInstance()).setBool(key, true); } catch (_) {}
+    if (!serverSeen && !_disposed && generation == _sessionGeneration && signedIn && homeTourKey == key) {
+      // Never make showing a guide depend on an available network.
+      unawaited(_syncHomeTourSeen(key, generation));
+    }
+  }
+  Future<void> _syncHomeTourSeen(String key, int generation) async {
+    try {
+      final response = await api.request('/v3/home-tour/seen', method:'POST');
+      if (_disposed || generation != _sessionGeneration || !signedIn || homeTourKey != key ||
+          response is! Map || response['seen'] != true) return;
+      data = {...data, 'profile': {...profile, 'home_tour_seen':true}};
+      notifyListeners();
+    } catch (_) { /* The local acknowledgement survives; retry on next Home visit. */ }
+  }
+  // A successful upload has a server-issued revision. Publish immediately,
+  // rather than waiting for a full state refresh, and invalidate older reads.
+  int get sessionGeneration => _sessionGeneration;
+  void recordOwnPhotoRevision(int userId, int revision, int generation) {
+    if (_disposed || _signingOut || generation != _sessionGeneration ||
+        profile['id'] != userId || revision < 0) return;
+    _refreshSequence++;
+    data = {...data, 'profile': {...profile, 'photo_revision': revision}};
     notifyListeners();
   }
   bool restoring = true,
@@ -190,10 +233,21 @@ class AppController extends ChangeNotifier {
       }
     } catch(_) {} finally {_renewing=false;}
   }
+  // Lightweight, account-scoped inbox updates; no dashboard reload on a push.
+  Future<void> refreshNotifications() async {
+    if (_disposed || _signingOut || !signedIn) return;
+    final generation=_sessionGeneration, sequence=++_notificationSequence;
+    final result=await api.request('/v3/notifications');
+    if (_disposed || _signingOut || generation!=_sessionGeneration || sequence!=_notificationSequence ||
+        result is! Map || result['notifications'] is! List) return;
+    data={...data,'notifications':result['notifications']};
+    notifyListeners();
+  }
   Future<void> refresh({Map? expectedUser, dynamic expectedTenant}) async {
     if (_disposed || _signingOut) return;
     final generation = _sessionGeneration;
     final sequence = ++_refreshSequence;
+    final notificationSequence=++_notificationSequence;
     final previous=profile;
     final result=await api.request('/v3/state');
     if (_disposed || _signingOut || generation != _sessionGeneration || sequence != _refreshSequence) return;
@@ -215,7 +269,11 @@ class AppController extends ChangeNotifier {
       nextTrial = null;
     }
     if (_disposed || _signingOut || generation != _sessionGeneration || sequence != _refreshSequence) return;
-    data=Map<String,dynamic>.from(result);
+    final nextData=Map<String,dynamic>.from(result);
+    if(notificationSequence!=_notificationSequence&&data.containsKey('notifications')){
+      nextData['notifications']=data['notifications'];
+    }
+    data=nextData;
     if(propertyId!=null && (find('properties',propertyId)==null || find('properties',propertyId)?['archived']==true))propertyId=null;
     trial=nextTrial;
     error=null;
