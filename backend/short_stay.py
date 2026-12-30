@@ -1,11 +1,12 @@
 """Property-priced vacant-bed short stays; legacy room settings remain compatible; guest credentials never authorize resident APIs."""
-import hashlib, hmac, os, secrets, time
+import hashlib, hmac, os, secrets, time, json
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import String, Text, Float, Boolean, select, update
 from sqlalchemy.orm import Mapped, mapped_column, Session, object_session
+from sqlalchemy.exc import IntegrityError
 from short_stay_capacity import free_beds, quote, extension_charge
 from main import Base, User, Tenant, current, db, role, passwords, _platform_user_enabled
 from v2_api import Room
@@ -79,6 +80,12 @@ class Booking(Base):
     review:Mapped[str]=mapped_column(Text,default='')
     failed_logins:Mapped[int]=mapped_column(default=0)
     locked_until:Mapped[float]=mapped_column(Float,default=0)
+
+class ExploreRequestKey(Base):
+    __tablename__='short_stay_explore_requests'
+    request_key:Mapped[str]=mapped_column(String(36),primary_key=True)
+    fingerprint:Mapped[str]=mapped_column(String(64))
+    booking_id:Mapped[str]=mapped_column(String(32),unique=True,index=True)
 
 class RoomSharing(Base):
     __tablename__='short_stay_room_sharing'
@@ -172,6 +179,13 @@ class RequestInput(BaseModel):
     departure:date
     guests:int=Field(default=1,ge=1,le=100)
     food:bool=False
+    booking_mode:Literal['per_bed','private_room']|None=None
+
+class ExploreRequest(RequestInput):
+    request_key:str=Field(pattern=r'^[a-f0-9-]{36}$')
+    expected_total:int=Field(ge=0)
+    tenant_id:int|None=None
+    property_id:int|None=None
 
 class Action(BaseModel):
     action:Literal['approve','reject','cancel','no_show','check_in','check_out','payment','refund','cancellation_refund','approve_extension','reject_extension','invite','reset_guest_access','approve_meals','reject_meals']
@@ -403,19 +417,63 @@ def discover(arrival:date,departure:date,guests:int=1,food:bool=False,s:Session=
     return result
 
 def create(s,data):
-    require_enabled(s);r=lock_room(s,data.room_id);i=effective_inventory(s,r,persist=True)
+    require_enabled(s);r=lock_room(s,data.room_id)
+    is_explore=isinstance(data,ExploreRequest)
+    if is_explore:
+        fingerprint=digest(json.dumps(data.model_dump(mode='json'),sort_keys=True,separators=(',',':')))
+        prior=s.get(ExploreRequestKey,data.request_key)
+        if prior:
+            if prior.fingerprint!=fingerprint:fail(409,'Request key already used')
+            b=s.get(Booking,prior.booking_id)
+            if not b:fail(409,'Original request is unavailable')
+            return decision_out(s,b)
+        if (data.tenant_id is not None and data.tenant_id!=r.tenant_id) or (data.property_id is not None and data.property_id!=room_property(s,r)):
+            fail(409,'Room no longer belongs to the selected property')
+    i=effective_inventory(s,r,persist=True)
     if not i or not i.enabled:fail(404,'Short stay room not found')
     dates(i,data.arrival,data.departure)
     if data.guests>i.capacity or (not automatic(s,r) and occupied(s,r)) or not available(s,i,data.arrival,data.departure,guests=data.guests):fail(409,'Room unavailable')
     u=next((v for v in s.scalars(select(User).where(User.tenant_id==r.tenant_id,User.role=='owner')) if _platform_user_enabled(s,v.id)),None)
     if not u:fail(409,'Owner unavailable')
     mode=shared_room(s,i.room_id)
+    if data.booking_mode is not None and data.booking_mode!=('per_bed' if mode else 'private_room'):
+        fail(409,'Booking mode changed. Refresh availability before confirming.')
+    if is_explore and quote_room(s,i,span(data.arrival,data.departure),data.guests,data.food)!=data.expected_total:
+        fail(409,'Price changed. Refresh availability before confirming.')
     if room_sharing(s,i.room_id) is None:s.add(RoomSharing(room_id=i.room_id,shared=mode,dirty_beds=0))
     b=Booking(id=secrets.token_hex(16),tenant_id=r.tenant_id,property_id=i.property_id,room_id=r.id,room_name=r.name,property_name=property_name(s,u,i.property_id),name=data.name.strip(),email=safe_email(data.email),phone=data.phone,arrival=data.arrival.isoformat(),departure=data.departure.isoformat(),guests=data.guests,food=data.food,nightly=i.nightly,weekly=i.weekly,food_daily=i.food_daily,deposit=i.deposit,total=quote_room(s,i,span(data.arrival,data.departure),data.guests,data.food))
-    s.add(b);s.add(BookingSharing(booking_id=b.id,shared=mode));s.flush();event(s,b,'explore','requested');alert(s,u,'Short stay request','A new short stay booking requires review.','shortStay',user_id=u.id,entity_id=b.id);s.commit();return out(b)
+    s.add(b);s.add(BookingSharing(booking_id=b.id,shared=mode))
+    if is_explore:s.add(ExploreRequestKey(request_key=data.request_key,fingerprint=fingerprint,booking_id=b.id))
+    try:
+        s.flush();event(s,b,'explore','requested');alert(s,u,'Short stay request','A new short stay booking requires review.','shortStay',user_id=u.id,entity_id=b.id);s.commit()
+    except IntegrityError:
+        s.rollback()
+        if not is_explore:raise
+        prior=s.get(ExploreRequestKey,data.request_key)
+        if prior and prior.fingerprint==fingerprint:
+            b=s.get(Booking,prior.booking_id)
+            if b:return decision_out(s,b)
+        fail(409,'Request key already used or room changed')
+    return out(b)
 
 @integration.post('/requests',dependencies=[Depends(bridge)],status_code=201)
 def request_booking(data:RequestInput,s:Session=Depends(db)):return create(s,data)
+@integration.post('/explore-requests',dependencies=[Depends(bridge)],status_code=201)
+def explore_request(data:ExploreRequest,s:Session=Depends(db)):return create(s,data)
+
+@integration.post('/explore-requests/{bid}/cancel',dependencies=[Depends(bridge)])
+def explore_cancel(bid:str,s:Session=Depends(db)):
+    b=s.get(Booking,bid)
+    if not b:fail(404,'Booking not found')
+    if not s.scalar(select(ExploreRequestKey.booking_id).where(ExploreRequestKey.booking_id==bid)):
+        fail(409,'This reservation must be cancelled through its original channel')
+    if b.room_id<=0:fail(409,'Room unavailable')
+    lock_room(s,b.room_id);s.refresh(b)
+    if b.status=='cancelled':return decision_out(s,b)
+    if b.status!='requested':fail(409,'Only pending requests can be cancelled online')
+    b.status='cancelled';release(s,b);event(s,b,'explore','cancel')
+    s.commit();return decision_out(s,b)
+
 @router.get('/bookings/{bid}/notification-target')
 def booking_notification_target(bid:str,u:User=Depends(current),s:Session=Depends(db)):
     role(u,'owner')

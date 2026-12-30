@@ -2,14 +2,14 @@
 import hashlib
 import secrets
 import time
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select, String, Integer, Float, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, Session
 from main import Base, User, current, db, passwords, _platform_user_enabled, role
 from v3_api import property_rows, meta
 from short_stay import bridge
-from phone_auth import throttle, login_number
+from phone_auth import throttle, login_number, normalize_phone, binding, VerifiedPhone
 from subscription_phase3 import active_paid_until
 
 router=APIRouter(prefix='/api/explore')
@@ -28,6 +28,64 @@ def prop(s,u,pid):
     p=next((p for p in property_rows(s,u) if p['id']==pid and not p.get('archived')),None)
     if not p: raise HTTPException(404,'Active property not found')
     return {'exists':True,'tenant_id':u.tenant_id,'property_id':pid,'name':p['name'],'address':p.get('address',''),'city':p.get('city',''),'paid_until':active_paid_until(s,u.tenant_id)}
+def inventory_summary(s,u,pid):
+    """Use the same effective inventory and capacity rules as short-stay booking.
+    Property-wide rates do not require a persisted legacy Inventory row.
+    Monthly placements must also respect confirmed future short stays.
+    """
+    from datetime import date, timedelta
+    from v2_api import Room
+    from short_stay import (ACTIVE, Booking, automatic, effective_inventory, enabled,
+                            free_places, monthly_count, room_property, shared_room, today)
+    rooms=[r for r in s.scalars(select(Room).where(Room.tenant_id==u.tenant_id))
+           if room_property(s,r)==pid]
+    start=today();tomorrow=start+timedelta(days=1)
+    monthly=0;daily=0;rates=[];sharing={};short_enabled=False;private_rooms=0
+    for room in rooms:
+        count=monthly_count(s,room)
+        inventory=effective_inventory(s,room)
+        auto=automatic(s,room)
+        dedicated=bool(inventory and inventory.enabled and not auto)
+        if not dedicated:
+            free=max(0,room.beds-count)
+            if inventory:
+                ends=[date.fromisoformat(v) for v in s.scalars(select(Booking.departure).where(
+                    Booking.room_id==room.id,Booking.status.in_(ACTIVE)))]
+                free=min(free,free_places(s,inventory,start,max([tomorrow]+ends)))
+            monthly+=free
+            label={1:'Single',2:'Double',3:'Triple',4:'Four',5:'Five',6:'Six'}.get(room.beds)
+            if label:sharing[label]=sharing.get(label,0)+free
+        if inventory and inventory.enabled and enabled(s) and (auto or not count):
+            short_enabled=True
+            places=free_places(s,inventory,start,tomorrow)
+            if shared_room(s,room.id):
+                available=places
+            else:
+                available=inventory.capacity if places>=inventory.capacity else 0
+                if available:private_rooms+=1
+            daily+=available
+            if available:rates.append(inventory.nightly)
+    return {'rooms':len(rooms),'monthly_available_beds':monthly,'monthly_sharing_beds':sharing,
+            'short_stay_available_beds':daily,'short_stay_min_nightly_paise':min(rates,default=None),
+            'short_stay_enabled':short_enabled,'short_stay_available_private_rooms':private_rooms}
+
+@router.get('/admin-properties',dependencies=[Depends(bridge)])
+def admin_properties(after:int=Query(default=0,ge=0),s:Session=Depends(db)):
+    # The trusted Explore admin gets active property inventory, never resident PII,
+    # passwords, private rent amounts, or payment destinations.
+    tenant_ids=list(s.scalars(select(User.tenant_id).where(User.role=='owner',User.tenant_id>after)
+        .distinct().order_by(User.tenant_id).limit(51)))
+    result=[]
+    for tid in tenant_ids[:50]:
+        u=next((owner for owner in s.scalars(select(User).where(User.tenant_id==tid,User.role=='owner')
+                 .order_by(User.id)) if owner_ok(s,owner)),None)
+        if not u:continue
+        for p in property_rows(s,u):
+            if p.get('archived') or not p.get('address') or not p.get('city'):continue
+            pid=int(p['id'])
+            result.append(prop(s,u,pid)|inventory_summary(s,u,pid))
+    return {'properties':result,'next_after':tenant_ids[49] if len(tenant_ids)>50 else None}
+
 def issue(s,u,pid):
     from v3_api import property_exists
     property_exists(s,u,pid,lock=True)
@@ -48,17 +106,31 @@ class Credentials(BaseModel):
     email:str=Field(min_length=3,max_length=160)
     password:str=Field(min_length=1,max_length=128)
     property_id:int|None=None
+def credential_user(s,request,identifier,purpose):
+    # Legacy integrations pass email, current Manage users may enter their
+    # canonical assigned mobile number in the same credential field.
+    identifier=identifier.strip().lower()
+    if '@' in identifier:
+        throttle(s,request,identifier,purpose,8,300)
+        return s.scalar(select(User).where(User.email==identifier))
+    try:phone=normalize_phone(identifier)
+    except HTTPException:raise HTTPException(401,'Invalid Manage credentials') from None
+    throttle(s,request,phone,purpose,8,300)
+    record=binding(s,phone)
+    if record is None:return None
+    u=s.get(User,record.user_id,populate_existing=True,with_for_update=True)
+    assigned=s.get(VerifiedPhone,u.id,populate_existing=True,with_for_update=True) if u else None
+    return u if assigned and assigned.phone==phone else None
+
 @router.post('/owner-credentials',dependencies=[Depends(bridge)])
 def credentials(data:Credentials,request:Request,s:Session=Depends(db)):
-    email=data.email.strip().lower();throttle(s,request,email,'explore-owner',8,300)
-    u=s.scalar(select(User).where(User.email==email))
+    u=credential_user(s,request,data.email,'explore-owner')
     if not owner_ok(s,u) or not passwords.verify(data.password,u.password_hash):raise HTTPException(401,'Invalid Manage owner credentials')
     if data.property_id is not None:return issue(s,u,data.property_id)
     return {'owner_id':u.id,'tenant_id':u.tenant_id,'name':u.name,'email':u.email,'phone':login_number(s,u),'properties':[prop(s,u,p['id']) for p in property_rows(s,u) if not p.get('archived')]}
 @router.post('/account-credentials',dependencies=[Depends(bridge)])
 def account_credentials(data:Credentials,request:Request,s:Session=Depends(db)):
-    email=data.email.strip().lower();throttle(s,request,email,'explore-account',8,300)
-    u=s.scalar(select(User).where(User.email==email))
+    u=credential_user(s,request,data.email,'explore-account')
     if not u or u.role not in ('owner','resident') or not _platform_user_enabled(s,u.id) or meta(s,u.tenant_id,'onboarding',u.id).get('must_change') or not passwords.verify(data.password,u.password_hash):
         raise HTTPException(401,'Invalid Manage credentials or account requires activation/password change in Manage')
     return {'owner_id':u.id,'tenant_id':u.tenant_id,'name':u.name,'email':u.email,'phone':login_number(s,u),'role':u.role}
@@ -100,7 +172,7 @@ def status(data:StatusRequest,s:Session=Depends(db)):
     for key in data.properties:
         u=next((u for u in s.scalars(select(User).where(User.tenant_id==key.tenant_id,User.role=='owner')) if owner_ok(s,u)),None)
         if u:
-            try:out.append(prop(s,u,key.property_id));continue
+            try:out.append(prop(s,u,key.property_id)|inventory_summary(s,u,key.property_id));continue
             except HTTPException as e:
                 if e.status_code!=404:raise
         out.append({'exists':False,'tenant_id':key.tenant_id,'property_id':key.property_id,'paid_until':None})
