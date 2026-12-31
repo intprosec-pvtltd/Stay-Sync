@@ -1,8 +1,9 @@
+import FestivalGreetings from './FestivalGreetings.jsx';
 import MobileRelease from './MobileRelease.jsx';
 import ShortStay from './ShortStay.jsx';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import{createRoot}from'react-dom/client';
-import{LayoutDashboard,Building2,UsersRound,BedDouble,WalletCards,ReceiptText,ShieldCheck,LogOut,Plus,CheckCircle2,AlertCircle,Search,ArrowUpRight,House,Layers,IndianRupee,Settings2,ClipboardList,Menu,X,LockKeyhole,UserRoundCog,UserCog,KeyRound,Save,SlidersHorizontal,BarChart3,Download,Power,Trash2}from'lucide-react';
+import{LayoutDashboard,Building2,UsersRound,BedDouble,WalletCards,ReceiptText,ShieldCheck,LogOut,Plus,CheckCircle2,AlertCircle,Search,ArrowUpRight,House,Layers,IndianRupee,Settings2,ClipboardList,Menu,X,LockKeyhole,UserRoundCog,UserCog,KeyRound,Save,SlidersHorizontal,BarChart3,Download,Power,Trash2,BellRing}from'lucide-react';
 import './style.css';
 import {CustomerSupport} from './PlatformOperations.jsx';
 import {ApiManagement,AccountAssistance} from './ManagementCentre.jsx';
@@ -21,7 +22,7 @@ function ProjectedCharge({subscription:s}){
 }
 
 const plural=(n,s)=>`${n} ${s}${n===1?'':'s'}`;
-const nav=[['Overview',LayoutDashboard],['PG Owners',Building2],['Properties & Beds',BedDouble],['Subscriptions',WalletCards],['Invoices',ReceiptText],['User Management',UserCog],['Resident Verification',ShieldCheck],['Trial Management',ShieldCheck],['Feature Controls',SlidersHorizontal],['Mobile Updates',Settings2],['App Feedback',BarChart3],['API Management',IndianRupee],['Customer Support & Tickets',ClipboardList],['Account Assistance',ShieldCheck],['Short Stay Management',BedDouble]];
+const nav=[['Overview',LayoutDashboard],['PG Owners',Building2],['Properties & Beds',BedDouble],['Subscriptions',WalletCards],['Invoices',ReceiptText],['User Management',UserCog],['Resident Verification',ShieldCheck],['Trial Management',ShieldCheck],['Feature Controls',SlidersHorizontal],['Mobile Updates',Settings2],['App Feedback',BarChart3],['Festival Greetings',BellRing],['API Management',IndianRupee],['Customer Support & Tickets',ClipboardList],['Account Assistance',ShieldCheck],['Short Stay Management',BedDouble]];
 const currentPeriod=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`};
 const inputDate=/^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -291,6 +292,7 @@ function App(){
     {tab==='API Management'&&<ApiManagement apiBase={API} token={token} refreshKey={refreshKey}/>}
     {tab==='Account Assistance'&&<AccountAssistance apiBase={API} token={token}/>}
     {tab==='Mobile Updates'&&<MobileRelease request={request}/>}
+    {tab==='Festival Greetings'&&<FestivalGreetings request={request}/>}
     {tab==='Short Stay Management'&&<ShortStay apiBase={API} token={token}/>}
     {tab==='Customer Support & Tickets'&&<CustomerSupport apiBase={API} token={token} refreshKey={refreshKey}/>}
     {(tab==='Properties & Beds'||tab==='Subscriptions')&&<>

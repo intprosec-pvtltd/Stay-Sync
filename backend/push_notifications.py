@@ -147,6 +147,10 @@ def _process_job(session, job, messaging):
     alert = session.get(Alert, job.alert_id)
     if alert is None:
         job.status = 'done'; return
+    md = meta(session, alert.tenant_id, 'alert_meta', alert.id)
+    if md.get('festival_event'):
+        from festival_greetings import process_push
+        return process_push(session, job, alert, messaging, md['festival_event'])
     recipients = session.scalars(select(User).where(User.tenant_id == alert.tenant_id)).all()
     users = {u.id: u for u in recipients if eligible(session, alert, u)}
     devices = session.scalars(select(PushDevice).where(PushDevice.tenant_id == alert.tenant_id, PushDevice.active == 1)).all()

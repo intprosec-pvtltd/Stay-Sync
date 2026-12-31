@@ -1,7 +1,7 @@
 """Account removal with history retention and explicit last-owner organization deletion."""
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import MetaData, Table, select, func, delete, update
+from sqlalchemy import MetaData, Table, select, func, delete, update, or_
 from sqlalchemy.orm import Session
 from main import db, current, Tenant, User
 from platform_api import _requires_admin, PlatformUserAccess, AdminUser, _audit
@@ -25,6 +25,8 @@ class EraseConfirm(BaseModel):
 def review(session: Session, target: User):
     """Discover all physical SQL foreign keys rather than assuming a fixed schema."""
     blockers, technical = {}, []
+    from festival_greetings import festival_alert_ids
+    festival_ids = festival_alert_ids(session, target)
     metadata = MetaData()
     metadata.reflect(bind=session.connection())
     if 'users' not in metadata.tables:
@@ -39,7 +41,7 @@ def review(session: Session, target: User):
                 column = element.parent
                 condition = column == target.id
                 if table.name == Alert.__tablename__ and column.name == 'user_id':
-                    condition = condition & (~table.c.destination.in_(['supportAccess','support']))
+                    condition = condition & (~table.c.destination.in_(['supportAccess','support'])) & (~table.c.id.in_(festival_ids))
                 count = session.scalar(select(func.count()).select_from(table).where(condition)) or 0
                 if count:
                     if table.name in _SAFE_ROWS:
@@ -90,7 +92,14 @@ def erase(session, user, confirm_email, actor=None):
     devices = session.scalars(select(PushDevice).where(PushDevice.user_id == user.id)).all()
     for device in devices:
         session.execute(delete(PushDelivery).where(PushDelivery.device_id == device.id))
-    support_alerts = select(Alert.id).where(Alert.user_id == user.id, Alert.destination.in_(['supportAccess','support']))
+    from festival_greetings import festival_alert_ids
+    festival_ids = festival_alert_ids(session, user)
+    support_alerts = select(Alert.id).where(Alert.user_id == user.id, Alert.tenant_id == user.tenant_id,
+        or_(Alert.destination.in_(['supportAccess','support']), Alert.id.in_(festival_ids)))
+    session.execute(delete(Document).where(Document.tenant_id==user.tenant_id,
+        Document.kind=='festival_delivery', Document.key.like(f'{user.id}:%')))
+    session.execute(delete(Document).where(Document.tenant_id==user.tenant_id,
+        Document.kind=='alert_meta', Document.key.in_([str(i) for i in festival_ids])))
     session.execute(delete(PushDelivery).where(PushDelivery.alert_id.in_(support_alerts)))
     session.execute(delete(PushJob).where(PushJob.alert_id.in_(support_alerts)))
     session.execute(delete(Alert).where(Alert.id.in_(support_alerts)))

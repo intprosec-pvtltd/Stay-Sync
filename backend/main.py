@@ -174,7 +174,7 @@ def invoice_out(i):
         rent_status=invoice_rent_status(i)
     )
 @app.get('/api/health')
-def health():return {'status':'ok','version':'0.1.0'}
+def health():return {'status':'ok','version':'0.1.0','release_build':6045,'festival_backport':6047}
 @app.post('/api/login')
 def login(data:Credentials,session:Session=Depends(db)):
  from phone_auth import strict_phone_login
@@ -474,3 +474,12 @@ async def stop_copilot_history_cleanup():
             await task
         except asyncio.CancelledError:
             pass
+
+# Festival-only backport 6047 onto production 6045.
+from festival_greetings import router as festival_router, start_worker as start_festival_worker
+app.include_router(festival_router)
+Base.metadata.create_all(engine)
+
+@app.on_event('startup')
+def start_festival_greetings():
+    start_festival_worker()
