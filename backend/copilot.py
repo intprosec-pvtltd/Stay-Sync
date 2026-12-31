@@ -342,7 +342,7 @@ def grounded_answer(question, user_role, history=None, offset_minutes=330, langu
             titles = list(dict.fromkeys(d['title'] for d in KNOWLEDGE if user_role in d['roles']))
             context += '\nAvailable feature guide titles for this role: '+', '.join(titles)
         system = (
-            'You are Stay Sync AI, a conversational assistant for Stay Sync Manage. The signed-in app role is '+user_role+'. '
+            'You are SyncMate, a conversational assistant for Stay Sync Manage. The signed-in app role is '+user_role+'. '
             'Have natural conversations, acknowledge greetings, ask short clarifying questions, and use the conversation to understand references and follow-ups. '
             'Recognize ordinary greetings, thanks, and conversational follow-up questions. '
             'Do not treat generic words such as day or today as requests for rent. '

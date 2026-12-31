@@ -64,6 +64,16 @@ class AppController extends ChangeNotifier {
   // A successful upload has a server-issued revision. Publish immediately,
   // rather than waiting for a full state refresh, and invalidate older reads.
   int get sessionGeneration => _sessionGeneration;
+  // Memory-only: one poster per signed-in app session, even when Home
+  // is rebuilt or visited again. A new login or process can show it again.
+  int? _explorePromotionGeneration;
+  bool get explorePromotionPending => signedIn && !staff &&
+      !_disposed && !_signingOut && _explorePromotionGeneration != _sessionGeneration;
+  bool claimExplorePromotion() {
+    if (!explorePromotionPending) return false;
+    _explorePromotionGeneration = _sessionGeneration;
+    return true;
+  }
   void recordOwnPhotoRevision(int userId, int revision, int generation) {
     if (_disposed || _signingOut || generation != _sessionGeneration ||
         profile['id'] != userId || revision < 0) return;

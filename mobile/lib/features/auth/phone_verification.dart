@@ -99,6 +99,11 @@ class _PhoneCodePageState extends State<PhoneCodePage> {
       FilledButton(onPressed: busy ? null : confirm, child: Text(busy ? 'Please wait…' : 'Verify code')),
       TextButton(onPressed: busy || seconds > 0 ? null : sendAgain,
         child: Text(seconds > 0 ? 'Resend code in ${seconds}s' : 'Resend code')),
+      if (!widget.registration) ...[
+        const SizedBox(height: 8),
+        const Text('No code received? Check your registered mobile number and signal, or contact support. Unverified numbers cannot receive reset codes.', textAlign: TextAlign.center),
+        TextButton(onPressed: busy ? null : () => Navigator.of(context).pop(), child: const Text('Change mobile number')),
+      ],
       if (widget.registration) ...[
         const SizedBox(height: 8),
         const Text('No SMS? Check your mobile number and signal. If you already have an account, sign in or use Forgot Password. Otherwise, retry after the countdown or contact support.', textAlign: TextAlign.center),

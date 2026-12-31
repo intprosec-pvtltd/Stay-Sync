@@ -1,0 +1,1125 @@
+{
+  "release": 6049,
+  "version": "1.0.24+6049",
+  "baseline": [
+    "6048 cumulative local source (including two QA fixes)",
+    "6047 cumulative local source",
+    "6045 production with festival backport",
+    "6045 original source"
+  ],
+  "files": [
+    {
+      "path": "DEPLOY_6048.md",
+      "text": true,
+      "target_sha256": "2c5f7399af79fc248b5e30232381b4742ab96387195707f96a2a9b189745db11",
+      "accepted": [
+        null,
+        "2c5f7399af79fc248b5e30232381b4742ab96387195707f96a2a9b189745db11"
+      ]
+    },
+    {
+      "path": "DEPLOY_6049.md",
+      "text": true,
+      "target_sha256": "933481735ae99f05b6339d6f26ec6bbdb0b643c495fb280605581c0132dbf903",
+      "accepted": [
+        null
+      ]
+    },
+    {
+      "path": "FESTIVAL_6047_MANIFEST.json",
+      "text": true,
+      "target_sha256": "57cc67b789103bee426d4e4675b4b29460ce4b639d194cb8c57bac862bf46a7c",
+      "accepted": [
+        null,
+        "57cc67b789103bee426d4e4675b4b29460ce4b639d194cb8c57bac862bf46a7c"
+      ]
+    },
+    {
+      "path": "FESTIVAL_6047_QA.md",
+      "text": true,
+      "target_sha256": "ae6a5121d3c92c3b9008d8be89b42c9127d0d79f7539a8efb4ccb086427bfebf",
+      "accepted": [
+        null,
+        "ae6a5121d3c92c3b9008d8be89b42c9127d0d79f7539a8efb4ccb086427bfebf"
+      ]
+    },
+    {
+      "path": "FESTIVAL_6047_RELEASE.md",
+      "text": true,
+      "target_sha256": "26057e9ff1cf67f478d762f03b3f53fd7aefe86f44c0b98bc2685da2a9860206",
+      "accepted": [
+        null,
+        "26057e9ff1cf67f478d762f03b3f53fd7aefe86f44c0b98bc2685da2a9860206"
+      ]
+    },
+    {
+      "path": "QA_6046.md",
+      "text": true,
+      "target_sha256": "df4aec57c59d423f5f2f5ae1ae3f2b60767d14ed7c448b9b998a4fd321b3a04f",
+      "accepted": [
+        null,
+        "df4aec57c59d423f5f2f5ae1ae3f2b60767d14ed7c448b9b998a4fd321b3a04f"
+      ]
+    },
+    {
+      "path": "QA_6048.md",
+      "text": true,
+      "target_sha256": "178811279c7847aa5814663a244318c6dfce40c879c071d7892c9e64c62a7e97",
+      "accepted": [
+        null,
+        "178811279c7847aa5814663a244318c6dfce40c879c071d7892c9e64c62a7e97"
+      ]
+    },
+    {
+      "path": "QA_6049.md",
+      "text": true,
+      "target_sha256": "47c4800632c7c95834563de13ab5aba9496aebf0f109574c2b0d1df72b55d502",
+      "accepted": [
+        null
+      ]
+    },
+    {
+      "path": "RELEASE_6046.md",
+      "text": true,
+      "target_sha256": "9c9d6ff9708b22dd15159c3ec364940b5fc875d3d5e76c09a01a616ee51c92e6",
+      "accepted": [
+        null,
+        "9c9d6ff9708b22dd15159c3ec364940b5fc875d3d5e76c09a01a616ee51c92e6"
+      ]
+    },
+    {
+      "path": "RELEASE_6046_MANIFEST.json",
+      "text": true,
+      "target_sha256": "085b71921525502b1ede21e16d515da6eb6f28c1b48625e3972b06a765958f32",
+      "accepted": [
+        null,
+        "085b71921525502b1ede21e16d515da6eb6f28c1b48625e3972b06a765958f32"
+      ]
+    },
+    {
+      "path": "RELEASE_6048.md",
+      "text": true,
+      "target_sha256": "3b793c48a79e477795450e14deaeeeb050ce5ba3627142ebd1cdec9334f1205d",
+      "accepted": [
+        null,
+        "3b793c48a79e477795450e14deaeeeb050ce5ba3627142ebd1cdec9334f1205d"
+      ]
+    },
+    {
+      "path": "RELEASE_6049.md",
+      "text": true,
+      "target_sha256": "7af2601bd84571744e8b59cec7c277e6c5cce15b8301484a3ebe714a5e86ab94",
+      "accepted": [
+        null
+      ]
+    },
+    {
+      "path": "backend/.env.example",
+      "text": true,
+      "target_sha256": "c21bec67d53a5decc8320a8b699be43aab10061a3b246557e4d289be9809a81c",
+      "accepted": [
+        "02d1064042b99eedf5b9b46c8eb5381d261776dd252724103972c9d927ebb0fd",
+        "a6798628e9b2b5d08b417ba97e9c0dcce793f92fa19ace30a7dcd1648bbd4235",
+        "ce9ac6ec9ce50b594f2f178d3c2c0fcd9dddbdcb53147ad0331fe09870f4505f"
+      ]
+    },
+    {
+      "path": "backend/account_deletion.py",
+      "text": true,
+      "target_sha256": "03bfd8b67d4b05f229bc466eae5dc893456914b284a2099d84f0353d79d2c816",
+      "accepted": [
+        "be2ed0b26d1326edfdc3a33682a7c9fbe1a52707398ff04ac7cf26cbbf2af00f",
+        "d414ddd2d3a64c861ebd02803c3c83e1fcb536565c4c2a41be9f882fed19d32e",
+        "f87322a8afde8c096a4f5eb25723c6590569c97bd1220c293ee26e4a8284fea9"
+      ]
+    },
+    {
+      "path": "backend/admin_accommodation.py",
+      "text": true,
+      "target_sha256": "04ee04c76e1ce9ea0d1c6b20ae92c0b989eeb711a95e55824c2e42911e8d2268",
+      "accepted": [
+        null,
+        "04ee04c76e1ce9ea0d1c6b20ae92c0b989eeb711a95e55824c2e42911e8d2268"
+      ]
+    },
+    {
+      "path": "backend/app_release.py",
+      "text": true,
+      "target_sha256": "6a39942e22dc925d14da82ab5a9962ed4448b964cbca0edda9212d210f3f10d2",
+      "accepted": [
+        "51575d89a6551b00e54ee3604a4927de3a51ad781338e9820cc7ff80140d5023",
+        "6040137659f56fe2a009b11865080bb22938fc53eba0abd73823cfe81b43639c"
+      ]
+    },
+    {
+      "path": "backend/copilot.py",
+      "text": true,
+      "target_sha256": "5584ad3a706a4cd6ff9aba17aa300db473e75d8783157e007f23b3530bf07df0",
+      "accepted": [
+        "a7f9c7f696b12c2a13ca210196a753398284d492b2edb5d804c5c7eaf90014aa",
+        "fb6185fb3b9ffc39b7d77194cb827dc2c2c29ec4305a04dcb92fb6e612c10b2f"
+      ]
+    },
+    {
+      "path": "backend/copilot_knowledge.json",
+      "text": true,
+      "target_sha256": "ee2537788f02eec348472e419f9873c65b77e382f3e6efe397ff56562c4f85a4",
+      "accepted": [
+        "47b297f4a003291fdb77803916a4b1445e9cf10fa8f677b5076d576e02af2132",
+        "a6701164d43c24b8afd895cc08bad6ce56f683c1a2615d65e0fff4b09a41a441"
+      ]
+    },
+    {
+      "path": "backend/copilot_operations.py",
+      "text": true,
+      "target_sha256": "4dcef45c386864957d65b440822300c63ae38213f6c66f1d0b5c20c7709392a8",
+      "accepted": [
+        "756e94e7a6af17b5265e66a57aa3e0f628c8751a47413546fa5760be6d6e4f3a",
+        "ea57fa0209a3ce743b42a63de307bb220acfff3271c8e9c9b19fd63df444fb16"
+      ]
+    },
+    {
+      "path": "backend/direct_upi.py",
+      "text": true,
+      "target_sha256": "81d96932a66f7bfc973be06f0249bd1f04d31e5ea73d8d2f0c971e803d6c2da9",
+      "accepted": [
+        "3fc513b8d49d5a40ae6355203b8f2566da82e26c854d0c653f12543ed205cea1",
+        "d45641e663e4860b359b3db138d1d7e9dbbe688c0f394acc68d085e02e961822"
+      ]
+    },
+    {
+      "path": "backend/festival_calendar.py",
+      "text": true,
+      "target_sha256": "0599fc2145c810ced74d391ce3c2e3d9b137b681b293f14ca70a8d956b0ffbd1",
+      "accepted": [
+        null,
+        "0599fc2145c810ced74d391ce3c2e3d9b137b681b293f14ca70a8d956b0ffbd1"
+      ]
+    },
+    {
+      "path": "backend/festival_greetings.py",
+      "text": true,
+      "target_sha256": "cceb000301033ed5ef47179a086540e62cfccb7d07febc3df53a93c629cb3e69",
+      "accepted": [
+        null,
+        "cceb000301033ed5ef47179a086540e62cfccb7d07febc3df53a93c629cb3e69"
+      ]
+    },
+    {
+      "path": "backend/main.py",
+      "text": true,
+      "target_sha256": "3b196cb49451c406847e91c5ece7caef462cf91d07553733e062cdbd574b177c",
+      "accepted": [
+        "0097812a06d45a8ae2ebe84d807ba52b06a1375f7f12731179a2e711b94958a4",
+        "115f49735361399c6ad4600c8c24b9ee94a8c43843fee285304dcf02e7b1de4a",
+        "8d7097a1343dc4d433be032ef2a04026a27095541462eb11a925fe6745de12e3",
+        "9c29feca67054382bc0f071027e342e9702a30d2124356c21e14bf72844661f5"
+      ]
+    },
+    {
+      "path": "backend/owner_dashboard.py",
+      "text": true,
+      "target_sha256": "daa7f2b39d1e89003c554030b5122ba5f717a677d40a58f89608d7f8c11b81f7",
+      "accepted": [
+        null,
+        "daa7f2b39d1e89003c554030b5122ba5f717a677d40a58f89608d7f8c11b81f7"
+      ]
+    },
+    {
+      "path": "backend/owner_meal_reminders.py",
+      "text": true,
+      "target_sha256": "e44e8a05a82a2d45cf07bf27c0a25f217e268f77eee9cd2aa121971b119ade66",
+      "accepted": [
+        null,
+        "e44e8a05a82a2d45cf07bf27c0a25f217e268f77eee9cd2aa121971b119ade66"
+      ]
+    },
+    {
+      "path": "backend/phone_auth.py",
+      "text": true,
+      "target_sha256": "0e268e1c20c4f577835fbc73adfc41ab4c2397120cbffb58ca8e562db7937896",
+      "accepted": [
+        "e3633d728af7b649cec04c0a874e03ccf158edd732212293025c91be8bf47c39",
+        "ec9800fe6bbcee6b3e9ac41d573b2e202be56b17e3b9d28dc7e5a6fa22fa3bcf"
+      ]
+    },
+    {
+      "path": "backend/push_notifications.py",
+      "text": true,
+      "target_sha256": "8463b75575a3c87e92afb4a1495071c56853c297db1d59585ad980b4c0699d66",
+      "accepted": [
+        "63b56a0e9efede68903718f8c5d328a73df471913c1710baaf09579f36f4800d",
+        "8633cea427e986def5be65eb619568393d8defcd05105686b2fef400cc20c851",
+        "b75c8bc2c1157e1774c37fa51d65a434beb7c98b7237ba79038efdaa79b7c691"
+      ]
+    },
+    {
+      "path": "backend/requirements.txt",
+      "text": true,
+      "target_sha256": "cd87e35744896d28c5b732fe7dff0ad978264f27992096cf5af46e1ba1098ab0",
+      "accepted": [
+        "882fea95d78b808cc3fe468f35f4918694e990a55777411ad0daed31629630f5",
+        "ae3b219c5e01d403b09dec083bbc226f1d7c298c61dc26509e8fdc48acb000eb"
+      ]
+    },
+    {
+      "path": "backend/resident_bulk.py",
+      "text": true,
+      "target_sha256": "34405bf9b9f06c7d034506f96ac06f12e6ab6a65399b807b5e5771dd69f77f95",
+      "accepted": [
+        null,
+        "34405bf9b9f06c7d034506f96ac06f12e6ab6a65399b807b5e5771dd69f77f95"
+      ]
+    },
+    {
+      "path": "backend/resident_deposits.py",
+      "text": true,
+      "target_sha256": "994fcd5ba85c964d4973bb5c87726cd48606d18a5148769629f1790222238fca",
+      "accepted": [
+        null,
+        "994fcd5ba85c964d4973bb5c87726cd48606d18a5148769629f1790222238fca",
+        "acac89abce31be02d4c67294254961eb5254cb93664ae074f2b5be7ee6e5ec70"
+      ]
+    },
+    {
+      "path": "backend/resident_initial_collection.py",
+      "text": true,
+      "target_sha256": "0a42be71fef47eea3b75f031bd503ef3d68844fce61ebda45efe84b7836e7d7e",
+      "accepted": [
+        null,
+        "0a42be71fef47eea3b75f031bd503ef3d68844fce61ebda45efe84b7836e7d7e"
+      ]
+    },
+    {
+      "path": "backend/resident_invitation_sms.py",
+      "text": true,
+      "target_sha256": "cc2285fd19eb15195027b60b2bc91a6c66ca5690b0385f52242ae155dc249d05",
+      "accepted": [
+        null,
+        "cc2285fd19eb15195027b60b2bc91a6c66ca5690b0385f52242ae155dc249d05"
+      ]
+    },
+    {
+      "path": "backend/staysync_subscriptions.py",
+      "text": true,
+      "target_sha256": "63d5f66fa81be1695ed4348283a7c31b0f697093629fa75fd3434ddae54a0ae3",
+      "accepted": [
+        "298bcac7c5e6c3e8b15cce71da75b5e3e4b2d784f0e27cddeba09d8b54c859ca",
+        "38c7c425a2f90c6800b33985d4b15ab926edf3d15db0e98a44d7f65013bfe369",
+        "bd0195a022dbbed0923b602aed575965765ac5f1be64d37cfd775b1c32250b77"
+      ]
+    },
+    {
+      "path": "backend/tests/test_direct_upi.py",
+      "text": true,
+      "target_sha256": "5da71ba6ed40d42c43cb07cfce27d3d3a91c9a58840dd1d7ec0548e3f91728a7",
+      "accepted": [
+        "a64b239cf05aa8e32350cc0f9f2b8af4d79a3968bcb1716284a1193336becf5a",
+        "c5f8d31a4c78befc3cce3188a4bdc0bfd0dcfca52cab5a51a2aa05ccd52bfcad"
+      ]
+    },
+    {
+      "path": "backend/tests/test_festival_greetings.py",
+      "text": true,
+      "target_sha256": "f7db637a8bc7571c9dc9695b321397bd0c3cb39c36cd320cdb2d83645a579929",
+      "accepted": [
+        null,
+        "f7db637a8bc7571c9dc9695b321397bd0c3cb39c36cd320cdb2d83645a579929"
+      ]
+    },
+    {
+      "path": "backend/tests/test_release_6033.py",
+      "text": true,
+      "target_sha256": "1b19a5b9e4126a7a9d1c0b6a8aa29632aa9cfc86b42cf9f78dae57cab3ab27f8",
+      "accepted": [
+        "1f22c1c05209085bf47de8be45db0ef93ad357a7dee862392e2a8e07bde2e686",
+        "4e441a79cd8219ddb6a828ee5dde8f9f66597653ea3ababbc32c296127ef2381"
+      ]
+    },
+    {
+      "path": "backend/tests/test_release_6042.py",
+      "text": true,
+      "target_sha256": "cac37a01b2d02692f2211d20d92c35ba1c5218a12484e0dd5c553ae32aa46713",
+      "accepted": [
+        "3dd2313f461f19c8322c6b4ed9b232def0df03f361a85571915309991b191541",
+        "833d0cea4fba5965f844cbdcdbbae722123b6f3ecbf83445779c69ead8c2ea92"
+      ]
+    },
+    {
+      "path": "backend/tests/test_release_6046.py",
+      "text": true,
+      "target_sha256": "c10a76f27253b4b98d44df7df5c718be6764b1b6e9ef169be7a0c0c76dd41b11",
+      "accepted": [
+        null,
+        "c10a76f27253b4b98d44df7df5c718be6764b1b6e9ef169be7a0c0c76dd41b11"
+      ]
+    },
+    {
+      "path": "backend/tests/test_release_6048.py",
+      "text": true,
+      "target_sha256": "2b392f6ad0e604245dea4b9fe687f9360af7bd0f3c1137a13e3cb9cb6ffc0cb8",
+      "accepted": [
+        null,
+        "2b392f6ad0e604245dea4b9fe687f9360af7bd0f3c1137a13e3cb9cb6ffc0cb8"
+      ]
+    },
+    {
+      "path": "backend/tests/test_release_6049.py",
+      "text": true,
+      "target_sha256": "45051e5f966287a442ba0726e1cc8cc0daa4a842daa3ece0a2861c92f2b198ea",
+      "accepted": [
+        null
+      ]
+    },
+    {
+      "path": "backend/tests/test_subscription_customer_v3.py",
+      "text": true,
+      "target_sha256": "58a17851e4d77a69232b8870c69f1e245d7d453fb25070a643ae9634741faf41",
+      "accepted": [
+        "1b1d16a75bc3c548f064177cb26be60466d5836abecfd075e30649532b70539d",
+        "b16a1050309b8d109f53d1dfb5a5bd3fa66a5e61c71bcb4db138b952f5ffa53a"
+      ]
+    },
+    {
+      "path": "backend/v3_api.py",
+      "text": true,
+      "target_sha256": "7e58836b4691c9c3e1f509f168b00b0cb82d37fdfc17e742104ed72397aeaa29",
+      "accepted": [
+        "62938f2744cbd468ce3f9ba6e26c84066ea0964ad14d4f87e947ce0688a9f3f3",
+        "9c29cf1a4a67226715cb00bbaa91fb2ecac47a77f439aac9395b8cddc73e93aa",
+        "f361fe4ba8f1a1504924181d5c493bb03cab93b5fa9bd1c37746bf0fe7e61a84"
+      ]
+    },
+    {
+      "path": "codemagic.yaml",
+      "text": true,
+      "target_sha256": "a123586ca06a6565113ea71cb78b0659cba53d7a5a01f63cff3999e64b666315",
+      "accepted": [
+        "3f8a4f26ae9e820b9e0393aa8396620ca9c13c0421d3f1946ee89972052f4c4f",
+        "5b47870af0f04a776ca96f74baee3619fa32339ea9a041c4429e8651ecc78a56",
+        "f28b23e34d77a7f483bb78ac5e9586ff296a7bef255c0c7e312ad02c8c8c56d3"
+      ]
+    },
+    {
+      "path": "mobile/android/app/src/main/AndroidManifest.xml",
+      "text": true,
+      "target_sha256": "baf237d46f244b1618baf50961fa7cfece75fe76bf9a8ce56c93fb6696234e43",
+      "accepted": [
+        "3c8ae5e9494080e0e05e8dff8419f47e1d0e342d1b33b6206fc7121664e3ff63",
+        "917ea5c2f5d6e27bbdc629bbedfb5557176996c52e9a0277a98c67ef23ffa692"
+      ]
+    },
+    {
+      "path": "mobile/android/app/src/main/kotlin/com/intprosec/pg_resident/MainActivity.kt",
+      "text": true,
+      "target_sha256": "5f3fe1b77ea080c629aa952dad716a5f76e7a19ce772937eef289e0b0b7dcc81",
+      "accepted": [
+        "4284687bbfd5f725baed89230a6921000e18f2de19bb405750af2dc1c5b1abba",
+        "4fe1a519988defa51df29f574b4e8d6b7d5f1b6fe08d709ce3304f694b8968ee",
+        "6ba1cc0fab62c111738035cbd9723c11998fe795c152e7d5d4929e094fd19989"
+      ]
+    },
+    {
+      "path": "mobile/android/app/src/main/res/drawable/ic_staysync_notification.xml",
+      "text": true,
+      "target_sha256": "ac8d8357d6ccd931173c75e0f90b5dedbb67857b5e0543cc46c78dc68819d198",
+      "accepted": [
+        null,
+        "ef8cdd9b795cd4ff70ba83d27c23228403d4dd729e6346a2ef4301e37264bb8b"
+      ]
+    },
+    {
+      "path": "mobile/android/app/src/main/res/values/notification_colors.xml",
+      "text": true,
+      "target_sha256": "b0bf7e544cdfbdc274cfc2cb460ebdd1e53344fd9c5d708d6c75d9bb2ee6c15a",
+      "accepted": [
+        null
+      ]
+    },
+    {
+      "path": "mobile/assets/branding/explore_promotion_6049.webp",
+      "text": false,
+      "target_sha256": "f17513423110c8c3d95b3ccff9abf86240046933705ac5b730d42977c8a50b9a",
+      "accepted": [
+        null
+      ]
+    },
+    {
+      "path": "mobile/ios/Runner/AppDelegate.swift",
+      "text": true,
+      "target_sha256": "306300560ccd449712b79bc017028816c6ab649c827e74f25465639d1d7b9cb8",
+      "accepted": [
+        "83f72090afc33d845193d570cc767bb53a846d9cb7ca19759d6bb71e8d0db389",
+        "c06d4e05620647da04758149ec10cedc75d48c46ef0e08c244d83f87aed0feac"
+      ]
+    },
+    {
+      "path": "mobile/lib/app/controller.dart",
+      "text": true,
+      "target_sha256": "dbbea09411e31c9c9ae9fef6a409b14e0cc858c68855ad112eceb2ee2bc8e012",
+      "accepted": [
+        "c6ad93f1e9fbd0cca8212ff3e02049f0cf4ae6ca7a0558a845d4dc0988373b56"
+      ]
+    },
+    {
+      "path": "mobile/lib/app/router.dart",
+      "text": true,
+      "target_sha256": "2c2ce81cd452bdb10a2bb618fb15eb813ad2f555bfcc395c806522c58e4c4ddb",
+      "accepted": [
+        "965b27ba9489c0b48f5a3b11bd7a76078d5ca971312ce3d5c8954c14fd7080d1"
+      ]
+    },
+    {
+      "path": "mobile/lib/core/explore_promotion.dart",
+      "text": true,
+      "target_sha256": "7a134ab5fc08cd95932808972178657a7a56b2b0c14cb6d451f3295dc3291785",
+      "accepted": [
+        null,
+        "fc00f0e310f04c6d9b46225ead91ff6457f21b9a44333ff6f90561338410291e"
+      ]
+    },
+    {
+      "path": "mobile/lib/core/mobile_update.dart",
+      "text": true,
+      "target_sha256": "ba56d02794d40073965d95a20c37af9e702af59e42bf79848fe063bf74b7b964",
+      "accepted": [
+        "9a1be2ee4e19f458183ff157e0a4b9afa55e39e334c323a58607e71086e10ffa",
+        "f294577497a4b2430dbe45493a0dfc2702380167205d7478ff5ee71660d3341c"
+      ]
+    },
+    {
+      "path": "mobile/lib/core/navigation_card.dart",
+      "text": true,
+      "target_sha256": "a84ff9b2c3021a9c1a8b1de6775c9411c23f4cf75366f8553d538c41647e391c",
+      "accepted": [
+        null,
+        "a84ff9b2c3021a9c1a8b1de6775c9411c23f4cf75366f8553d538c41647e391c"
+      ]
+    },
+    {
+      "path": "mobile/lib/features/account/account.dart",
+      "text": true,
+      "target_sha256": "e915906b0373ad7dddbf9a67facbc3d0229f9d612616abbf47b34787e6d37d54",
+      "accepted": [
+        "a36e7123cdabe3849b34e82ac114128366543feaafb3190b5cbfd5651fa1f868",
+        "bfd548f9a4ebd26e3a14c7f965402749a6fd739044371436af39477f6740dc5a",
+        "dd3f3c36672605aa4b3116b6a2b6ba0d7cf9c2740e1969943a4f8cb2b0308369"
+      ]
+    },
+    {
+      "path": "mobile/lib/features/auth/phone_verification.dart",
+      "text": true,
+      "target_sha256": "4982161b3771d75a53b338f18c9979006dcefe7831711187cc9ddb0b932b9fc9",
+      "accepted": [
+        "19473cb4a382c5bc6e5398d8a3064b988d5831b5bfca693cc9e0d6cfe633098f",
+        "2db9f88089cb9b69bdfa6cabc186a0a2c150e30c0982021dd38165300ca09f4f"
+      ]
+    },
+    {
+      "path": "mobile/lib/features/community/private_chat.dart",
+      "text": true,
+      "target_sha256": "c98dd971f13902a3e70f5213f1aaa46634685be32a934ab93fe8ecc9594b263f",
+      "accepted": [
+        "0bb5b1931992ec87a1f2f79871fe38338177eb4a20212c0abbfea8cd1bb335fe",
+        "72d994272050611756aebec73dca789f1fb2825a9dc59cc8b222dff9198a8c13"
+      ]
+    },
+    {
+      "path": "mobile/lib/features/dashboard/copilot_page.dart",
+      "text": true,
+      "target_sha256": "5f6293781de4d148113578bbec8aa24dc627bda73c5e557280ac5025f94e3bc7",
+      "accepted": [
+        "650b199ba95d350a1c9c6d5f9f6b596ae31c9051b1ee16a98b907510ebcb2d32",
+        "f035c45aa6caa21a1e6499957764e379d27f08fc70265d755273485afd8144ca"
+      ]
+    },
+    {
+      "path": "mobile/lib/features/dashboard/dashboard.dart",
+      "text": true,
+      "target_sha256": "465efa1ba80319ce6d72e10391154bc1587a5b4e4653beda2ced5703c8e21435",
+      "accepted": [
+        "5e530171bf40d7397463f2e3058173eeaaff8a005c97da8090a2245a8a2ae93f",
+        "aefca337712990efeca2de5bcc18eb64492c21997e54d4a7fa83f815c22e552b"
+      ]
+    },
+    {
+      "path": "mobile/lib/features/dashboard/stay_sync_ai_mark.dart",
+      "text": true,
+      "target_sha256": "3632a954ed4d030e9a555a810a603f15ec63421152fdfd23b6a682c88e020b35",
+      "accepted": [
+        "7f4661a6abb471b82c3f94b2b77c6a76bedc40076a31361be34935b2e13e5e49",
+        "b78a8d795bdee1e1221f5ce64ada86044851c80d94608a3210128386cb6cde2f"
+      ]
+    },
+    {
+      "path": "mobile/lib/features/finance/finance.dart",
+      "text": true,
+      "target_sha256": "7ff5f92ba9b99609571863e48b6692aeb8d1ec83cc5f1ce3b072feb2103c82f3",
+      "accepted": [
+        "789ff25873741efe1782cfcda1dec38799067b7c0ade1b6e361746d1821139a1",
+        "af2435b1d91d259ee620194d897ecbe2f5e69c54d523ce914203226232336e2c"
+      ]
+    },
+    {
+      "path": "mobile/lib/features/management/management.dart",
+      "text": true,
+      "target_sha256": "633427259dae6019d9c3f0c71d04e63fe20261cf5db3200841dfbdf00f85806b",
+      "accepted": [
+        "0a4cd73ebc744f410ba53e63bbceac831b4d562e8d37a404345aafd1dab4becd",
+        "b8f50d798d6f7fb2215878dcfdd16265d1a0e7a37a26a8fcf6546dde78050ab8",
+        "dacf1cc76c3879fa53b89a17bffd2375ed9eb8d250730af658a5cd978bc4eca9"
+      ]
+    },
+    {
+      "path": "mobile/lib/features/management/resident_bulk.dart",
+      "text": true,
+      "target_sha256": "248216dd59c916bb9a38878291515c5bb2caacd711c6373905944c4fcc77c5b1",
+      "accepted": [
+        null,
+        "248216dd59c916bb9a38878291515c5bb2caacd711c6373905944c4fcc77c5b1"
+      ]
+    },
+    {
+      "path": "mobile/lib/features/management/resident_deposits.dart",
+      "text": true,
+      "target_sha256": "371e277a979fc157d97c3990600de0ae55941bf4428c7ca88b8ca414b6fbccf1",
+      "accepted": [
+        null,
+        "371e277a979fc157d97c3990600de0ae55941bf4428c7ca88b8ca414b6fbccf1",
+        "7c0d91385f82fe1dfaa01fd12119ea37fefec9c196b32e51f6cd6a00e4ee81ec"
+      ]
+    },
+    {
+      "path": "mobile/lib/features/operations/festival_greeting.dart",
+      "text": true,
+      "target_sha256": "881fe55a7cf8182a9b0ae5a7d2b9458215ef8d68bfbdf6b0243a3dd3dc7d16c8",
+      "accepted": [
+        null
+      ]
+    },
+    {
+      "path": "mobile/lib/features/subscription/owner_subscription_page.dart",
+      "text": true,
+      "target_sha256": "9c682c5f59744920e8cdeb646d9d8d7b044b67b2803ccb896440c28645ca8fea",
+      "accepted": [
+        "07c8073da168b802ba41c6a707d65dd56d947082f198763bbba3213b07795be5",
+        "1439d95c69e4cf6601d2b543993df49079a77dbf5b01c9669f3bdf680cb11949"
+      ]
+    },
+    {
+      "path": "mobile/pubspec.yaml",
+      "text": true,
+      "target_sha256": "6590f2df8e8ee4a334df1714291ac5404827e5f6b72f0a8642700f1b753f6551",
+      "accepted": [
+        "6f91a3b200885f4a69ee266efd6668f181f919629aceac5a15346095410d4593",
+        "c38d8beb218019e5bfa67a6b96df24933f2a4277eda0e338c189ae639a90f83e",
+        "da387fbc8a9d7db771f2a63a1aabcd10518635beec55dfa102bee706f91d0693"
+      ]
+    },
+    {
+      "path": "mobile/test/property_rent_6023_test.dart",
+      "text": true,
+      "target_sha256": "6d59f39c18027a297e476c8e8c696a7bd93b1411709d1c790706a783d11f55d4",
+      "accepted": [
+        "5bf64328c8a96fa8538a834058f3cc1ed7a1fa1e5b2382a76201f5be3449c8c7"
+      ]
+    },
+    {
+      "path": "mobile/test/release_6029_test.dart",
+      "text": true,
+      "target_sha256": "771f982bc4cb7ae4846dbdc2e61a339f6dc5efed23a1f99b76149dec3be23bda",
+      "accepted": [
+        "8122393ed4abdb05fde5df51ba45ec7aff698f38d535fd2e72531886023e036d",
+        "f7c87fb496a84f36a7ce8dec77fcfd34646eb8c63b15ae5ce1e55f8f9cac81e2"
+      ]
+    },
+    {
+      "path": "mobile/test/release_6031_test.dart",
+      "text": true,
+      "target_sha256": "ec0f6bbe6384c716455fcf791d2976503119769da2f521e7a55d1c70e1a46a33",
+      "accepted": [
+        "1dcffb9866103e910d812a766851fccbfed8af69d68bbab3c0520c5f240ef12e",
+        "a5caf074f03a9b21eaf6af4657478485ce544418f142c6f0cd346a7fdcd43702"
+      ]
+    },
+    {
+      "path": "mobile/test/release_6035_test.dart",
+      "text": true,
+      "target_sha256": "bda603dac64c8c058952ceaf5cc62b7ac9ed8c2f04305c5f4ab9945b6e061ba2",
+      "accepted": [
+        "426a6e574d5ccf68eb72d435b19ee9e5cf331a4e8ce7540f9a3665ed193ddd4e"
+      ]
+    },
+    {
+      "path": "mobile/test/release_6043_test.dart",
+      "text": true,
+      "target_sha256": "2acd2d2d5518446c81592c7a5fabeaefc3dce9128671d45568f4755991e6b8f6",
+      "accepted": [
+        "4e7b548bd95884e1bb6735d31cd313207f38301d1d45dfb816ce204a1313b3f0",
+        "d50b26f369e68a2453ed7c8752e2b6a8af5319f7d9095c377cba2f85f8b27222"
+      ]
+    },
+    {
+      "path": "mobile/test/release_6046_test.dart",
+      "text": true,
+      "target_sha256": "23782ac43fd088cdbc58479f7068b4e6efc95ab66e3fdd65b7675cf0546dfa89",
+      "accepted": [
+        null,
+        "23782ac43fd088cdbc58479f7068b4e6efc95ab66e3fdd65b7675cf0546dfa89"
+      ]
+    },
+    {
+      "path": "mobile/test/release_6048_test.dart",
+      "text": true,
+      "target_sha256": "c71ef7f6cc230dc4cd8f35abf49408066adfd1430ec8734aae02e28500de88a3",
+      "accepted": [
+        null,
+        "e3b4e0fc1bbd03d9e03a910b856f05d378cc84e839f896c94f7589633cc8eb2d"
+      ]
+    },
+    {
+      "path": "mobile/test/release_6049_test.dart",
+      "text": true,
+      "target_sha256": "8d7ae508294d26fd2234ba11f8ff3c9384a983a5a19018613b567e220692007c",
+      "accepted": [
+        null
+      ]
+    },
+    {
+      "path": "platform-admin/index.html",
+      "text": true,
+      "target_sha256": "9fd19439eeca720d5aa504fee1b1b078909ed24ed2566730ddd225a90c4c0fae",
+      "accepted": [
+        "8cbd16ff73134ef860f316c108348688f3a54077148e732b8c07b66c55f2daf1"
+      ]
+    },
+    {
+      "path": "platform-admin/public/branding/stay_sync_favicon_6049_16.png",
+      "text": false,
+      "target_sha256": "fd8fa09958bcb92eaf8a9ac2b06dbacd9722b1383c4ac1fadf0f09499b84cda2",
+      "accepted": [
+        null
+      ]
+    },
+    {
+      "path": "platform-admin/public/branding/stay_sync_favicon_6049_180.png",
+      "text": false,
+      "target_sha256": "b5889ac20ef11a07c532f4ec1c9ddb241f01bf9397f9a8da0d3466f8625453a3",
+      "accepted": [
+        null
+      ]
+    },
+    {
+      "path": "platform-admin/public/branding/stay_sync_favicon_6049_32.png",
+      "text": false,
+      "target_sha256": "9c7ed7ba7bd91b6a5c30ba212deb196fece7611373036d13ac558a0d90c2bf30",
+      "accepted": [
+        null
+      ]
+    },
+    {
+      "path": "platform-admin/public/branding/stay_sync_favicon_6049_48.png",
+      "text": false,
+      "target_sha256": "ebcdb2abffad69cf4fa0ce4cacd319e05e37581ed060d7d999a04ea2c8de5d03",
+      "accepted": [
+        null
+      ]
+    },
+    {
+      "path": "platform-admin/public/branding/stay_sync_logo_dark.png",
+      "text": false,
+      "target_sha256": "ace1422a3faf89bcf3732c6f272922e7776d67442c3e85a22e86a93ca33c1852",
+      "accepted": [
+        null,
+        "ace1422a3faf89bcf3732c6f272922e7776d67442c3e85a22e86a93ca33c1852"
+      ]
+    },
+    {
+      "path": "platform-admin/src/ConfirmDialog.jsx",
+      "text": true,
+      "target_sha256": "1949663257383acc75496b7e70e5c2d0e33692ddd012dfdb61d1f1a2d3658228",
+      "accepted": [
+        null,
+        "1949663257383acc75496b7e70e5c2d0e33692ddd012dfdb61d1f1a2d3658228"
+      ]
+    },
+    {
+      "path": "platform-admin/src/FestivalConfirmDialog.jsx",
+      "text": true,
+      "target_sha256": "0426e274079f0288531713b038d7b8f45d633c1adec1528a20cbcff33a4ffd78",
+      "accepted": [
+        null,
+        "0426e274079f0288531713b038d7b8f45d633c1adec1528a20cbcff33a4ffd78"
+      ]
+    },
+    {
+      "path": "platform-admin/src/FestivalGreetings.jsx",
+      "text": true,
+      "target_sha256": "bf38e70b8ac1087a42d982c91afa96e40a8b3dc5aae2d912d15419fa841cc839",
+      "accepted": [
+        null,
+        "810829980524a67ab912fee9f80f03307ac3a7fd0485e8bb97f0126fc4476806",
+        "bf38e70b8ac1087a42d982c91afa96e40a8b3dc5aae2d912d15419fa841cc839"
+      ]
+    },
+    {
+      "path": "platform-admin/src/ManagementCentre.jsx",
+      "text": true,
+      "target_sha256": "a5d41e8929ef448428b725f3786fd4d6683cce19cdf4ecafb7e85b06c7f693a6",
+      "accepted": [
+        "0f858da84eb6cce47547ebd71ae41e50e3292ef329bed50f5d4530fe7c659028",
+        "e1d83e8cf6c4bbf799da159ea6f4f65eeccb58abc56ba7c73d2a8d891c48b207"
+      ]
+    },
+    {
+      "path": "platform-admin/src/MobileRelease.jsx",
+      "text": true,
+      "target_sha256": "8c73b9447989647ec5c98a34e0ee2aa91af3317e7111bd6c6650794000073580",
+      "accepted": [
+        "66168b3d79c9a48adeec05a55c8ee261db1aa7bf3f2dd2ca7eec5351c71b39d4",
+        "c74f9a527b00b6c534833037f307ffefad8126b00ace35806915d14965116fa9"
+      ]
+    },
+    {
+      "path": "platform-admin/src/PaymentForms.jsx",
+      "text": true,
+      "target_sha256": "a67155a82bbc9802f5a684deda28b69855c928e295819d7e6cace6b52a63ea27",
+      "accepted": [
+        "4b028fe9570a9f09d791780094736b0e87069c278c77b18cda8c80238dc42c0a",
+        "a285c5f8036f15c43e3e248f3bef6dda131516dfd87523fa0a892eafa7b3d441",
+        "e870ff7c404d81e41b3a3917af8b96ab786f5e29c8b097554af41077779e896e"
+      ]
+    },
+    {
+      "path": "platform-admin/src/SubscriptionPayments.jsx",
+      "text": true,
+      "target_sha256": "bae9bd7505c8931a23a9ad0404994be991edc882f210d6f70615b3d6af0795ac",
+      "accepted": [
+        "43d4dcf4582924b73f37bee911887e1c29220235c397e6930573af61498f4b1e",
+        "d1ab6658244ebc92e1248aae126c88cd789b68da2f46a040c98a4f69c595f2ff"
+      ]
+    },
+    {
+      "path": "platform-admin/src/confirm-dialog.css",
+      "text": true,
+      "target_sha256": "0ea8f68ca33559e6057f6313ed9879fbdb09d4d559005ae779fb95bc14e578e3",
+      "accepted": [
+        null,
+        "0ea8f68ca33559e6057f6313ed9879fbdb09d4d559005ae779fb95bc14e578e3"
+      ]
+    },
+    {
+      "path": "platform-admin/src/festival-confirm-dialog.css",
+      "text": true,
+      "target_sha256": "0ea8f68ca33559e6057f6313ed9879fbdb09d4d559005ae779fb95bc14e578e3",
+      "accepted": [
+        null,
+        "0ea8f68ca33559e6057f6313ed9879fbdb09d4d559005ae779fb95bc14e578e3"
+      ]
+    },
+    {
+      "path": "platform-admin/src/festival-greetings.css",
+      "text": true,
+      "target_sha256": "e2ec2494dc6e49d2f40516d15803b5eee197b5b6d9e0e01fa75327e404b5c0f7",
+      "accepted": [
+        null,
+        "e2ec2494dc6e49d2f40516d15803b5eee197b5b6d9e0e01fa75327e404b5c0f7"
+      ]
+    },
+    {
+      "path": "platform-admin/src/main.jsx",
+      "text": true,
+      "target_sha256": "6a3b6607c153846755dc7ebac0d1eb03a77f3ba064acd1020b1d25c6e737dfb3",
+      "accepted": [
+        "46ea7c5cd3c01a11617274245f41e39b83735c40572a694fa588ebb64f3a86a6",
+        "e5d915c8577bd1f1551e19b8218369ff6fb185fc795878b6694d446fc17e9dd1",
+        "f9aa88c7e8d3a9d83016a605eb77065d3c86d7b5cb93f875345d0f8fbe503359"
+      ]
+    },
+    {
+      "path": "platform-admin/src/professional-ui.css",
+      "text": true,
+      "target_sha256": "96ab571384387e083f9a1630af2f91e6d2373031e6e97ecfddc58b9f13a60510",
+      "accepted": [
+        "b2c2d08261ae18e0c3a666fee39cbbde851c1a2240ec886d9aa7f8facee76d34",
+        "be9bc2f0969e16fc2cad0753010489e6b35516a4fbfaa9a522ad709e5fc79b05"
+      ]
+    },
+    {
+      "path": "scripts/apply_6048.py",
+      "text": true,
+      "target_sha256": "148bd2d43a5518837db590542e7c6f64dfea1256af89c5ca9456eb25d5d6d06e",
+      "accepted": [
+        null,
+        "148bd2d43a5518837db590542e7c6f64dfea1256af89c5ca9456eb25d5d6d06e"
+      ]
+    },
+    {
+      "path": "scripts/apply_6049.py",
+      "text": true,
+      "target_sha256": "5be93b473eac6ffcc80b8d5c06efdba24bacc4aab53717530bafa50c884ce03a",
+      "accepted": [
+        null
+      ]
+    },
+    {
+      "path": "scripts/merge_6046.ps1",
+      "text": true,
+      "target_sha256": "24f21b37f159b9d5e808c03fa04110720cb56c0ff50ed0e7c32f6bda34443117",
+      "accepted": [
+        null,
+        "24f21b37f159b9d5e808c03fa04110720cb56c0ff50ed0e7c32f6bda34443117"
+      ]
+    },
+    {
+      "path": "scripts/merge_festival_6047.ps1",
+      "text": true,
+      "target_sha256": "ac029b64d55fcaecc2c1c813402487cf7643c1ad39508af4ecce4c84d22d430d",
+      "accepted": [
+        null,
+        "ac029b64d55fcaecc2c1c813402487cf7643c1ad39508af4ecce4c84d22d430d"
+      ]
+    },
+    {
+      "path": "scripts/qa_6046.py",
+      "text": true,
+      "target_sha256": "c50f0a5891ecc262b2a42377262f725a383d2f52480ff93049028a04e84c0a4b",
+      "accepted": [
+        null,
+        "c50f0a5891ecc262b2a42377262f725a383d2f52480ff93049028a04e84c0a4b"
+      ]
+    },
+    {
+      "path": "web/index.html",
+      "text": true,
+      "target_sha256": "1ebde6e8619206dc2fbbcb94637e61eedfb63345585b8cefb5e4bd2dd96f6c7d",
+      "accepted": [
+        "c7312b6650523350fd4e4a8b1db3aa577420548a95d93a2cd086c8c9048e4a56"
+      ]
+    },
+    {
+      "path": "web/public/branding/stay_sync_favicon_6049_16.png",
+      "text": false,
+      "target_sha256": "fd8fa09958bcb92eaf8a9ac2b06dbacd9722b1383c4ac1fadf0f09499b84cda2",
+      "accepted": [
+        null
+      ]
+    },
+    {
+      "path": "web/public/branding/stay_sync_favicon_6049_180.png",
+      "text": false,
+      "target_sha256": "b5889ac20ef11a07c532f4ec1c9ddb241f01bf9397f9a8da0d3466f8625453a3",
+      "accepted": [
+        null
+      ]
+    },
+    {
+      "path": "web/public/branding/stay_sync_favicon_6049_32.png",
+      "text": false,
+      "target_sha256": "9c7ed7ba7bd91b6a5c30ba212deb196fece7611373036d13ac558a0d90c2bf30",
+      "accepted": [
+        null
+      ]
+    },
+    {
+      "path": "web/public/branding/stay_sync_favicon_6049_48.png",
+      "text": false,
+      "target_sha256": "ebcdb2abffad69cf4fa0ce4cacd319e05e37581ed060d7d999a04ea2c8de5d03",
+      "accepted": [
+        null
+      ]
+    },
+    {
+      "path": "web/public/branding/stay_sync_logo_dark.png",
+      "text": false,
+      "target_sha256": "ace1422a3faf89bcf3732c6f272922e7776d67442c3e85a22e86a93ca33c1852",
+      "accepted": [
+        null,
+        "ace1422a3faf89bcf3732c6f272922e7776d67442c3e85a22e86a93ca33c1852"
+      ]
+    },
+    {
+      "path": "web/src/AuthFields.jsx",
+      "text": true,
+      "target_sha256": "c20306329e4e2e065ab066a4e7201ff2dd9b48e9c8d23c1fa45e61bcafe93408",
+      "accepted": [
+        null,
+        "c20306329e4e2e065ab066a4e7201ff2dd9b48e9c8d23c1fa45e61bcafe93408"
+      ]
+    },
+    {
+      "path": "web/src/ConfirmDialog.jsx",
+      "text": true,
+      "target_sha256": "1949663257383acc75496b7e70e5c2d0e33692ddd012dfdb61d1f1a2d3658228",
+      "accepted": [
+        null,
+        "1949663257383acc75496b7e70e5c2d0e33692ddd012dfdb61d1f1a2d3658228"
+      ]
+    },
+    {
+      "path": "web/src/OwnerOperations.jsx",
+      "text": true,
+      "target_sha256": "764a990b41b0cf26354db9bc5daeb030608cbabaab275054b710bcd4b92fbc99",
+      "accepted": [
+        "bb4ce2d69fce745a77c1aa8a2780f73c13b4a494b7cad9b1052c8d86267d9fc1",
+        "fb1226df25782c4bf02a60e70bf38eae826693513ae563df71a2b7b7d6125d7c"
+      ]
+    },
+    {
+      "path": "web/src/OwnerOverview.jsx",
+      "text": true,
+      "target_sha256": "3c703d63200de0c15dda37be3be1c1ec87032b5a013d03cc8483f4e3075946c5",
+      "accepted": [
+        null,
+        "3c703d63200de0c15dda37be3be1c1ec87032b5a013d03cc8483f4e3075946c5"
+      ]
+    },
+    {
+      "path": "web/src/OwnerRegistration.jsx",
+      "text": true,
+      "target_sha256": "a3bc98bc757099be35c9571800e5c170844d7f4f0dd29d19e4c8c07de47c3cd3",
+      "accepted": [
+        null,
+        "359fc75244f7f363568c62fc1e65e711476d5b035978f536af258e55881c2fe6",
+        "5ea9f9a486ee1532cdf30bbd1495776ee776d2df82a060888f9e1cfdef22af06"
+      ]
+    },
+    {
+      "path": "web/src/PasswordRecovery.jsx",
+      "text": true,
+      "target_sha256": "fb9df80b8041d0b4f3320b7e6e4670e0358f00f954e8775be7fc6787e91f3196",
+      "accepted": [
+        "5527b2333e43df4bb31a837537f37b9dbafc92f0f3e2ac7961a9651532bbbd83",
+        "94dd32ca611d12e8b14393ef9cba8135c4e8bff183c037d55ede28a55d6ffeb6"
+      ]
+    },
+    {
+      "path": "web/src/PaymentForms.jsx",
+      "text": true,
+      "target_sha256": "154d8bc65cdf070f6d83d9c39be1c9b30d1bc32f2da9b261f0887cf5d8c36147",
+      "accepted": [
+        "c2d26cba34f19ef7881b89121eedb2b1a3d624ce9e88662f739e0a7fd2ebf8cd",
+        "e5746f3583b9eb48c4c2870281e2dde948307c080611b1294457ceaf06036d1e"
+      ]
+    },
+    {
+      "path": "web/src/ResidentWorkspace.jsx",
+      "text": true,
+      "target_sha256": "f4f9b4e6ba474ea6656dc99e3700bbb6270e626afa1cbeb08542d1c87e64c507",
+      "accepted": [
+        null,
+        "a3de7f340f4a3cb2f5068dc9461d6e786201e934047daa29ec4963731b880ee4",
+        "f4f9b4e6ba474ea6656dc99e3700bbb6270e626afa1cbeb08542d1c87e64c507"
+      ]
+    },
+    {
+      "path": "web/src/SubscriptionPayments.jsx",
+      "text": true,
+      "target_sha256": "d46027a0ab3c8d7d9846249175975b6b5633bc0a0dfc8a73acfd5848f0c7230f",
+      "accepted": [
+        "81a9c91993340d0f4d34b2633e3f5f12ca94083cc12df177747da4358cc39d54",
+        "97194186778616540f0c9cd1c60f80a3010e42eef4e46d195bd12f0db05f68a5"
+      ]
+    },
+    {
+      "path": "web/src/SupportAccess.jsx",
+      "text": true,
+      "target_sha256": "67ca0188e400f5c0e2aa599ca1543da05694794125835a649c1f8acc8b04680c",
+      "accepted": [
+        "400afdb7a923be6359f881b3639f861f5d1119cb68d3f30e3157fd6c4dffd751",
+        "a453a0839d1204f2997e7a2ae28f8479044e175f0c09d0b088596658eab93e9e"
+      ]
+    },
+    {
+      "path": "web/src/auth-6048.css",
+      "text": true,
+      "target_sha256": "1bbbe0b4137ed5c273e683cd2844299384d56dc4047afb29dc8f43e640608c89",
+      "accepted": [
+        null,
+        "19f3a1048373832f95a6def36b21ee7f5d987a904c6a55740e3e562f567bb2c4"
+      ]
+    },
+    {
+      "path": "web/src/confirm-dialog.css",
+      "text": true,
+      "target_sha256": "0ea8f68ca33559e6057f6313ed9879fbdb09d4d559005ae779fb95bc14e578e3",
+      "accepted": [
+        null,
+        "0ea8f68ca33559e6057f6313ed9879fbdb09d4d559005ae779fb95bc14e578e3"
+      ]
+    },
+    {
+      "path": "web/src/main.jsx",
+      "text": true,
+      "target_sha256": "fbe8be37ea468dc1a25ef621c80d629aa87d15a1ca661ea5e57ead6faac99178",
+      "accepted": [
+        "5ff318eca8ffc149d691c70a9ae6605aadeb0a7740266fc1bb2df25a30e1b552",
+        "b4a105110fd262c2a3c6ee749fe554878c0230fd137c4c6348e7e08147d171d6",
+        "b609cc57c31fc88eeeed5c8b7f42eb096ff80dc070dc2565bfdc87f0949d1ca3"
+      ]
+    },
+    {
+      "path": "web/src/resident-workspace.css",
+      "text": true,
+      "target_sha256": "23d813b81bde62990f27b0cb0b96826a478f03ce26ce750083e1c9265a4487b1",
+      "accepted": [
+        null,
+        "23d813b81bde62990f27b0cb0b96826a478f03ce26ce750083e1c9265a4487b1"
+      ]
+    },
+    {
+      "path": "web/tests/professional-ui.test.mjs",
+      "text": true,
+      "target_sha256": "e7014ad5f99c81a8bada7ad40f5a95178201b773d68e03df67142597f5fab829",
+      "accepted": [
+        "822366575f37c83f355d1c8911181cf1c7cbed42fedbd13ca7ca81ec3c4e10c9",
+        "c85f451d8cf0119540c7ffce5274dd57d511494c454978015a10f92586bbc4bc"
+      ]
+    },
+    {
+      "path": "web/tests/release-6041.test.mjs",
+      "text": true,
+      "target_sha256": "486dd85d6e204f48d934caeb054f7016b5c0cbd8b24c5ce33c3c00561a2dd17f",
+      "accepted": [
+        "a7d0d59b0d2c951a8427f378de2f245d2ff1c953e486dfee9fa502967f9a9482",
+        "f5a1eb04444dd49a59b1473db34b441bd57a4a135b5dfc2e5060bfaa48ef389d"
+      ]
+    },
+    {
+      "path": "web/tests/release-6043.test.mjs",
+      "text": true,
+      "target_sha256": "d97398dda6948d13ad0e9e137e3777b7c7a028e374e380f6abe332db13f70b3a",
+      "accepted": [
+        "02d984fa21d98ca080b622b2885509ea6bba6d2a9928a3e4f2da094ffe532a5a",
+        "0dc48a2f0ef667ae08d843aa123df04440fd93d2e91e11ecb620f4ffa65edf0c"
+      ]
+    },
+    {
+      "path": "web/tests/release-6046.test.mjs",
+      "text": true,
+      "target_sha256": "19c1f8c0358c6335bff3ac34175c763458abe2b6dce250e51f09194abc1d1c62",
+      "accepted": [
+        null,
+        "19c1f8c0358c6335bff3ac34175c763458abe2b6dce250e51f09194abc1d1c62",
+        "e5516994e5b4f9fde04aab92394fe422a9603a656b84e325eec1c06530b800de"
+      ]
+    },
+    {
+      "path": "web/tests/release-6048.test.mjs",
+      "text": true,
+      "target_sha256": "fd303cea8fdc39f0777f9eef30082e78be871be5a4fd330b889b47b8a9b826f0",
+      "accepted": [
+        null,
+        "fd303cea8fdc39f0777f9eef30082e78be871be5a4fd330b889b47b8a9b826f0"
+      ]
+    },
+    {
+      "path": "web/tests/release-6049.test.mjs",
+      "text": true,
+      "target_sha256": "6b78bea89604616b7f1e32984e254b8184b26e4b1dee84e5e30f65a2c461a929",
+      "accepted": [
+        null
+      ]
+    }
+  ]
+}

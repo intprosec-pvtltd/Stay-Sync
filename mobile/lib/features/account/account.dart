@@ -1,3 +1,4 @@
+import '../management/resident_deposits.dart';
 import '../../core/password_policy.dart';
 import '../../core/push_notifications.dart';
 import 'help_tickets.dart';
@@ -61,7 +62,6 @@ class AccountPage extends StatelessWidget {
         if(!app.owner&&!app.staff)('accommodation','My accommodation',Icons.home_outlined),
         ('password','Change password',Icons.lock_outline),
         ('notificationSettings','Notification preferences',Icons.notifications_none),
-        ('appearance','Appearance',Icons.palette_outlined),
         ('legal','Terms & privacy',Icons.description_outlined)
       ])FeatureTile(title:item.$2,
       icon:item.$3,
@@ -327,6 +327,7 @@ class _NotificationPreferencesPageState extends State<NotificationPreferencesPag
   @override Widget build(BuildContext context){
     final app=AppScope.of(context);
     final room=Map<String,dynamic>.from(app.data['accommodation'] as Map? ?? {});
+    final deposit=room['security_deposit'] as Map?;
     final invoices=app.rows('invoices');
     final outstanding=invoices.fold<double>(0,(total,entry)=>total+amount(entry['outstanding']));
     final last=invoices.isEmpty?null:invoices.last;
@@ -339,11 +340,13 @@ class _NotificationPreferencesPageState extends State<NotificationPreferencesPag
             Text(pgName,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w800))]))]),
         const Divider(height:26),
         Row(children:[Expanded(child:_AccommodationInfo(label:'Room number',value:'${room['room']??'Not assigned'}')),
-          Expanded(child:_AccommodationInfo(label:'Bed number',value:'${room['bed']??'Not assigned'}'))]),
+          Expanded(child:_AccommodationInfo(label:'Bed number',value:amount(room['bed'])>0?'${room['bed']}':'Not assigned'))]),
       ])),
       const SectionTitle('Rent details'),
       HeroCard(label:'Outstanding balance',value:inr(outstanding),detail:outstanding<=0?'Your rent is up to date':'Due after approved payments only'),
       Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        _AccommodationInfo(label:'Agreed monthly rent',value:inr(room['monthly_rent']??0)),
+        const SizedBox(height:12),
         _AccommodationInfo(label:'Latest monthly bill',value:last==null?'No invoice yet':inr(last['amount'])),
         const SizedBox(height:12),
         _AccommodationInfo(label:'Billing period',value:last==null?'—':'${last['period']}'),
@@ -355,6 +358,19 @@ class _NotificationPreferencesPageState extends State<NotificationPreferencesPag
         Text('Payments appear after confirmation.',style:TextStyle(color:secondaryText(context),fontSize:12)),
       ])),
       FeatureTile(title:'Rent & receipts',icon:Icons.receipt_long_outlined,onTap:()=>openPage(context,'rent')),
+      Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Security deposit',style:TextStyle(fontWeight:FontWeight.w800)),
+        const SizedBox(height:8),
+        if(deposit==null)const Text('Deposit information is unavailable.') else ...[
+          _AccommodationInfo(label:'Required deposit',value:inr(amount(deposit['required_paise'])/100)),
+          const SizedBox(height:8),
+          _AccommodationInfo(label:'Deposit held',value:inr(amount(deposit['held_paise'])/100)),
+          const SizedBox(height:8),
+          _AccommodationInfo(label:'Refunded',value:inr(amount(deposit['refunded_paise'])/100)),
+          Text('Outstanding: ${inr(amount(deposit['outstanding_paise'])/100)}'),
+        ],
+        TextButton(onPressed:()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>const ResidentDepositsPage())),child:const Text('View deposit history')),
+      ])),
       FeatureTile(title:'Facility updates',icon:Icons.water_drop_outlined,onTap:()=>openPage(context,'facilities'))
     ]);
   }

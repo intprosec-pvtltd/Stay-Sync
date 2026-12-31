@@ -6,6 +6,10 @@ import 'package:flutter/material.dart';
 import '../../app/controller.dart';
 import '../../app/router.dart';
 import '../../core/design.dart';
+import '../../core/navigation_card.dart';
+import '../../core/theme_mode_toggle.dart';
+import '../../core/explore_promotion.dart';
+import '../management/resident_deposits.dart';
 import '../../core/app_theme.dart';
 import '../management/property_reviews.dart';
 String comeinGreeting(DateTime now) {
@@ -24,18 +28,54 @@ class Dashboard extends StatefulWidget {
 }
 class _DashboardState extends State<Dashboard> {
   bool showRent = true;
+  bool changingTheme=false;
+  Future<void> switchTheme() async {
+    if(changingTheme)return;
+    final dark=Theme.of(context).brightness==Brightness.dark;
+    final app=AppScope.read(context);
+    setState(()=>changingTheme=true);
+    try {
+      await perform(context,()=>app.updateProfile({'appearance':dark?'Light':'Dark'}));
+    } finally {
+      if(mounted)setState(()=>changingTheme=false);
+    }
+  }
   final keys=<String,GlobalKey>{for(final name in ['notifications','guide','copilot','verification','properties','subscription','reviews','polls','chat','balance','dues','rooms','residents','complaints','notices'])name:GlobalKey()};
   bool running=false;
   Timer? timer;
   bool guideScheduled=false;
+  Timer? promotionTimer;
+  int? promotionGeneration;
+  void schedulePromotion(AppController app) {
+    if(widget.navKey==null||widget.forceGuide||!app.explorePromotionPending||
+       promotionGeneration==app.sessionGeneration)return;
+    promotionGeneration=app.sessionGeneration;
+    promotionTimer?.cancel();
+    promotionTimer=Timer(const Duration(seconds:5),tryPromotion);
+  }
+  void tryPromotion() {
+    if(!mounted)return;
+    final app=AppScope.read(context);
+    if(!app.explorePromotionPending||promotionGeneration!=app.sessionGeneration)return;
+    final state=WidgetsBinding.instance.lifecycleState;
+    if(running||app.error!=null||!TickerMode.valuesOf(context).enabled||
+       ModalRoute.of(context)?.isCurrent!=true||
+       (state!=null&&state!=AppLifecycleState.resumed)){
+      promotionTimer=Timer(const Duration(seconds:1),tryPromotion);
+      return;
+    }
+    if(app.claimExplorePromotion())unawaited(showExplorePromotion(context));
+  }
   @override void didChangeDependencies(){
     super.didChangeDependencies();
-    final profile=AppScope.of(context).profile;
+    final app=AppScope.of(context);
+    schedulePromotion(app);
+    final profile=app.profile;
     if(guideScheduled||(!widget.forceGuide&&(profile['tenant']?['id']==null||profile['id']==null)))return;
     guideScheduled=true;
     timer=Timer(const Duration(seconds:2),()=>autoGuide(0));
   }
-  @override void dispose(){timer?.cancel();super.dispose();}
+  @override void dispose(){timer?.cancel();promotionTimer?.cancel();super.dispose();}
   Future<void> autoGuide(int attempt)async{
     if(!mounted)return;
     if(ModalRoute.of(context)?.isCurrent!=true||!TickerMode.valuesOf(context).enabled){if(attempt<12)timer=Timer(const Duration(seconds:2),()=>autoGuide(attempt+1));return;}
@@ -60,7 +100,7 @@ class _DashboardState extends State<Dashboard> {
     final steps=<TourStep>[
       TourStep(keys['notifications']!,'Notifications','Read alerts and important PG updates.'),
       TourStep(keys['guide']!,'Home tour','Restart this walkthrough whenever you need help.'),
-      TourStep(keys['copilot']!,'Stay Sync AI','Tap the Stay Sync AI icon to ask questions. Drag it anywhere on Home to move it.'),
+      TourStep(keys['copilot']!,'SyncMate','Tap the SyncMate icon to ask questions. Drag it anywhere on Home to move it.'),
       if(!app.owner&&!app.staff)TourStep(keys['verification']!,'Identity proof','Submit or check your photo and identity document.'),
       if(app.owner)TourStep(keys['properties']!,'Manage properties','Add or edit your PG locations and view rooms.'),
       if(app.profile['role']=='owner')TourStep(keys['subscription']!,'My subscription','Check your plan and billing status.'),
@@ -124,7 +164,7 @@ class _DashboardState extends State<Dashboard> {
     floatingActionButton:FloatingActionButton(
       key:keys['copilot'],
       heroTag:null,
-      tooltip:'Stay Sync AI',
+      tooltip:'SyncMate',
       shape:const CircleBorder(),
       backgroundColor:Theme.of(context).colorScheme.surface,
       elevation:3,
@@ -133,6 +173,9 @@ class _DashboardState extends State<Dashboard> {
     ),
     actions:[
       if(widget.forceGuide)IconButton(tooltip:'Back',onPressed:()=>Navigator.maybePop(context),icon:const Icon(Icons.close)),
+      if(!app.staff)ThemeModeToggle(
+        dark:Theme.of(context).brightness==Brightness.dark,
+        onPressed:changingTheme?null:switchTheme),
       target('guide',IconButton(tooltip:'Home tour',icon:const Icon(Icons.flag_outlined),onPressed:guide)),
     ],
     children:[
@@ -152,23 +195,10 @@ class _DashboardState extends State<Dashboard> {
       color:secondaryText(context))),
       const SizedBox(height:14),
       LayoutBuilder(builder:(ctx,constraints){
-        final theme=Theme.of(context);
         final single=constraints.maxWidth<270||MediaQuery.textScalerOf(context).scale(14)>21;
         final columns=single?1:constraints.maxWidth>=720?4:2;
-        final tileWidth=(constraints.maxWidth-(columns-1)*10)/columns;
-        Widget tile(String key,String title,IconData icon,VoidCallback action,{String? value,bool wide=false,Color? tint}){
-          final color=tint??theme.colorScheme.primary;
-          final content=SizedBox(width:wide?constraints.maxWidth:tileWidth,child:Card(
-            margin:EdgeInsets.zero,elevation:0,clipBehavior:Clip.antiAlias,
-            color:Color.alphaBlend(color.withValues(alpha:.065),theme.colorScheme.surface),
-            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20),side:BorderSide(color:theme.colorScheme.outlineVariant)),
-            child:InkWell(onTap:action,child:ConstrainedBox(constraints:BoxConstraints(minHeight:value==null?106:130),
-              child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Row(children:[Icon(icon,color:color,size:25),const Spacer(),Icon(Icons.arrow_outward,size:16,color:theme.colorScheme.onSurfaceVariant)]),
-                const SizedBox(height:12),
-                if(value!=null)...[Text(value,style:theme.textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800)),const SizedBox(height:3)],
-                Text(tr(context,title),style:theme.textTheme.titleSmall?.copyWith(fontWeight:FontWeight.w700)),
-              ]))))));
+        Widget tile(String key,String title,IconData icon,VoidCallback action,{String? value,Color? tint}){
+          final content=NavigationCard(title:tr(context,title),icon:icon,onTap:action,value:value,tint:tint);
           return keys.containsKey(key)?target(key,content):content;
         }
         final dashboardTiles = <Widget>[
@@ -216,7 +246,7 @@ class _DashboardState extends State<Dashboard> {
             if(shortStayEnabled&&app.profile['role']=='owner')tile('shortStay','Short stays',Icons.calendar_month_outlined,()=>openPage(context,'shortStay')),
           ],
           if(!app.owner&&!app.staff)...[
-            tile('accommodation','My accommodation',Icons.bed_outlined,()=>openPage(context,'accommodation'),wide:true),
+            tile('accommodation','My accommodation',Icons.bed_outlined,()=>openPage(context,'accommodation')),
             tile('verification','Resident verification',Icons.badge_outlined,()=>openPage(context,'identityProof')),
             tile('complaints','My complaints',Icons.handyman_outlined,()=>openPage(context,'complaints'),value:'$issues'),
           ],
@@ -226,52 +256,24 @@ class _DashboardState extends State<Dashboard> {
           if(!app.staff)tile('community','Community',Icons.forum_outlined,()=>openPage(context,'community')),
         ];
 
-        // Release 6045: Resident-only equal-height dashboard rows.
-        if (!app.owner && !app.staff &&
-            app.profile['role'] == 'resident') {
-          final shortcuts = dashboardTiles.skip(2).toList();
-
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              dashboardTiles[0],
-              const SizedBox(height: 10),
-              dashboardTiles[1],
-              for (var start = 0;
-                  start < shortcuts.length;
-                  start += columns) ...[
-                const SizedBox(height: 10),
-                if (columns == 1)
-                  shortcuts[start]
-                else
-                  IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var offset = 0;
-                            offset < columns;
-                            offset++) ...[
-                          if (offset > 0)
-                            const SizedBox(width: 10),
-                          Expanded(
-                            child: start + offset < shortcuts.length
-                                ? shortcuts[start + offset]
-                                : const SizedBox.shrink(),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-              ],
-            ],
-          );
-        }
-
-        return Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: dashboardTiles,
-        );
+        final firstGroup=app.owner?(app.profile['role']=='owner'?2:1):0;
+        final hero=dashboardTiles[firstGroup];
+        var offset=firstGroup+1;
+        final resident=!app.owner&&!app.staff;
+        return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          ...navigationRows(dashboardTiles.take(firstGroup).toList(),columns>2?2:columns),
+          if(firstGroup>0)const SizedBox(height:10),
+          hero,
+          if(resident)...[const SizedBox(height:10),dashboardTiles[offset++]],
+          if(dashboardTiles.length>offset)...[
+            const SizedBox(height:10),
+            ...navigationRows(dashboardTiles.skip(offset).toList(),columns),
+          ],
+          if(!app.staff)...[
+            const SizedBox(height:10),
+            tile('explore','Stay Sync Explore',Icons.travel_explore,()=>openStaySyncExplore(context)),
+          ],
+        ]);
       }),
       target('notices',SectionTitle('Announcements',action:app.staff?null:()=>openPage(context,'announcements'))),
       for(final n in app.rows('notices').where((n)=>n[
@@ -313,6 +315,7 @@ class _DashboardState extends State<Dashboard> {
       ('residents',
       'Residents',
       Icons.people_outline),
+      if(app.profile['role']=='owner')('securityDeposits','Security deposits',Icons.account_balance_wallet_outlined),
       ('dues',
       'Dues & collections',
       Icons.payments_outlined),
@@ -349,6 +352,7 @@ class _DashboardState extends State<Dashboard> {
       'My accommodation',
       Icons.home_outlined)
     ];
+    if(!app.staff)entries.add(('publicExplore','Stay Sync Explore',Icons.travel_explore));
     entries.addAll([
       ('complaints',
       app.owner?'Complaints':'My complaints',
@@ -365,7 +369,7 @@ class _DashboardState extends State<Dashboard> {
       ('community',
       'Community chat',
       Icons.forum_outlined),
-      ('account',
+      if(app.owner)('account',
       'Profile & settings',
       Icons.settings_outlined)
     ]);
@@ -373,20 +377,15 @@ class _DashboardState extends State<Dashboard> {
       backgroundColor:Theme.of(context).brightness==Brightness.dark?Theme.of(context).scaffoldBackgroundColor:workspaceBackground,
       appBar:workspaceAppBar(context,app.owner?'Manage':'Explore'),
       body:SafeArea(top:false,bottom:false,child:LayoutBuilder(builder:(context,constraints){
-        final columns=constraints.maxWidth>=700?3:2;
-        final width=(constraints.maxWidth-36-(columns-1)*12)/columns;
+        final columns=constraints.maxWidth<300||MediaQuery.textScalerOf(context).scale(14)>21?1:constraints.maxWidth>=700?3:2;
         return ListView(padding:const EdgeInsets.fromLTRB(18,18,18,24),children:[
           Text(tr(context,app.owner?'Manage your PG':'My PG Life'),style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800)),
           const SizedBox(height:16),
-          Wrap(spacing:12,runSpacing:0,children:[
-            for(final e in entries)SizedBox(width:width,child:Surface(onTap:()=>openPage(context,e.$1),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Icon(e.$3,color:Theme.of(context).colorScheme.primary,size:27),
-              const SizedBox(height:14),
-              Text(tr(context,e.$2),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:13)),
-              const SizedBox(height:4),
-              const Icon(Icons.chevron_right,size:16)
-            ])))
-          ])
+          ...navigationRows([for(final e in entries)NavigationCard(title:tr(context,e.$2),icon:e.$3,onTap:(){
+            if(e.$1=='publicExplore'){openStaySyncExplore(context);return;}
+            if(e.$1=='securityDeposits'){Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const ResidentDepositsPage()));return;}
+            openPage(context,e.$1);
+          })],columns,gap:12),
         ]);
       })));
   }

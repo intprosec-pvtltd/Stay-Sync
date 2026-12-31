@@ -28,17 +28,16 @@ import direct_upi as direct
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_QR_BYTES = 2 * 1024 * 1024
 FIXED_OWNER_RATE_CENTS = 2900
-# Release 6042: one volume rate for every billable resident in an organization.
-# Above 250 no new price was supplied; continue the previous ₹29 rate.
+# Release 6046: Scale is open-ended; one volume rate for every billable resident.
 RESIDENT_SLABS = tuple((slab['max'],slab['rate']) for slab in direct.DEFAULT_SLABS)
-LEGACY_LARGE_RESIDENT_RATE_CENTS = 2900
-PRICING_POLICY = 'resident_volume_6042'
+LEGACY_LARGE_RESIDENT_RATE_CENTS = 2300
+PRICING_POLICY = 'resident_volume_6046'
 
 def resident_volume_rate(residents:int)->int:
     if not isinstance(residents,int) or isinstance(residents,bool) or residents<0:
         raise ValueError('Invalid billable resident count')
     if residents==0:return 0
-    return next((rate for maximum,rate in RESIDENT_SLABS if residents<=maximum),
+    return next((rate for maximum,rate in RESIDENT_SLABS if maximum is None or residents<=maximum),
                 LEGACY_LARGE_RESIDENT_RATE_CENTS)
 GST_BASIS_POINTS = 1800
 
@@ -235,12 +234,13 @@ class BillingStore:
         raise ValueError('New subscription pricing uses the published resident volume tiers')
     def plan_catalog(self, owner):
         """All tiers include the same features; resident count determines the rate."""
-        names=['Starter','Growth','Business','Scale','Enterprise']
+        names=['Try','Work','Consistent','Win']
+        ids=['starter','growth','business','scale'] # stable legacy catalog identifiers
         features=['Property, rooms and resident management','Rent, dues and payment tracking','Staff and daily operations','Community, announcements and complaints','Reports and expense tracking','Short-stay management where available','Support and account security']
         plans=[];minimum=1
-        for name,(maximum,rate) in zip(names,(*RESIDENT_SLABS,(None,LEGACY_LARGE_RESIDENT_RATE_CENTS))):
-            plans.append({'id':name.lower(),'name':name,'min_residents':minimum,'max_residents':maximum,
-                          'rate_cents':rate,'features':features,'legacy_rate':maximum is None})
+        for plan_id,name,(maximum,rate) in zip(ids,names,RESIDENT_SLABS):
+            plans.append({'id':plan_id,'name':name,'min_residents':minimum,'max_residents':maximum,
+                          'rate_cents':rate,'features':features,'legacy_rate':False})
             if maximum is not None:minimum=maximum+1
         return plans
 

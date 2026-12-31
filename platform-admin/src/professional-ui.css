@@ -13,3 +13,8 @@ body{font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}.professi
 @media(max-width:900px){.professional-admin .content{padding:18px 14px}.professional-admin .page-header{position:static}.professional-admin .sidebar{min-height:0}.professional-admin .mc-tabs{overflow-x:auto;flex-wrap:nowrap;padding-bottom:6px}.professional-admin .mc-tabs button{white-space:nowrap;flex:0 0 auto}}
 @media(max-width:480px){.professional-admin .mc-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.professional-admin .mc-provider .mc-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.professional-admin .platform-operations-controls>label{width:100%;min-width:0}.professional-admin .help-message{max-width:100%}.professional-admin .panel{padding:14px}}
 @media(prefers-reduced-motion:reduce){.professional-admin *, .professional-admin *::before,.professional-admin *::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+/* Matched transparent brand treatment. */
+.professional-admin .sidebar{background:#281633!important}
+.app-shell .sidebar .sidebar-head .sidebar-brand{background:transparent!important;border:0!important;box-shadow:none!important;padding:10px!important}
+.app-shell .sidebar .sidebar-head .sidebar-brand .sidebar-horizontal-logo{width:108px!important;height:84px!important;max-width:108px!important;object-fit:contain!important;background:transparent!important}

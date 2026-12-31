@@ -250,6 +250,9 @@ class OwnerResidentInvite(BaseModel):
  property_id:int=0
  bed:int=Field(default=0,ge=0)
  monthly_rent:Decimal=Field(default=Decimal('0'),ge=0,le=10000000,max_digits=12,decimal_places=2)
+ deposit_amount:Decimal=Field(default=Decimal('0'),ge=0,le=10000000,max_digits=12,decimal_places=2)
+ # None preserves the existing billing behavior for older clients and bulk imports.
+ initial_collection:bool|None=None
  rent_due_day:int|None=Field(default=None,ge=1,le=31)
  rent_start_date:str|None=Field(default=None,max_length=10)
  auto_monthly_rent:bool|None=None
@@ -311,6 +314,13 @@ def issue_temporary_access(s,u,resident):
 @router.post('/residents/invite',status_code=201)
 def invite_resident(data:OwnerResidentInvite,u:User=Depends(current),s:Session=Depends(db)):
  role(u,'owner')
+ result=create_resident_account(s,u,data)
+ commit(s)
+ return result
+
+def create_resident_account(s,u,data):
+ # Shared by individual creation and atomic bulk import. Caller owns commit.
+ if len(data.name.strip())<2:raise HTTPException(422,'Enter the resident name.')
  # Internal non-deliverable unique identifier; never used for SMS login.
  mail=safe_email(data.email) if (data.email or "").strip() else f'resident-{uuid.uuid4().hex}@staysync.invalid'
  if not (data.email or "").strip() and not data.phone.strip():raise HTTPException(422,'Resident mobile number is required.')
@@ -326,8 +336,13 @@ def invite_resident(data:OwnerResidentInvite,u:User=Depends(current),s:Session=D
  temp=issue_temporary_access(s,u,resident)
  if not assigned:put(s,u.tenant_id,'profile',resident.id,{'phone':''})
  put(s,u.tenant_id,'resident_meta',resident.id,{'property_id':data.property_id,'bed':data.bed,'monthly_rent':str(data.monthly_rent),'rent_due_day':data.rent_due_day or 1,**rent_configuration(data)})
+ from resident_deposits import create_deposit
+ create_deposit(s,u,resident,data.deposit_amount)
+ if data.initial_collection is not None:
+  from resident_initial_collection import record_initial_collection
+  record_initial_collection(s,u,resident,data)
  audit(s,u,'resident_invited',{'resident_id':resident.id})
- commit(s)
+ s.flush()
  return {'id':resident.id,'name':resident.name,'email':resident.email,'phone':login_number(s,resident),'role':'resident','tenant_id':resident.tenant_id,'property_id':int(meta(s,u.tenant_id,'resident_meta',resident.id).get('property_id',0)),'temporary_password':temp,'expires_in_hours':72,'must_change_password':True}
 
 class ResidentAccessChange(BaseModel):
@@ -745,7 +760,11 @@ def state(u:User=Depends(current),s:Session=Depends(db)):
  accommodation_property=next((p['name'] for p in property_rows(s,u) if p['id']==resident_property),t.name)
  from identity_api import identity_progress
  identity_onboarding=identity_progress(s,u) if u.role=='resident' else None
- return {'files':[{'id':f.id,'filename':f.filename,'mime':f.mime} for f in s.scalars(select(PrivateFile).where(PrivateFile.tenant_id==u.tenant_id)) if f.author_id==u.id or is_owner or u.role=='staff' and any(meta(s,u.tenant_id,'ticket_meta',t.id).get('file_id')==f.id for t in tickets)],'profile':profile_out(s,u),'properties':property_rows(s,u) if is_owner else [],'rooms':[dict(id=r.id,name=r.name,beds=r.beds,**meta(s,u.tenant_id,'room_meta',r.id)) for r in s.scalars(select(Room).where(Room.tenant_id==u.tenant_id))] if is_owner else [],'residents':user_rows(s,u,'resident') if is_owner else [],'staff':user_rows(s,u,'staff') if is_owner else [],'invoices':[dict(invoice_out(i),resident_name=financial_names.get(i.resident_id,'Former resident')) for i in inv],'payments':[dict(id=p.id,invoice_id=p.invoice_id,resident_id=p.resident_id,resident_name=financial_names.get(p.resident_id,'Former resident'),amount=str(p.amount),reference=p.reference,status=p.status,created_at=iso(p.created_at),**payment_risk_out(s,u.tenant_id,p)) for p in pay],'complaints':[complaint_out(s,u,t) for t in tickets],'notices':[dict(id=n.id,title=n.title,body=n.body,category=n.category,status=n.status,read=n.id in notice_read,created_at=iso(n.created_at),**meta(s,u.tenant_id,'notice_meta',n.id)) for n in notices if visible_property(s,u,meta(s,u.tenant_id,'notice_meta',n.id).get('property_id',0))],'facilities':[dict(id=f.id,title=f.title,details=f.details,category=f.category,status=f.status,**meta(s,u.tenant_id,'facility_meta',f.id)) for f in facilities if visible_property(s,u,meta(s,u.tenant_id,'facility_meta',f.id).get('property_id',0))],'expenses':[dict(id=e.id,period=e.period,description=e.description,category=e.category,amount=str(e.amount),**meta(s,u.tenant_id,'expense_meta',e.id)) for e in s.scalars(select(Expense).where(Expense.tenant_id==u.tenant_id))] if is_owner else [],'bookings':[dict(d.payload,id=int(d.key)) for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='booking'))] if is_owner else [],'meals':meal_rows(s,u),'messages':chat_rows(s,u) if u.role!='staff' else [],'members':[],'identity_onboarding':identity_onboarding,'notifications':notification_rows(s,u),'payment_methods':payment_destination(s,u,resident_property) if u.role=='resident' else next((payment_destination(s,u,int(p['id'])) for p in property_rows(s,u) if not p.get('archived')), {}),'property_payment_methods':[payment_destination(s,u,int(p['id'])) for p in property_rows(s,u) if p.get('archived')!=True] if is_owner else [],'accommodation':{'property':accommodation_property,'room':u.room,**meta(s,u.tenant_id,'resident_meta',u.id)}}
+ deposit_summary={}
+ if u.role=='resident':
+  from resident_deposits import ledger
+  deposit_summary={k:v for k,v in ledger(s,u.tenant_id,u.id).items() if k in ('required_paise','collected_paise','outstanding_paise','held_paise','refunded_paise','status')}
+ return {'files':[{'id':f.id,'filename':f.filename,'mime':f.mime} for f in s.scalars(select(PrivateFile).where(PrivateFile.tenant_id==u.tenant_id)) if f.author_id==u.id or is_owner or u.role=='staff' and any(meta(s,u.tenant_id,'ticket_meta',t.id).get('file_id')==f.id for t in tickets)],'profile':profile_out(s,u),'properties':property_rows(s,u) if is_owner else [],'rooms':[dict(id=r.id,name=r.name,beds=r.beds,**meta(s,u.tenant_id,'room_meta',r.id)) for r in s.scalars(select(Room).where(Room.tenant_id==u.tenant_id))] if is_owner else [],'residents':user_rows(s,u,'resident') if is_owner else [],'staff':user_rows(s,u,'staff') if is_owner else [],'invoices':[dict(invoice_out(i),resident_name=financial_names.get(i.resident_id,'Former resident')) for i in inv],'payments':[dict(id=p.id,invoice_id=p.invoice_id,resident_id=p.resident_id,resident_name=financial_names.get(p.resident_id,'Former resident'),amount=str(p.amount),reference=p.reference,status=p.status,created_at=iso(p.created_at),**payment_risk_out(s,u.tenant_id,p)) for p in pay],'complaints':[complaint_out(s,u,t) for t in tickets],'notices':[dict(id=n.id,title=n.title,body=n.body,category=n.category,status=n.status,read=n.id in notice_read,created_at=iso(n.created_at),**meta(s,u.tenant_id,'notice_meta',n.id)) for n in notices if visible_property(s,u,meta(s,u.tenant_id,'notice_meta',n.id).get('property_id',0))],'facilities':[dict(id=f.id,title=f.title,details=f.details,category=f.category,status=f.status,**meta(s,u.tenant_id,'facility_meta',f.id)) for f in facilities if visible_property(s,u,meta(s,u.tenant_id,'facility_meta',f.id).get('property_id',0))],'expenses':[dict(id=e.id,period=e.period,description=e.description,category=e.category,amount=str(e.amount),**meta(s,u.tenant_id,'expense_meta',e.id)) for e in s.scalars(select(Expense).where(Expense.tenant_id==u.tenant_id))] if is_owner else [],'bookings':[dict(d.payload,id=int(d.key)) for d in s.scalars(select(Document).where(Document.tenant_id==u.tenant_id,Document.kind=='booking'))] if is_owner else [],'meals':meal_rows(s,u),'messages':chat_rows(s,u) if u.role!='staff' else [],'members':[],'identity_onboarding':identity_onboarding,'notifications':notification_rows(s,u),'payment_methods':payment_destination(s,u,resident_property) if u.role=='resident' else next((payment_destination(s,u,int(p['id'])) for p in property_rows(s,u) if not p.get('archived')), {}),'property_payment_methods':[payment_destination(s,u,int(p['id'])) for p in property_rows(s,u) if p.get('archived')!=True] if is_owner else [],'accommodation':{'property':accommodation_property,'room':u.room,**meta(s,u.tenant_id,'resident_meta',u.id),'security_deposit':deposit_summary}}
 
 class PropertyInput(BaseModel):
  name:str=Field(min_length=2,max_length=120)
@@ -917,6 +936,40 @@ def delete_room(identifier:int,u:User=Depends(current),s:Session=Depends(db)):
  _clear_room(s,u,room,pid)
  audit(s,u,'room_delete',{'id':identifier,'property_id':pid})
  commit(s);return {'ok':True,'id':identifier}
+
+@router.delete('/entities/room/{identifier}/beds/{bed}')
+def delete_bed(identifier:int,bed:int,u:User=Depends(current),s:Session=Depends(db)):
+ role(u,'owner')
+ room=tenant_get(s,Room,identifier,u.tenant_id)
+ pid=int(meta(s,u.tenant_id,'room_meta',identifier).get('property_id',0))
+ _lock_property_for_delete(s,u,pid)
+ from short_stay import lock_room, guard_room_change
+ room=lock_room(s,identifier)
+ # Beds are sequential numbers, not independent records. Removing the last
+ # number avoids changing the meaning of other residents' allocated beds.
+ if bed!=room.beds:raise HTTPException(409,'Only the highest numbered bed can be removed. Reassign other beds first.')
+ if bed<=1:raise HTTPException(409,'Delete the room to remove its final bed.')
+ guard_room_change(s,identifier)
+ people=[]
+ for person in s.scalars(select(User).where(User.tenant_id==u.tenant_id,User.role=='resident',User.room==room.name).with_for_update()):
+  md=meta(s,u.tenant_id,'resident_meta',person.id)
+  if int(md.get('property_id',0))==pid:people.append((person,md))
+ # Release the occupant of the removed bed, or an unspecified assignment
+ # if all remaining numbered beds are occupied. Keep financial history.
+ affected=[(p,md) for p,md in people if int(md.get('bed',0))>=bed]
+ remaining=[(p,md) for p,md in people if int(md.get('bed',0))<bed]
+ overflow=max(0,len(remaining)-(bed-1))
+ if overflow:
+  unnumbered=[(p,md) for p,md in remaining if not md.get('bed')]
+  if len(unnumbered)<overflow:raise HTTPException(409,'Room assignment records are inconsistent. Reassign residents first.')
+  affected+=unnumbered[:overflow]
+ for person,md in affected:
+  person.room=''
+  put(s,u.tenant_id,'resident_meta',person.id,{**md,'bed':0})
+ room.beds-=1
+ audit(s,u,'bed_delete',{'room_id':identifier,'bed':bed,'residents_unassigned':len(affected)})
+ commit(s)
+ return {'ok':True,'beds':room.beds,'residents_unassigned':len(affected)}
 
 @router.delete('/entities/property/{identifier}/floors/{floor}')
 def delete_floor(identifier:int,floor:str,u:User=Depends(current),s:Session=Depends(db)):
@@ -1194,7 +1247,14 @@ def notification_target(identifier:int,u:User=Depends(current),s:Session=Depends
  if destination in ('ownerSubscription','shortStay') and u.role!='owner':raise HTTPException(404,'Notification destination is no longer available')
  if destination=='accommodation' and u.role!='resident':raise HTTPException(404,'Notification destination is no longer available')
  if destination in ('privateChat','mealPolls') and u.role not in ('owner','resident'):raise HTTPException(404,'Notification destination is no longer available')
- return {'destination':destination,'entity_id':md.get('entity_id'),'property_id':md.get('property_id'),'title':row.title}
+ result={'destination':destination,'entity_id':md.get('entity_id'),'property_id':md.get('property_id'),'title':row.title}
+ # Historical festival alerts intentionally retain the legacy announcement
+ # destination for old clients. Their authenticated metadata distinguishes
+ # a greeting from a real PG notice, without relying on the push payload.
+ event=md.get('festival_event')
+ if destination=='announcements' and row.user_id==u.id and isinstance(event,str) and event:
+  result.update(kind='festival_greeting',festival_event=event,body=row.body,created_at=row.created_at)
+ return result
 
 @router.post('/read/{kind}/{identifier}')
 def read_item(kind:str,identifier:int,u:User=Depends(current),s:Session=Depends(db)):

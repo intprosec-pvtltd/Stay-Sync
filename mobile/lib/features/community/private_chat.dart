@@ -55,7 +55,14 @@ class _PrivateChatInboxState extends State<PrivateChatInbox> with WidgetsBinding
       if (!active) return;
       final next = (response as List).map((e) => Map<String,dynamic>.from(e as Map)).toList();
       setState(() {contacts = next; loading = false; error = null;});
-      if (!opened && widget.peerId != null) {
+      if (!opened && widget.peerId==null && app!.profile['role']=='resident' && next.length==1) {
+        opened=true;
+        timer?.cancel();
+        if(mounted) {
+          await Navigator.of(context).pushReplacement<void,void>(MaterialPageRoute<void>(
+            builder:(_)=>PrivateChatThread(peer:next.single)));
+        }
+      } else if (!opened && widget.peerId != null) {
         opened = true;
         final matching = next.where((p) => p['id'] == widget.peerId);
         if (matching.isNotEmpty) await open(matching.first);

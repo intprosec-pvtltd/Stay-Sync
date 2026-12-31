@@ -79,7 +79,7 @@ void main() {
       final moved = tester.getCenter(movable);
       expect(moved.dx, lessThan(initial.dx - 80));
       expect(moved.dy, lessThan(initial.dy - 100));
-      expect(find.text('Stay Sync AI'), findsNothing);
+      expect(find.text('SyncMate'), findsNothing);
       await tester.drag(movable, const Offset(-1000, -1000));
       await tester.pumpAndSettle();
       final clamped = tester.getRect(movable);
@@ -125,7 +125,7 @@ void main() {
       find.text('Do not share passwords or personal details.'),
       findsNothing,
     );
-    expect(find.text('Stay Sync AI'), findsOneWidget);
+    expect(find.text('SyncMate'), findsOneWidget);
     Future<void> send(String value) async {
       await tester.enterText(find.byType(TextField), value);
       await tester.pump();

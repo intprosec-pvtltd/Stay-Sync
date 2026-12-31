@@ -1,3 +1,5 @@
+import 'resident_bulk.dart';
+import 'resident_deposits.dart';
 import 'property_defaults.dart';
 import '../auth/phone_verification.dart';
 import '../../core/display_photo.dart';
@@ -528,6 +530,8 @@ class ResidentsPage extends StatefulWidget {
       propertySelector(context),
       if(app.profile['role']=='owner')FilledButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>const OwnerInviteResidentPage())),icon:const Icon(Icons.person_add_alt_1),label:const Text('Add resident')),
       if(app.profile['role']=='owner')const SizedBox(height:12),
+      if(app.profile['role']=='owner')OutlinedButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>const ResidentBulkPage())),icon:const Icon(Icons.upload_file),label:const Text('Bulk upload residents')),
+      const SizedBox(height:12),
       TextField(decoration:const InputDecoration(hintText:'Search name or room',
       prefixIcon:Icon(Icons.search)),
       onChanged:(v)=>setState(()=>query=v)),
@@ -600,6 +604,8 @@ class ResidentsPage extends StatefulWidget {
           const SizedBox(height:8),
         ],
         Text('Monthly rent · ${inr(r['monthly_rent']??'0')}',style:const TextStyle(fontWeight:FontWeight.w700)),
+        const SizedBox(height:8),
+        if(app.profile['role']=='owner')OutlinedButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>ResidentDepositsPage(residentId:id))),icon:const Icon(Icons.account_balance_wallet_outlined),label:const Text('Security deposit')),
         const SizedBox(height:12),
         FilledButton.icon(onPressed:()=>editEntity(context,'resident',id:id,initial:r),
           icon:const Icon(Icons.manage_accounts_outlined),label:const Text('Edit resident')),
@@ -821,14 +827,14 @@ class OwnerInviteResidentPage extends StatefulWidget {
 }
 class _OwnerInviteResidentPageState extends State<OwnerInviteResidentPage> {
   final form=GlobalKey<FormState>();
-  final name=TextEditingController(),phone=TextEditingController(),rent=TextEditingController(text:'0');
-  int propertyId=-1,bed=0,rentDueDay=1;String room='';bool busy=false;String? error;
+  final name=TextEditingController(),phone=TextEditingController(),rent=TextEditingController(text:'0'),deposit=TextEditingController(text:'0');
+  int propertyId=-1,bed=0,rentDueDay=1;String room='';bool busy=false,initialCollection=false;String? error;
   bool _propertyInitialized=false;
   @override void didChangeDependencies(){
     super.didChangeDependencies();
     if(!_propertyInitialized){final app=AppScope.of(context);final first=firstCreationProperty(app.rows('properties'));if(first!=null){propertyId=first;_propertyInitialized=true;}}
   }
-  @override void dispose(){name.dispose();phone.dispose();rent.dispose();super.dispose();}
+  @override void dispose(){name.dispose();phone.dispose();rent.dispose();deposit.dispose();super.dispose();}
   Future<void> submit() async {
     if(busy||!form.currentState!.validate())return;
     final app=AppScope.of(context);
@@ -844,8 +850,8 @@ class _OwnerInviteResidentPageState extends State<OwnerInviteResidentPage> {
     setState(()=>busy=true);
     try{
       final data=await app.api.request('/v3/residents/invite',method:'POST',body:{'name':name.text.trim(),
-        'phone':phone.text.trim(),'monthly_rent':rent.text.trim(),'rent_due_day':rentDueDay,
-        'single_rent_date':true,'auto_monthly_rent':(num.tryParse(rent.text.trim())??0)>0,'property_id':propertyId,'room':room,'bed':bed});
+        'phone':phone.text.trim(),'monthly_rent':rent.text.trim(),'deposit_amount':deposit.text.trim(),'rent_due_day':rentDueDay,
+        'initial_collection':initialCollection,'single_rent_date':true,'auto_monthly_rent':(num.tryParse(rent.text.trim())??0)>0,'property_id':propertyId,'room':room,'bed':bed});
       if(mounted){await showResidentCredentials(context,Map<String,dynamic>.from(data as Map));try{await app.refresh();}catch(_){if(mounted)feedback(context,'Resident created. Refresh to see the new account.');}if(mounted)Navigator.pop(context);}
     }catch(e){if(mounted)setState(()=>error='$e');}
     finally{if(mounted)setState(()=>busy=false);}
@@ -868,7 +874,20 @@ class _OwnerInviteResidentPageState extends State<OwnerInviteResidentPage> {
           validator:(v){final n=num.tryParse(v?.trim()??'');if(n==null||!n.isFinite||n<0)return 'Enter a valid non-negative rent';
             return null;}),
         const SizedBox(height:12),
-        DropdownButtonFormField<int>(initialValue:rentDueDay,decoration:const InputDecoration(labelText:'Monthly rent date',helperText:'Invoice is sent one day before the rent date.'),items:[for(var day=1;day<=31;day++)DropdownMenuItem(value:day,child:Text('Day $day'))],onChanged:busy?null:(v)=>setState(()=>rentDueDay=v??1)),
+        TextFormField(controller:deposit,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Refundable security deposit (₹)'),validator:(v){final n=num.tryParse(v??'');return n==null||!n.isFinite||n<0?'Enter a valid deposit amount':null;}),
+        const SizedBox(height:12),
+        CheckboxListTile(contentPadding:EdgeInsets.zero,value:initialCollection,
+          onChanged:busy?null:(v)=>setState(()=>initialCollection=v??false),
+          title:const Text('This month’s rent and security deposit have been collected.'),
+          subtitle:ValueListenableBuilder<TextEditingValue>(valueListenable:rent,builder:(ctx,rentValue,child)=>ValueListenableBuilder<TextEditingValue>(
+            valueListenable:deposit,builder:(ctx,depositValue,child)=>Text('Initial total: ${inr(amount(rentValue.text)+amount(depositValue.text))}')))),
+        const SizedBox(height:8),
+        OutlinedButton.icon(onPressed:busy?null:()async{
+          final selected=await showDialog<int>(context:context,builder:(_)=>RentDayDialog(selected:rentDueDay));
+          if(mounted&&selected!=null)setState(()=>rentDueDay=selected);
+        },icon:const Icon(Icons.calendar_month_outlined),label:Text('Monthly rent date · Day $rentDueDay')),
+        const SizedBox(height:4),
+        const Text('Invoice is sent one day before the rent date.',style:TextStyle(fontSize:12)),
         const SizedBox(height:12),
         if(properties.length==1&&properties.first['id']==propertyId)
           ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.apartment_outlined),title:Text('${properties.first['name']}'),subtitle:const Text('PG property'))
@@ -895,4 +914,24 @@ class _OwnerInviteResidentPageState extends State<OwnerInviteResidentPage> {
       ]))),
     ]);
   }
+}
+
+/// Select a monthly day without an oversized dropdown or a fictitious month.
+class RentDayDialog extends StatefulWidget {
+  const RentDayDialog({super.key,required this.selected});
+  final int selected;
+  @override State<RentDayDialog> createState()=>_RentDayDialogState();
+}
+class _RentDayDialogState extends State<RentDayDialog> {
+  late int day=widget.selected;
+  @override Widget build(BuildContext context)=>AlertDialog(
+    title:const Text('Rent due day'),
+    content:SingleChildScrollView(child:SizedBox(width:320,child:Column(mainAxisSize:MainAxisSize.min,children:[
+      Wrap(spacing:5,runSpacing:5,children:[for(var i=1;i<=31;i++)
+        ChoiceChip(label:Text('$i'),selected:day==i,onSelected:(_)=>setState(()=>day=i))]),
+      const SizedBox(height:10),
+      const Text('For shorter months, rent is due on the last available day.'),
+    ]))),
+    actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),
+      FilledButton(onPressed:()=>Navigator.pop(context,day),child:const Text('Confirm'))]);
 }

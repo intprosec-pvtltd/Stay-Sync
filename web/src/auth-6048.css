@@ -1,0 +1,42 @@
+/* Authentication-specific design; no dashboard-wide overrides. */
+.loginwrap {background-attachment: fixed; padding: clamp(16px,3vw,36px);}
+.loginwrap .login {width:min(100%,462px);gap:14px;padding:clamp(22px,4vw,36px);border-radius:22px;box-shadow:0 20px 65px #32104124;}
+.loginwrap .login-logo {width:100px;height:81px;margin-inline:auto;object-position:center;}
+.loginwrap .login h1 {font-size:clamp(1.4rem,4vw,1.65rem);letter-spacing:-.045em;text-align:center;margin:0 0 8px;}
+.loginwrap .login label {font-size:13px;letter-spacing:0!important;text-transform:none!important;}
+.loginwrap .login input:not([type=checkbox]) {min-height:47px;border-radius:11px;background:#fff;box-shadow:none;font-weight:500;}
+.loginwrap .auth-field {display:grid;gap:6px;}
+.loginwrap .auth-phone,.loginwrap .auth-password {display:flex;align-items:center;gap:9px;border:1px solid #dcd5e5;border-radius:11px;background:white;padding:0 11px;}
+.loginwrap .auth-phone:focus-within,.loginwrap .auth-password:focus-within {border-color:#782ba2;box-shadow:0 0 0 3px #782ba215;}
+.loginwrap .auth-phone input,.loginwrap .auth-password input {min-width:0;flex:1;border:0!important;outline:0!important;margin:0!important;padding:10px 0!important;box-shadow:none!important;}
+.loginwrap .auth-prefix {display:flex;align-items:center;gap:5px;border-right:1px solid #e4ddec;padding-right:8px;color:#493450;}
+.loginwrap .auth-prefix select{width:auto;max-width:90px;background:transparent;border:0;padding:8px 2px;box-shadow:none;font-size:13px;}
+.loginwrap .auth-password>svg {color:#786989;flex:none;}
+.loginwrap .auth-eye,.loginwrap .auth-link {background:none!important;color:#64289a!important;border:0!important;box-shadow:none!important;font-weight:650;padding:5px!important;border-radius:6px;min-height:0;width:auto;display:inline-flex;align-items:center;justify-content:center;}
+.loginwrap .auth-link {font-size:13px;text-decoration:underline;text-underline-offset:3px;}
+.loginwrap .auth-forgot{justify-self:end;}
+.loginwrap .auth-switch{display:flex;align-items:center;justify-content:center;gap:4px;font-size:13px;color:#685b73;}
+/* One compact consent row; legal text remains accessible in a modal. */
+.loginwrap .signup-accept{display:flex;align-items:flex-start;gap:9px;margin:3px 0 5px;font-size:13px;line-height:1.55;color:#493c55;font-weight:500;}
+.loginwrap .signup-accept input[type=checkbox]{accent-color:#762da3;width:17px;height:17px;min-height:0;flex:0 0 17px;margin:2px 0 0;padding:0;box-shadow:none;align-self:flex-start;}
+.loginwrap .signup-accept label{display:inline;margin:0;font-weight:inherit;cursor:pointer;}
+.loginwrap .signup-accept>span{min-width:0;flex:1;}
+.loginwrap .legal-link{display:inline!important;background:none!important;color:#64289a!important;border:0!important;box-shadow:none!important;padding:0!important;font:inherit;font-weight:650;text-decoration:underline;text-underline-offset:2px;border-radius:3px;min-height:0;width:auto;cursor:pointer;}
+.loginwrap .legal-link:focus-visible,.loginwrap .legal-close:focus-visible{outline:2px solid #7429a5;outline-offset:3px;}
+.signup-legal-dialog{width:min(560px,calc(100% - 32px));max-height:min(85dvh,720px);padding:0;border:1px solid #e3dbea;border-radius:18px;background:#fff;color:#21152e;box-shadow:0 24px 80px #24102f45;overflow:hidden;}
+.signup-legal-dialog[open]{display:flex;flex-direction:column;}
+.signup-legal-dialog::backdrop{background:#21102d80;}
+.signup-legal-dialog header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 20px;border-bottom:1px solid #eee7f2;}
+.signup-legal-dialog h2{font-size:19px;margin:0;letter-spacing:-.025em;}
+.loginwrap .legal-close{border:0!important;background:#f3edf7!important;color:#57217c!important;box-shadow:none!important;width:36px;height:36px;min-height:0;padding:0!important;font-size:24px;line-height:1;flex-shrink:0;}
+.signup-legal-dialog .legal-scroll{padding:18px 20px;overflow:auto;min-height:0;overscroll-behavior:contain;}
+.signup-legal-dialog .legal-scroll small{color:#6b5c76;}
+.signup-legal-dialog .legal-scroll h3{font-size:14px;margin:16px 0 5px;}
+.signup-legal-dialog .legal-scroll p{font-size:13px;line-height:1.65;margin:0;color:#4c4255;}
+.signup-legal-dialog footer{display:flex;justify-content:flex-end;padding:14px 20px;border-top:1px solid #eee7f2;}
+.signup-legal-dialog footer button{width:auto;min-width:90px;}
+.loginwrap .owner-registration,.loginwrap .ops-recovery{display:grid;gap:12px;}
+.initial-collection{grid-column:1/-1;padding:14px;background:#f6f2fa;border:1px solid #e5ddef;border-radius:12px;align-items:flex-start!important;}
+.initial-collection small{display:block;color:#675471;margin-top:6px;}
+@media(max-width:540px){.loginwrap .login{padding:20px;gap:11px}.loginwrap .login-logo{height:66px}.loginwrap{background-position:65% center}}
+.signup-legal-dialog .legal-scroll section{margin:0;padding:0;border:0;background:none;box-shadow:none;overflow:visible;}

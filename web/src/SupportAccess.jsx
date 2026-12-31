@@ -1,3 +1,4 @@
+import {confirmAction,promptAction} from './ConfirmDialog.jsx';
 import React,{useEffect,useRef,useState} from 'react';
 import {useBackgroundRefresh} from './useBackgroundRefresh';
 const base='/v3/support/assistance';
@@ -9,7 +10,7 @@ export default function SupportAccess({api}){
  useEffect(()=>{load();const timer=setInterval(()=>setNow(Date.now()/1000),1000);return()=>{generation.current++;clearInterval(timer)}},[]);
  useBackgroundRefresh(signal=>{if(!writing.current)return load(signal)},true,'account-assistance',15000);
  async function generate(e){e.preventDefault();if(writing.current)return;const form=e.currentTarget;const f=new FormData(form);writing.current=true;generation.current++;setBusy(true);setError('');try{const result=await api(base,{method:'POST',body:JSON.stringify({issue:f.get('issue'),scope:f.get('scope'),password:f.get('password'),ticket_id:f.get('ticket')||null,consent:f.get('consent')==='on'})});setIssued(result);form.reset();await load();}catch(e){setError(e.message)}finally{writing.current=false;setBusy(false)}}
- async function revoke(id,old=false){if(writing.current||!window.confirm('End this support authorization?'))return;writing.current=true;generation.current++;setBusy(true);try{await api(`${old?'/v3/support/tickets':base}/${encodeURIComponent(id)}/revoke`,{method:'POST'});setIssued(null);await load();}catch(e){setError(e.message)}finally{writing.current=false;setBusy(false)}}
+ async function revoke(id,old=false){if(writing.current||!await confirmAction('End this support authorization?'))return;writing.current=true;generation.current++;setBusy(true);try{await api(`${old?'/v3/support/tickets':base}/${encodeURIComponent(id)}/revoke`,{method:'POST'});setIssued(null);await load();}catch(e){setError(e.message)}finally{writing.current=false;setBusy(false)}}
  const codeRemaining=Math.max(0,Math.ceil((issued?.code_expires||0)-now));
  return <section className="ss-help ss-assistance"><header><div><span className="ss-help-eyebrow">SECURE TECHNICAL SUPPORT</span><h2>Account Assistance</h2><p>Generate a single-use authorization code for an IntProSec engineer. No SMS required. You can revoke access at any time.</p></div></header>
  {error&&<p role="alert" className="error">{error}</p>}

@@ -507,9 +507,9 @@ class _CopilotPageState extends State<CopilotPage> {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('About Stay Sync AI'),
+        title: const Text('About SyncMate'),
         content: Text(
-          'Stay Sync AI explains app features. For signed-in PG owners it can retrieve read-only, current operational totals. It cannot change account records. Live reports and their conversation turns stay in the Stay Sync backend. '
+          'SyncMate explains app features. For signed-in PG owners it can retrieve read-only, current operational totals. It cannot change account records. Live reports and their conversation turns stay in the Stay Sync backend. '
           'When a model is connected, your questions and recent conversation context may be sent to the configured AI provider. '
           'Do not share passwords, OTPs or personal details. Chats are private to your account and automatically removed seven days after creation. You can delete a chat sooner. The AI provider has its own data-handling policy.\n\n'
           '${availability == 'not_configured'
@@ -576,7 +576,7 @@ class _CopilotPageState extends State<CopilotPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Stay Sync AI',
+                    'SyncMate',
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleMedium?.copyWith(
                       color: colors.onSurface,
@@ -757,7 +757,7 @@ class _CopilotPageState extends State<CopilotPage> {
                           onSubmitted: ask,
                           style: TextStyle(color: colors.onSurface),
                           decoration: InputDecoration(
-                            hintText: 'Message Stay Sync AI',
+                            hintText: 'Message SyncMate',
                             hintStyle: TextStyle(
                               color: colors.onSurfaceVariant,
                             ),

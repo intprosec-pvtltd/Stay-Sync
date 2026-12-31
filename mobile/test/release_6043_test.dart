@@ -36,7 +36,7 @@ void main(){
     addTearDown(tester.view.resetDevicePixelRatio);addTearDown(tester.view.resetPhysicalSize);
     final result=fixture(31)
       ..['plans']=[
-        for(final p in [[1,30,4900],[31,60,2900],[61,120,2600],[121,250,2300],[251,null,2900]])
+        for(final p in [[1,30,4900],[31,60,2900],[61,120,2600],[121,null,2300]])
           {'id':'tier-${p[0]}','name':'Tier ${p[0]}','min_residents':p[0],'max_residents':p[1],'rate_cents':p[2]},
       ];
     (result['estimate'] as Map)['owner_rate_cents']=2900;
@@ -50,7 +50,7 @@ void main(){
     expect(find.text('₹49'),findsOneWidget);
     expect(find.text('₹26'),findsOneWidget);
     expect(find.text('₹23'),findsOneWidget);
-    expect(find.text('251+ residents'),findsOneWidget);
+    expect(find.text('121+ residents'),findsOneWidget);
     expect(find.text('Your tier'),findsOneWidget);
     expect(find.textContaining('GST'),findsNothing);
     expect(tester.takeException(),isNull);

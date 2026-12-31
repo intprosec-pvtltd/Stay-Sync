@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Original Stay Sync AI identity: two interlocking, open S-curves.
+/// Original SyncMate identity: two interlocking, open S-curves.
 class StaySyncAiMark extends StatelessWidget {
   const StaySyncAiMark({super.key, this.size = 32});
   final double size;

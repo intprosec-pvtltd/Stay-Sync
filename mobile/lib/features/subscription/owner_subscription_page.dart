@@ -245,7 +245,7 @@ class _OwnerSubscriptionPageState extends State<OwnerSubscriptionPage> with Widg
   final paidResidents=paidRows.isEmpty?null:paidRows.first['residents'] as num?;
   final paidCount=paidResidents==0?1:paidResidents;
   final currentTiers=paidCount==null?[]:plans.where((p)=>paidCount>=(p['min_residents'] as int)&&(p['max_residents']==null||paidCount<=(p['max_residents'] as int))).toList();
-  final currentPlan=state=='paid'&&paidRows.isNotEmpty&&paidRows.first['tax_snapshot']?['pricing_policy']!='resident_volume_6042'?null:state=='paid'&&currentTiers.isNotEmpty?currentTiers.first:plan;
+  final currentPlan=state=='paid'&&paidRows.isNotEmpty&&paidRows.first['tax_snapshot']?['pricing_policy']!='resident_volume_6046'?null:state=='paid'&&currentTiers.isNotEmpty?currentTiers.first:plan;
   final pending=payments.any((p)=>p['status']=='pending');
   final due=invoices.where((i)=>i['status']=='unpaid').toList();
   final period=d?['renewal_period']??d?['current_period'];

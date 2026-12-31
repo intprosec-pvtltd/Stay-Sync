@@ -364,7 +364,7 @@
     "answer": "Tap the flag next to the notification bell on Home, or open Account → Home tour to restart the walkthrough of home controls."
   },
   {
-    "title": "Stay Sync AI",
+    "title": "SyncMate",
     "route": "copilot",
     "roles": [
       "owner",
@@ -373,7 +373,7 @@
       "staff"
     ],
     "keywords": "stay sync ai copilot assistant question guide how bot",
-    "answer": "Stay Sync AI explains app features and supports conversational questions. PG owners can ask for live operational reports about vacancies, residents, rent, expenses, complaints and short stays. Reports are read-only, scoped to the signed-in owner organization, and use actual backend records. Live report answers and their context are not sent to the AI provider. Other roles retain role-scoped app guidance. Use AI options to start, reopen or delete chats; saved chats expire seven days after creation. Live owner reports work even if the external language model is offline."
+    "answer": "SyncMate explains app features and supports conversational questions. PG owners can ask for live operational reports about vacancies, residents, rent, expenses, complaints and short stays. Reports are read-only, scoped to the signed-in owner organization, and use actual backend records. Live report answers and their context are not sent to the AI provider. Other roles retain role-scoped app guidance. Use AI options to start, reopen or delete chats; saved chats expire seven days after creation. Live owner reports work even if the external language model is offline."
   },
   {
     "title": "Owner property setup",

@@ -11,6 +11,7 @@ from platform_api import AdminUser, _requires_admin, _audit
 
 router = APIRouter(tags=['Mobile releases'])
 Platform = Literal['android', 'ios']
+IOS_STORE = 'https://apps.apple.com/app/id6850074875'
 ANDROID_STORE = 'https://play.google.com/store/apps/details?id=com.intprosec.pg_resident'
 
 class MobileRelease(Base):
@@ -42,7 +43,7 @@ def policy(s, platform):
     row = s.get(MobileRelease, platform)
     if row:
         return {k: getattr(row, k) for k in ('platform','latest_build','minimum_build','version','store_url','notes','updated_by','updated_at')}
-    return dict(platform=platform,latest_build=0,minimum_build=0,version='',store_url=ANDROID_STORE if platform=='android' else '',notes='',updated_by='',updated_at='')
+    return dict(platform=platform,latest_build=0,minimum_build=0,version='',store_url=ANDROID_STORE if platform=='android' else IOS_STORE,notes='',updated_by='',updated_at='')
 
 @router.get('/api/v3/mobile-release/{platform}')
 def public_policy(platform:Platform, response:Response, s:Session=Depends(db)):
@@ -56,7 +57,7 @@ def admin_policy(platform:Platform, admin:AdminUser=Depends(_requires_admin),s:S
 
 @router.put('/api/platform/mobile-release/{platform}')
 def save_policy(platform:Platform,data:ReleaseInput,admin:AdminUser=Depends(_requires_admin),s:Session=Depends(db)):
-    url=ANDROID_STORE if platform=='android' else data.store_url.strip()
+    url=ANDROID_STORE if platform=='android' else (data.store_url.strip() or IOS_STORE)
     if platform=='ios' and (url or data.latest_build) and not re.fullmatch(r'https://apps\.apple\.com/(?:[a-z]{2}/)?app/(?:[a-zA-Z0-9-]+/)?id[0-9]+',url):
         raise HTTPException(422,'Use the published Apple App Store app URL (with numeric app ID)')
     values=data.model_dump()|dict(store_url=url,updated_by=admin.email,updated_at=datetime.now(timezone.utc).isoformat())

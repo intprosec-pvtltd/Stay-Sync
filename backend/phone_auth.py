@@ -427,7 +427,10 @@ def forgot_phone(data:PhoneIn,request:Request,s:Session=Depends(db)):
     phone=normalize_phone(data.phone);b=verified_binding(s,phone);u=s.get(User,b.user_id) if b else None
     # Invited users must use their temporary access, not bypass onboarding.
     eligible=active(s,u) and not meta(s,u.tenant_id,'onboarding',u.id).get('must_change')
-    return issue(s,request,phone,'reset',str(u.id) if eligible else '',deliver=bool(eligible))
+    result=issue(s,request,phone,'reset',str(u.id) if eligible else '',deliver=bool(eligible))
+    # Same response for all accounts; no SMS is sent to absent/unverified/ineligible users.
+    result['message']='If your number is eligible, a verification code will be sent. If no code arrives, check your registered mobile number or contact support.'
+    return result
 
 def locked_verified_user(s,phone):
     # Recovery and mobile changes serialize on the same account row. Recheck

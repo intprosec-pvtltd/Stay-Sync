@@ -1,7 +1,13 @@
+import {ResidentWorkspace,DepositWorkspace} from './ResidentWorkspace.jsx';
+import OwnerOverview from './OwnerOverview.jsx';
+import OwnerRegistration from './OwnerRegistration.jsx';
+import {MobileField,PasswordField} from './AuthFields.jsx';
+import './auth-6048.css';
+import {ConfirmDialogHost,confirmAction,promptAction} from './ConfirmDialog.jsx';
 import RentLedger from './RentLedger.jsx';
 import './rent-ledger.css';
 import ResidentRentSettings from './ResidentRentSettings.jsx';
-import React,{useEffect,useRef,useState} from 'react';import{createRoot}from'react-dom/client';import{BarChart3,Download,Eye,EyeOff,Trash2,Upload,LayoutDashboard,Users,Wallet,Megaphone,Wrench,LogOut,ChevronRight,Building2,BedDouble,CalendarDays,ClipboardList,Contact,Link2,HelpCircle,MessageCircle}from'lucide-react';import './style.css';
+import React,{useEffect,useRef,useState} from 'react';import{createRoot}from'react-dom/client';import{BarChart3,Download,Trash2,Upload,LayoutDashboard,Users,Wallet,Megaphone,Wrench,LogOut,ChevronRight,Building2,BedDouble,CalendarDays,ClipboardList,Contact,Link2,HelpCircle,MessageCircle}from'lucide-react';import './style.css';
 import {useBackgroundRefresh} from './useBackgroundRefresh.js';
 import SupportAccess from './SupportAccess.jsx';
 import HelpCenter from './HelpCenter.jsx';
@@ -12,16 +18,19 @@ import PrivateChat from './PrivateChat.jsx';
 import SubscriptionPayments from './SubscriptionPayments.jsx';
 import OwnerReviews,{AppRating} from './OwnerReviews.jsx';
 import './professional-ui.css';
+import './resident-workspace.css';
 const API=(import.meta.env.VITE_API_URL||'http://127.0.0.1:8000').replace(/\/$/, '');
 const currency=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'});
 const amount=value=>value==null?'—':currency.format(Number(value));
 const month=()=>{const date=new Date();return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}`};
 const Attributions=({login=false})=> <div className="attribution"><span>by</span><img src={login?"/branding/intprosec_admin_signin.jpg":"/intprosec.webp"} alt="IntProSec"/></div>;
-function App(){const[token,setToken]=useState(sessionStorage.getItem('pg_token')||'');const[me,setMe]=useState(null);const[error,setError]=useState('');const[tab,setTab]=useState('Overview');const[data,setData]=useState({});const [showPassword,setShowPassword]=useState(false);
+function App(){const[token,setToken]=useState(sessionStorage.getItem('pg_token')||'');const[me,setMe]=useState(null);const[error,setError]=useState('');const[tab,setTab]=useState('Overview');const[data,setData]=useState({});
 const [signingIn,setSigningIn]=useState(false);
+const [actionNotice,setActionNotice]=useState('');
 const [propertySetup,setPropertySetup]=useState({name:'',city:'',address:'',floor_count:''});
 const [chatPeer,setChatPeer]=useState(null);
 const [loginStatus,setLoginStatus]=useState(null),[temporary,setTemporary]=useState(''),[newPassword,setNewPassword]=useState(''),[confirmPassword,setConfirmPassword]=useState('');
+const [register,setRegister]=useState(false);
 const [recover,setRecover]=useState(false),[loginNotice,setLoginNotice]=useState('');
 const refreshSequence=useRef(0), writes=useRef(0);
 const [period,setPeriod]=useState(month);
@@ -40,7 +49,7 @@ async function api(path,opts={}){const res=await fetch(API+'/api'+path,{...opts,
 const renewedAt=useRef(0),renewing=useRef(false);
 useEffect(()=>{if(!token)return;let stopped=false;async function renew(){if(document.visibilityState!=='visible'||renewing.current||Date.now()-renewedAt.current<60000)return;renewing.current=true;renewedAt.current=Date.now();try{const r=await fetch(API+'/api/v3/session/renew',{method:'POST',headers:{Authorization:'Bearer '+token}});if(stopped||sessionStorage.getItem('pg_token')!==token)return;if(r.status===401){sessionStorage.removeItem('pg_token');setToken('');setMe(null);setLoginStatus(null);return;}if(r.ok){const j=await r.json();if(!stopped&&sessionStorage.getItem('pg_token')===token&&j.token){sessionStorage.setItem('pg_token',j.token);setToken(j.token)}}}catch{}finally{renewing.current=false}};const events=['pointerdown','keydown','visibilitychange'];events.forEach(e=>document.addEventListener(e,renew));window.addEventListener('focus',renew);renew();return()=>{stopped=true;events.forEach(e=>document.removeEventListener(e,renew));window.removeEventListener('focus',renew)}},[token]);
 async function login(e){e.preventDefault();setError('');setSigningIn(true);try{const r=await fetch(API+'/api/v3/phone/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:mobile.trim(),password})});const j=await r.json();if(!r.ok)throw Error(j.detail||'Login failed');if(!['owner','manager'].includes(j.user?.role))throw Error('Sign in with an owner or manager account.');
-sessionStorage.setItem('pg_token',j.token);setLoginStatus(null);setToken(j.token);setPassword('');setShowPassword(false);
+sessionStorage.setItem('pg_token',j.token);setLoginStatus(null);setToken(j.token);setPassword('');
 }catch(e){setError(e.message)}finally{setSigningIn(false)}}
 async function refresh({quiet=false,signal}={}){
   if(!token||signal?.aborted||(quiet&&writes.current))return;
@@ -178,11 +187,11 @@ async function deleteResident(resident){
     if(!review.eligible)throw Error('This resident cannot be removed. Contact support if the issue persists.');
     const phone=review.confirmation_phone||'';
     const expected=phone||review.confirmation_name||resident.name;
-    const confirmation=window.prompt(`Remove ${resident.name}? Linked financial history is retained. Enter ${expected} to confirm.`);
-    if(confirmation===null)return;
-    if(confirmation.trim()!==expected.trim())throw Error('Confirmation does not match.');
-    await api(path,{method:'DELETE',body:JSON.stringify(phone?{confirm_phone:confirmation.trim()}:{confirm_resident_name:confirmation.trim()})});
-    await refresh();
+    await confirmAction({title:'Delete resident?',target:resident.name,message:'Resident access will end and their bed will be released. Linked financial and deposit history will be retained. This cannot be undone.',danger:true,expected,label:phone?'Mobile number':'Resident name',onConfirm:async confirmation=>{
+      await api(path,{method:'DELETE',body:JSON.stringify(phone?{confirm_phone:confirmation.trim()}:{confirm_resident_name:confirmation.trim()})});
+      setData(old=>({...old,residents:(old.residents||[]).filter(r=>r.id!==resident.id)}));
+      setActionNotice('Resident removed. Financial history is retained.');try{await refresh()}catch(_){setActionNotice('Resident removed. Refresh to load the latest data.')}
+    }});
   }catch(e){setError(e.message)}finally{writes.current--}
 }
 
@@ -193,33 +202,36 @@ function logout(){
 }
 async function send(path,payload,method='POST'){writes.current++;refreshSequence.current++;setError('');try{await api(path,{method,body:JSON.stringify(payload)});await refresh();return true}catch(e){setError(e.message);return false}finally{writes.current--}}
 const input=(key,placeholder,type='text')=><input type={type} placeholder={placeholder} value={form[key]||''} onChange={e=>setForm({...form,[key]:e.target.value})}/>;
+if(!token&&register)return <div className="loginwrap"><div className="login"><img className="login-logo" src="/branding/stay_sync_logo_original.png" alt="Stay Sync Manage"/><OwnerRegistration base={API} onBack={()=>{setRegister(false);setError('')}} onSuccess={phone=>{setRegister(false);setMobile(phone);setLoginNotice('Account created. Sign in to set up your PG.')}}/><Attributions login/></div></div>;
 if(!token&&recover)return <div className="loginwrap"><div className="login"><img className="login-logo" src="/branding/stay_sync_logo_original.png" alt="Stay Sync Manage"/><PasswordRecovery base={API} onBack={()=>{setRecover(false);setError('')}} onSuccess={()=>{setRecover(false);setError('');setLoginNotice('Password updated. Sign in with your new password.')}}/><Attributions login/></div></div>;
 if(!token)return <div className="loginwrap"><form className="login" onSubmit={login}>
   <img className="login-logo" src="/branding/stay_sync_logo_original.png" alt="Stay Sync Manage"/>
   <h1>Owner and manager sign-in</h1>
-  <label>Mobile number<input type="tel" required autoComplete="username" value={mobile} onChange={e=>setMobile(e.target.value)}/></label>
-  <label>Password<span className="password-field"><input type={showPassword?'text':'password'} required autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/><button type="button" className="password-toggle" aria-label={showPassword?'Hide password':'Show password'} onClick={()=>setShowPassword(!showPassword)}>{showPassword?<EyeOff size={18}/>:<Eye size={18}/>}</button></span></label>
+  <MobileField value={mobile} onChange={setMobile} autoComplete="username" disabled={signingIn}/>
+  <PasswordField label="Password" value={password} onChange={setPassword} autoComplete="current-password" minLength={1} disabled={signingIn}/>
   {error&&<div className="error" role="alert">{error}</div>}
   {loginNotice&&<div className="ops-notice" role="status">{loginNotice}</div>}
-  <button type="button" className="ops-link" disabled={signingIn} onClick={()=>{setRecover(true);setPassword('');setError('');setLoginNotice('')}}>Forgot password?</button>
+  <button type="button" className="auth-link auth-forgot" disabled={signingIn} onClick={()=>{setRecover(true);setPassword('');setError('');setLoginNotice('')}}>Forgot password?</button>
   <button disabled={signingIn}>{signingIn?'Signing in…':'Sign in'}</button>
+  <div className="auth-switch">New to Stay Sync? <button type="button" className="auth-link" disabled={signingIn} onClick={()=>{setRegister(true);setError('');setPassword('')}}>Sign up</button></div>
   <Attributions login/>
 </form></div>;
 if(token&&!loginStatus)return <div className="loginwrap"><div className="login"><h1>Checking account</h1>{error?<p role="alert">{error}</p>:<p>Loading your workspace…</p>}<button type="button" onClick={logout}>Back to sign in</button></div></div>;
 if(token&&loginStatus?.must_change_password)return <div className="loginwrap"><form className="login" onSubmit={async e=>{e.preventDefault();if(signingIn)return;setError('');if(newPassword!==confirmPassword){setError('Passwords do not match.');return;}setSigningIn(true);try{await api('/v3/password',{method:'POST',body:JSON.stringify({current_password:temporary,new_password:newPassword})});logout();setLoginNotice('Password changed. Sign in with your mobile number and new password.')}catch(err){setError(err.message)}finally{setSigningIn(false)}}}><img className="login-logo" src="/branding/stay_sync_logo_original.png" alt="Stay Sync Manage"/><h1>Choose your password</h1><p>Change your temporary password before opening the dashboard.</p><label>Temporary password<input required type="password" autoComplete="current-password" value={temporary} onChange={e=>setTemporary(e.target.value)}/></label><label>New password<input required type="password" autoComplete="new-password" minLength={8} maxLength={128} value={newPassword} onChange={e=>setNewPassword(e.target.value)}/></label><label>Confirm new password<input required type="password" autoComplete="new-password" minLength={8} maxLength={128} value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)}/></label>{error&&<div className="error" role="alert">{error}</div>}<button disabled={signingIn}>Change password</button><button type="button" className="ops-link" onClick={logout}>Back to sign in</button><Attributions login/></form></div>;
 if(token&&loginStatus?.property_setup_pending)return <div className="loginwrap"><form className="login" onSubmit={async e=>{e.preventDefault();if(signingIn)return;setSigningIn(true);setError('');try{await api('/v3/property-onboarding',{method:'PUT',body:JSON.stringify({...propertySetup,floor_count:Number(propertySetup.floor_count)})});await refresh()}catch(err){setError(err.message)}finally{setSigningIn(false)}}}><img className="login-logo" src="/branding/stay_sync_logo_original.png" alt="Stay Sync Manage"/><h1>Set up your PG</h1>{[['name','Property name',2],['city','City',2],['address','Full address',5]].map(([key,label,min])=><label key={key}>{label}<input required minLength={min} value={propertySetup[key]} onChange={e=>setPropertySetup(p=>({...p,[key]:e.target.value}))}/></label>)}<label>Floors above ground<input type="number" min="0" max="100" required value={propertySetup.floor_count} onChange={e=>setPropertySetup(p=>({...p,floor_count:e.target.value}))}/></label>{error&&<div role="alert" className="error">{error}</div>}<button disabled={signingIn}>Save and continue</button><button type="button" onClick={logout}>Sign out</button></form></div>;
-const nav=[['Workspace',[['Overview',LayoutDashboard],['Properties',Building2],['Rooms & Beds',BedDouble],['Residents',Users],...(me?.role==='owner'?[['Private messages',MessageCircle]]:[]),['Reviews',ClipboardList]]],...(me?.role==='owner'?[['Short Stay',[['Short Stay',CalendarDays],['Bookings',ClipboardList],['Guests',Contact],['Explore Integration',Link2]]]]:[]),['Operations',[['Announcements',Megaphone],['Complaints',Wrench],['Rent & Dues',Wallet],['Expense Analysis',BarChart3]]],['Account',[['Help & support',HelpCircle],...(me?.role==='owner'?[['Subscription',Wallet],['Rate app',BarChart3]]:[])]]];
+const nav=[['Workspace',[['Overview',LayoutDashboard],['Properties',Building2],['Rooms & Beds',BedDouble],['Residents',Users],['Security deposits',Wallet],...(me?.role==='owner'?[['Private messages',MessageCircle]]:[]),['Reviews',ClipboardList]]],...(me?.role==='owner'?[['Short Stay',[['Short Stay',CalendarDays],['Bookings',ClipboardList],['Guests',Contact],['Explore Integration',Link2]]]]:[]),['Operations',[['Announcements',Megaphone],['Complaints',Wrench],['Rent & Dues',Wallet],['Expense Analysis',BarChart3]]],['Account',[['Help & support',HelpCircle],...(me?.role==='owner'?[['Subscription',Wallet],['Rate app',BarChart3]]:[])]]];
 const exportAllowed=data.policy?.features?.some(feature=>feature.key==='expense_csv'&&feature.allowed);
 
 return <div className="layout professional-owner"><aside className="owner-sidebar">
-  <button className="brand" onClick={()=>setTab('Overview')} aria-label="Stay Sync Manage overview"><img src="/branding/stay_sync_manage_sidebar_purple.png" alt="Stay Sync Manage"/></button>
+  <button className="brand" onClick={()=>setTab('Overview')} aria-label="Stay Sync Manage overview"><img src="/branding/stay_sync_logo_dark.png" alt="Stay Sync Manage"/></button>
   <nav aria-label="Owner dashboard">{nav.map(([group,items])=><React.Fragment key={group}><div className="ops-group">{group.toUpperCase()}</div>{items.map(([name,Icon])=><button className={tab===name?'active':''} aria-current={tab===name?'page':undefined} onClick={()=>setTab(name)} key={name}><Icon size={18}/>{name}</button>)}</React.Fragment>)}</nav>
   <div className="asideFoot"><button type="button" className={`account owner-profile-link ${tab==='Settings'?'selected':''}`} onClick={()=>setTab('Settings')} aria-label="Open account settings" aria-current={tab==='Settings'?'page':undefined} title="Account settings"><span className="owner-avatar" aria-hidden="true">{(me?.name||'P')[0].toUpperCase()}</span><div><strong>{me?.name||'PG team'}</strong><small>{me?.tenant?.name}</small></div><ChevronRight size={15} aria-hidden="true"/></button><button type="button" className="owner-signout" onClick={logout} aria-label="Sign out" title="Sign out"><LogOut size={19} aria-hidden="true"/></button></div>
   <Attributions/>
 </aside><main>{tab!=='Subscription'&&<header><div><small>{me?.tenant?.name||'Owner dashboard'}</small><h1>{tab}</h1></div></header>}
 {error&&<div className="error" role="alert">{error}</div>}
+{actionNotice&&<div className="ops-notice" role="status">{actionNotice}<button type="button" className="secondary" onClick={()=>setActionNotice('')}>Dismiss</button></div>}
 {['Properties','Rooms & Beds','Short Stay','Bookings','Guests','Explore Integration'].includes(tab)&&<OwnerOperations key={tab} tab={tab} api={api} base={API} token={token} me={me} setTab={setTab}/>}
-{tab==='Overview'&&<><div className="stats">{[['Residents',data.summary?.residents,Users],['Rent billed',data.summary?amount(data.summary.billed):'—',ClipboardList],['Collected',data.summary?amount(data.summary.collected):'—',Wallet],['Outstanding',data.summary?amount(data.summary.outstanding):'—',BarChart3],['Open tickets',data.summary?.open_tickets,Wrench]].map(([a,b,Icon])=><div className="stat" key={a}><div className="ui-stat-heading"><span>{a}</span><span className="ui-iconwell"><Icon size={19} aria-hidden="true"/></span></div><strong>{b??'—'}</strong></div>)}</div><section className="ui-action-center"><h2>Pending tasks</h2><div className="ui-task-grid"><div><span>Payments to verify</span><strong>{data.payments?data.payments.filter(x=>x.status==='pending').length:'—'}</strong></div><div><span>Open complaints</span><strong>{data.tickets?data.tickets.filter(x=>x.status!=='resolved').length:'—'}</strong></div></div><div className="actions"><button onClick={()=>setTab('Rent & Dues')}>Review payments</button><button className="secondary" onClick={()=>setTab('Complaints')}>View complaints</button></div></section></>}
+{tab==='Overview'&&<OwnerOverview api={api} token={token} me={me} setTab={setTab}/>}
 {tab==='Private messages'&&me?.role==='owner'&&<PrivateChat key={me.id} api={api} userId={me.id} initialPeerId={chatPeer}/>}
 {tab==='Residents'&&rentResident&&
       <ResidentRentSettings
@@ -229,7 +241,9 @@ return <div className="layout professional-owner"><aside className="owner-sideba
         onSaved={refresh}
       />
     }
-    {tab==='Residents'&&<section><h2>Residents</h2><table><thead><tr><th>Name</th><th>Room</th><th>Mobile</th>{me?.role==='owner'&&<th>Action</th>}</tr></thead><tbody>{data.residents?.map(r=><tr key={r.id}><td>{r.name}</td><td>{r.room}</td><td>{r.login_phone||r.phone||"—"}</td>{me?.role==='owner'&&<td><button type="button" className="secondary" onClick={()=>{setChatPeer(r.id);setTab('Private messages')}}>Message</button> <button type="button" className="secondary"
+    {tab==='Security deposits'&&<DepositWorkspace api={api} token={token} owner={me?.role==='owner'}/>}
+{tab==='Residents'&&me?.role==='owner'&&<ResidentWorkspace api={api} base={API} token={token} onSaved={refresh}/>}
+{tab==='Residents'&&<section><h2>Residents</h2><table><thead><tr><th>Name</th><th>Room</th><th>Mobile</th>{me?.role==='owner'&&<th>Action</th>}</tr></thead><tbody>{data.residents?.map(r=><tr key={r.id}><td>{r.name}</td><td>{r.room}</td><td>{r.login_phone||r.phone||"—"}</td>{me?.role==='owner'&&<td><button type="button" className="secondary" onClick={()=>{setChatPeer(r.id);setTab('Private messages')}}>Message</button> <button type="button" className="secondary"
       onClick={()=>setRentResident(r)}>Rent settings</button> <button type="button" className="secondary resident-delete" onClick={()=>deleteResident(r)}><Trash2 size={15}/> Delete permanently</button></td>}</tr>)}</tbody></table></section>}
 {tab==='Announcements'&&<div className="two"><section><h2>Publish Announcement</h2>{input('title','Announcement title')}<textarea placeholder="Notice details" value={form.body} onChange={e=>setForm({...form,body:e.target.value})}/><select value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>{['general','water','electricity','wifi','maintenance','emergency'].map(c=><option key={c}>{c}</option>)}</select><button onClick={()=>send('/notices',{title:form.title,body:form.body,category:form.category})}>Publish to residents</button></section><section><h2>Published Notices</h2>{data.notices?.map(n=><article key={n.id}><b>{n.title}</b><small>{n.category} • {n.status}</small><p>{n.body}</p></article>)}</section></div>}
 {tab==='Complaints'&&<section><h2>Maintenance Tickets</h2><table><thead><tr><th>Ticket</th><th>Resident / room</th><th>Issue</th><th>Status</th><th>Action</th></tr></thead><tbody>{data.tickets?.map(t=><tr key={t.id}><td>#{t.id}</td><td><b>{t.resident_name||"Resident unavailable"}</b><br/>{t.resident_room?"Room "+t.resident_room:"Room unavailable"}{t.resident_bed?" · Bed "+t.resident_bed:""}<br/><small>{t.resident_property_name}</small></td><td><b>{t.category}</b><br/>{t.description}</td><td>{t.status}</td><td><select value={t.status} onChange={e=>send('/tickets/'+t.id,{status:e.target.value},'PATCH')}>{['submitted','assigned','in_progress','resolved','reopened'].map(s=><option key={s}>{s}</option>)}</select></td></tr>)}</tbody></table></section>}
@@ -286,4 +300,4 @@ return <div className="layout professional-owner"><aside className="owner-sideba
 
 </>}
 </main></div>}
-createRoot(document.getElementById('root')).render(<App/>);
+createRoot(document.getElementById('root')).render(<><App/><ConfirmDialogHost/></>);

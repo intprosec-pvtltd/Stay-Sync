@@ -111,6 +111,14 @@ import QuickLook
       } else { result(FlutterMethodNotImplemented) }
     }
 
+    let explore = FlutterMethodChannel(name: "staysync/explore", binaryMessenger: messenger)
+    explore.setMethodCallHandler { call, result in
+      guard call.method == "open" else { result(FlutterMethodNotImplemented); return }
+      guard let url = URL(string: "https://staysyncexplore.com/") else { result(FlutterError(code: "INVALID_URL", message: "Explore URL unavailable", details: nil)); return }
+      UIApplication.shared.open(url, options: [:]) { opened in
+        if opened { result(nil) } else { result(FlutterError(code: "UNAVAILABLE", message: "Cannot open Stay Sync Explore", details: nil)) }
+      }
+    }
     let notifications = FlutterMethodChannel(
       name: "staysync/notifications", binaryMessenger: messenger)
     notifications.setMethodCallHandler { call, result in

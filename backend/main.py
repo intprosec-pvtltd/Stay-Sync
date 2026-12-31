@@ -174,7 +174,7 @@ def invoice_out(i):
         rent_status=invoice_rent_status(i)
     )
 @app.get('/api/health')
-def health():return {'status':'ok','version':'0.1.0','release_build':6045,'festival_backport':6047}
+def health():return {'status':'ok','version':'0.1.0','release_build':6050,'festival_backport':6047}
 @app.post('/api/login')
 def login(data:Credentials,session:Session=Depends(db)):
  from phone_auth import strict_phone_login
@@ -475,7 +475,29 @@ async def stop_copilot_history_cleanup():
         except asyncio.CancelledError:
             pass
 
-# Festival-only backport 6047 onto production 6045.
+# Release 6046 additive APIs (all existing tables remain unchanged).
+from resident_deposits import router as resident_deposit_router
+from resident_bulk import router as resident_bulk_router
+from resident_invitation_sms import start_worker as start_invitation_worker
+app.include_router(resident_deposit_router)
+app.include_router(resident_bulk_router)
+
+@app.on_event('startup')
+def start_resident_invitation_worker():
+    start_invitation_worker()
+
+from owner_dashboard import router as owner_dashboard_router
+from owner_meal_reminders import start_worker as start_meal_reminder_worker
+app.include_router(owner_dashboard_router)
+
+@app.on_event('startup')
+def start_owner_meal_reminders():
+    start_meal_reminder_worker()
+
+from admin_accommodation import router as admin_accommodation_router
+app.include_router(admin_accommodation_router)
+
+# Festival-only release 6047: additive calendar and guarded scheduler.
 from festival_greetings import router as festival_router, start_worker as start_festival_worker
 app.include_router(festival_router)
 Base.metadata.create_all(engine)

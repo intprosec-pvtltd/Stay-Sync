@@ -56,7 +56,7 @@ def test_billable_people_and_gst_with_historical_invoices(tmp_path):
     store.save_profile('1',profile())
     q=store.quote('1',1,1)
     assert (q['billable_users'],q['subtotal_cents'],q['gst_cents'],q['amount_cents'])==(2,7800,1404,9204)
-    assert store.quote('1',501,2,months=3)['amount_cents']==503*3422*3
+    assert store.quote('1',501,2,months=3)['amount_cents']==(501*2300+2*2900)*3*118//100
     i=store.issue_invoice('1','2026-11',20,1,owners=1,expected_amount_cents=9204)
     assert i['owners']==1 and i['billable_users']==2
     assert store.issue_invoice('1','2026-11',99,99,owners=9)['amount_cents']==9204

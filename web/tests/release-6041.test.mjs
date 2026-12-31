@@ -17,5 +17,5 @@ test('resident directory uses mobile rather than internal email for confirmation
 });
 test('administrator requires explicit whole organization confirmation',()=>{
  const s=readFileSync(new URL('../../platform-admin/src/main.jsx',import.meta.url),'utf8');
- for(const term of ['requires_organization_confirmation','confirm_organization:entire','confirmation_phone','ALL linked operational data'])assert.ok(s.includes(term));
+ for(const term of ['requires_organization_confirmation','confirm_organization:entire','confirmation_phone','linked operational data'])assert.ok(s.includes(term));
 });

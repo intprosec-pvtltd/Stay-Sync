@@ -1,7 +1,7 @@
 name: pg_resident
 publish_to: none
 description: COME.in owner, resident and maintenance mobile application
-version: 1.0.21+6045
+version: 1.0.25+6050
 environment:
   sdk: '>=3.8.0 <4.0.0'
 dependencies:
@@ -36,6 +36,7 @@ flutter:
     - assets/branding/stay_sync_icon_clean.png
     - assets/branding/stay_sync_icon_square.png
     - assets/branding/mobile_login_background.webp
+    - assets/branding/explore_promotion_6049.webp
     - assets/auth/login_background.webp
     - assets/auth/signup_background.webp
     - assets/onboarding/illustration_1.webp

@@ -121,18 +121,30 @@ dynamic>> scopedInvoices(AppController app){
         propertySelector(context),
         periodSelector(context)
       ],
-      HeroCard(label:app.owner?'Outstanding this month':'Your rent balance',
+      if(app.owner)HeroCard(label:'Outstanding this month',
       value:inr(all.fold<double>(0,
       (s,
       i)=>s+amount(i[
         'outstanding'
       ]))),
-      detail:app.owner?'${all.length} invoices · ${app.period}':'Pay directly to your PG owner.'),
-      if(!app.owner)Surface(child:ListTile(
-        title:const Text('Agreed monthly rent'),
-        subtitle:const Text('Your monthly rent'),
-        trailing:Text(inr((app.data['accommodation'] as Map?)?['monthly_rent']??'0'),
-          style:const TextStyle(fontWeight:FontWeight.w700)))),
+      detail:'${all.length} invoices · ${app.period}'),
+      if(!app.owner)...[
+        Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Row(children:[Icon(Icons.account_balance_wallet_outlined,color:Theme.of(context).colorScheme.primary),const SizedBox(width:8),const Expanded(child:Text('Your rent balance',style:TextStyle(fontWeight:FontWeight.w700)))]),
+          const SizedBox(height:8),
+          Text(inr(all.fold<double>(0,(s,i)=>s+amount(i['outstanding']))),style:Theme.of(context).textTheme.displaySmall?.copyWith(fontWeight:FontWeight.w800)),
+          const SizedBox(height:5),
+          Text(all.isEmpty?'No invoices generated yet.':all.every((i)=>amount(i['outstanding'])<=0)?'All issued invoices paid.':'Pay directly to your PG owner.'),
+          const Divider(height:26),
+          Text('Agreed monthly rent',style:Theme.of(context).textTheme.labelLarge),
+          const SizedBox(height:4),
+          Text(inr((app.data['accommodation'] as Map?)?['monthly_rent']??0),style:Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w800)),
+          if((app.data['accommodation'] as Map?)?['rent_due_day']!=null)Text('Due day: ${(app.data['accommodation'] as Map)['rent_due_day']}'),
+          const SizedBox(height:12),
+          Text('Total verified payments: ${inr(all.fold<double>(0,(s,i)=>s+amount(i['paid'])))}'),
+        ])),
+        const SectionTitle('Invoices'),
+      ],
       CompactFilter<String>(value:filter,options:const ['All','Paid','Pending','Verification pending','Partial','Overdue'],label:'Invoice status',labelFor:(s)=>tr(context,s),onChanged:(s)=>setState(()=>filter=s)),
       const SizedBox(height:15),
       for(final i in inv) Builder(builder:(context){

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pg_resident/app/controller.dart';
 import 'package:pg_resident/core/design.dart';
+import 'package:pg_resident/core/navigation_card.dart';
 import 'package:pg_resident/features/dashboard/dashboard.dart';
 import 'package:pg_resident/features/finance/finance.dart';
 import 'package:pg_resident/features/management/entity_form.dart';
@@ -21,8 +22,8 @@ void main(){
     final app=fixtures.controller('resident');addTearDown(app.dispose);
     await tester.pumpWidget(wrap(app,const FeatureMenu()));
     expect(find.text('My PG Life'),findsOneWidget);
-    expect(find.widgetWithText(Surface, 'My rent & receipts'), findsOneWidget);
-    expect(find.widgetWithText(Surface, 'My accommodation'), findsOneWidget);
+    expect(find.widgetWithText(NavigationCard, 'My rent & receipts'), findsOneWidget);
+    expect(find.widgetWithText(NavigationCard, 'My accommodation'), findsOneWidget);
     final rent = tester.getTopLeft(find.text('My rent & receipts'));
     final accommodation = tester.getTopLeft(find.text('My accommodation'));
     expect(accommodation.dx, greaterThan(rent.dx));

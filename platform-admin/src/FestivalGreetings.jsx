@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {BellRing,CalendarDays,Plus,Save,ShieldCheck} from 'lucide-react';
-import {confirmAction,ConfirmDialogHost} from './FestivalConfirmDialog.jsx';
+import {confirmAction} from './ConfirmDialog.jsx';
 import './festival-greetings.css';
 
 const empty=(year)=>({key:'',day:year+'-01-01',local_time:'08:00',title:'',messages:Array(5).fill(''),enabled:false,confirmed:false});
@@ -31,7 +31,7 @@ export default function FestivalGreetings({request}){
       setDraft(null);await load();setNotice('Festival saved.');
     }catch(e){setError(e.message)}finally{setBusy(false)}
   }
-  return <div className="festival-workspace"><ConfirmDialogHost/>
+  return <div className="festival-workspace">
     {error&&<div role="alert" className="festival-error">{error} <button type="button" className="bare" onClick={()=>{setError('');load().catch(e=>setError(e.message))}}>Reload</button></div>}
     {notice&&<p role="status" className="festival-notice">{notice}</p>}
     {!data?<section className="panel">Loading festival calendar…</section>:<>

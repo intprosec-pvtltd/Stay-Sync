@@ -70,7 +70,7 @@ void main(){
     await tester.tap(find.byTooltip('Close guide'));await tester.pumpAndSettle();
     expect(panel,findsNothing);
   });
-  testWidgets('Stay Sync AI is a floating bot button on home',(tester)async{
+  testWidgets('SyncMate is a floating bot button on home',(tester)async{
     tester.view.devicePixelRatio=1;
     tester.view.physicalSize=const Size(360,720);
     addTearDown(tester.view.resetPhysicalSize);
@@ -78,14 +78,14 @@ void main(){
     final app=fixtures.controller('owner');addTearDown(app.dispose);
     await tester.pumpWidget(AppScope(controller:app,child:const MaterialApp(home:Dashboard())));
     await tester.pump();
-    final bot=find.byTooltip('Stay Sync AI');
+    final bot=find.byTooltip('SyncMate');
     expect(bot,findsOneWidget);
     expect(find.byType(FloatingActionButton),findsOneWidget);
     expect(find.text('AI Copilot'),findsNothing);
     expect(tester.getCenter(bot).dx,greaterThan(180));
     expect(tester.getCenter(bot).dy,greaterThan(500));
     await tester.tap(bot);await tester.pumpAndSettle();
-    expect(find.text('Stay Sync AI'),findsOneWidget);
+    expect(find.text('SyncMate'),findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
   testWidgets('Copilot retrieves instructions and displays allowed navigation',(tester)async{

@@ -16,6 +16,7 @@ import '../features/management/management.dart';
 import '../features/management/entity_form.dart';
 import '../features/finance/finance.dart';
 import '../features/operations/operations.dart';
+import '../features/operations/festival_greeting.dart';
 import '../features/community/chat.dart';
 import '../features/community/private_chat.dart';
 import '../features/community/meal_polls.dart';
@@ -173,12 +174,27 @@ args:{
 /// trusting destinations embedded in a push or routing everything to a list.
 Future<void> openNotification(BuildContext context,int alertId) async {
   final app=AppScope.read(context);
-  final accountId=app.profile['id'];
+  final accountId=app.profile['id'], generation=app.sessionGeneration;
+  bool active()=>app.signedIn&&app.profile['id']==accountId&&app.sessionGeneration==generation;
   try {
     final target=await app.api.request('/v3/notifications/$alertId/target') as Map;
-    if(!context.mounted||!app.signedIn||app.profile['id']!=accountId)return;
+    if(!context.mounted||!active())return;
+    if(target['kind']=='festival_greeting') {
+      // The server resolves the actual, user-specific greeting (including
+      // old announcements-backed greetings). Never trust raw FCM text.
+      await app.api.request('/v3/read/alert/$alertId',method:'POST');
+      if(!context.mounted||!active())return;
+      try{await app.refreshNotifications();}catch(_){}
+      if(!context.mounted||!active())return;
+      await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>FestivalGreetingPage(
+        title:'${target['title']??'Festival wishes'}',
+        message:'${target['body']??''}',
+        createdAt:'${target['created_at']??''}',
+      )));
+      return;
+    }
     await app.refresh();
-    if(!context.mounted||!app.signedIn||app.profile['id']!=accountId)return;
+    if(!context.mounted||!active())return;
     final raw=target['entity_id'];
     final id=int.tryParse('${raw??''}');
     final propertyId=int.tryParse('${target['property_id']??''}');
@@ -209,7 +225,7 @@ Future<void> openNotification(BuildContext context,int alertId) async {
     }
     await app.api.request('/v3/read/alert/$alertId',method:'POST');
     try{await app.refreshNotifications();}catch(_){/* Opening the record still works if inbox refresh fails. */}
-    if(!context.mounted||!app.signedIn||app.profile['id']!=accountId)return;
+    if(!context.mounted||!active())return;
     await openPage(context,route,id:id,args:{
       if(propertyId!=null)'property_id':propertyId,
       if(raw!=null)'target_id':'$raw',

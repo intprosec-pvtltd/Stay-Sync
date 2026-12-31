@@ -13,7 +13,7 @@ router = APIRouter(tags=['Account erasure'])
 _SAFE_ROWS = {'platform_user_access', 'platform_resident_assignments',
               'platform_billing_exclusions', 'staysync_push_devices', 'staysync_verified_phones', 'staysync_phone_reset_grants', 'staysync_copilot_threads'}
 # These documents store account-local preferences/metadata, not content history.
-_SAFE_DOCUMENT_KINDS = {'profile', 'onboarding', 'resident_meta', 'security', 'staff_meta', 'app_feedback', 'legal_acceptance', 'home_tour'}
+_SAFE_DOCUMENT_KINDS = {'profile', 'onboarding', 'resident_meta', 'security', 'staff_meta', 'app_feedback', 'legal_acceptance', 'home_tour', 'resident_invitation'}
 
 class EraseConfirm(BaseModel):
     confirm_email: str = ""
@@ -48,6 +48,10 @@ def review(session: Session, target: User):
                         technical.append((table, column))
                     else:
                         blockers[table.name] = blockers.get(table.name, 0) + count
+    # Deposit records are financial history even without a physical SQL FK.
+    from resident_deposits import has_deposit
+    if target.role=='resident' and has_deposit(session,target):
+        blockers['resident_deposit_history']=1
     # Document JSON records have no formal foreign key: audit their known user keys.
     # Restrict key matching to user-owned kinds; generic document IDs (rooms, alerts)
     # can numerically collide with a user's ID.
@@ -274,6 +278,10 @@ def remove_linked_resident(session, user, confirm_email, allow_owner=False):
             Document.kind=='ticket_meta',Document.key.in_(ticket_ids))):
             document.payload={k:v for k,v in document.payload.items() if k not in ('reported_room','reported_bed')}
 
+    # Invalidate any pending invitation; never send credentials for removed accounts.
+    from v3_api import doc
+    invitation=doc(session,user.tenant_id,'resident_invitation',user.id)
+    if invitation: invitation.payload={**invitation.payload,'status':'cancelled'}
     # Retain the user ID for existing financial and audit references.
     from uuid import uuid4
 

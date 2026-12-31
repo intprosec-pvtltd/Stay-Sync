@@ -1,0 +1,130 @@
+{
+  "release": 6047,
+  "base_release": 6046,
+  "mobile_version": "1.0.22+6046",
+  "base_commit": "87d0d4bb9b78300181dfee4d7c6b3e486c30a972",
+  "scope": "festival-only",
+  "files": [
+    {
+      "path": "FESTIVAL_6047_QA.md",
+      "text": true,
+      "base_sha256": null,
+      "base_normalized_sha256": null,
+      "incoming_sha256": "ae6a5121d3c92c3b9008d8be89b42c9127d0d79f7539a8efb4ccb086427bfebf",
+      "incoming_normalized_sha256": "ae6a5121d3c92c3b9008d8be89b42c9127d0d79f7539a8efb4ccb086427bfebf"
+    },
+    {
+      "path": "FESTIVAL_6047_RELEASE.md",
+      "text": true,
+      "base_sha256": null,
+      "base_normalized_sha256": null,
+      "incoming_sha256": "26057e9ff1cf67f478d762f03b3f53fd7aefe86f44c0b98bc2685da2a9860206",
+      "incoming_normalized_sha256": "26057e9ff1cf67f478d762f03b3f53fd7aefe86f44c0b98bc2685da2a9860206"
+    },
+    {
+      "path": "backend/.env.example",
+      "text": true,
+      "base_sha256": "55d560cfc2a4f837418107aee7d0fdb3ed3416d7c520df80be481aa088f74e00",
+      "base_normalized_sha256": "c503b1de08830484d345c8203b4f230c78be8f163ba0fd3237deaf2f5fbc08ac",
+      "incoming_sha256": "a2070cd796f411a0dd27fe407d99f32be75b5c6acc8cf17cd8f11c8a234aef1c",
+      "incoming_normalized_sha256": "a6798628e9b2b5d08b417ba97e9c0dcce793f92fa19ace30a7dcd1648bbd4235"
+    },
+    {
+      "path": "backend/account_deletion.py",
+      "text": true,
+      "base_sha256": "95267f9ada875158f237f8d5a16b0bb782b5ea6b82b52c082d4bf02d4681cdae",
+      "base_normalized_sha256": "d356d450a23c60cf699fb3d61db9f0375a99509d88ef42d2d2d0ed9cd5928388",
+      "incoming_sha256": "03bfd8b67d4b05f229bc466eae5dc893456914b284a2099d84f0353d79d2c816",
+      "incoming_normalized_sha256": "d414ddd2d3a64c861ebd02803c3c83e1fcb536565c4c2a41be9f882fed19d32e"
+    },
+    {
+      "path": "backend/festival_calendar.py",
+      "text": true,
+      "base_sha256": null,
+      "base_normalized_sha256": null,
+      "incoming_sha256": "0599fc2145c810ced74d391ce3c2e3d9b137b681b293f14ca70a8d956b0ffbd1",
+      "incoming_normalized_sha256": "0599fc2145c810ced74d391ce3c2e3d9b137b681b293f14ca70a8d956b0ffbd1"
+    },
+    {
+      "path": "backend/festival_greetings.py",
+      "text": true,
+      "base_sha256": null,
+      "base_normalized_sha256": null,
+      "incoming_sha256": "cceb000301033ed5ef47179a086540e62cfccb7d07febc3df53a93c629cb3e69",
+      "incoming_normalized_sha256": "cceb000301033ed5ef47179a086540e62cfccb7d07febc3df53a93c629cb3e69"
+    },
+    {
+      "path": "backend/main.py",
+      "text": true,
+      "base_sha256": "dab912d10535e2ca04dcd365d9baea6a678a7c0d53e0b509bed8ca9150391fc3",
+      "base_normalized_sha256": "764e8b8e1ae3719fa45cbfe2f5aee1ed4ca7ddc9fb7383ae20c50d2fb1d6bd52",
+      "incoming_sha256": "a4707038672fd537ee89215e1b33a153e48cab993e6d77a4de8d1cea144cf8dc",
+      "incoming_normalized_sha256": "9c29feca67054382bc0f071027e342e9702a30d2124356c21e14bf72844661f5"
+    },
+    {
+      "path": "backend/push_notifications.py",
+      "text": true,
+      "base_sha256": "592f91fa65db356a2cf4113fc9e271020f5ec4ab36266cbf29e6294bf47af2af",
+      "base_normalized_sha256": "a5d91842b10f23f30402b00ef8d618e3ac214ad5e11ec027f6564c71da318de9",
+      "incoming_sha256": "8463b75575a3c87e92afb4a1495071c56853c297db1d59585ad980b4c0699d66",
+      "incoming_normalized_sha256": "8633cea427e986def5be65eb619568393d8defcd05105686b2fef400cc20c851"
+    },
+    {
+      "path": "backend/tests/test_festival_greetings.py",
+      "text": true,
+      "base_sha256": null,
+      "base_normalized_sha256": null,
+      "incoming_sha256": "f7db637a8bc7571c9dc9695b321397bd0c3cb39c36cd320cdb2d83645a579929",
+      "incoming_normalized_sha256": "f7db637a8bc7571c9dc9695b321397bd0c3cb39c36cd320cdb2d83645a579929"
+    },
+    {
+      "path": "platform-admin/src/FestivalGreetings.jsx",
+      "text": true,
+      "base_sha256": null,
+      "base_normalized_sha256": null,
+      "incoming_sha256": "bf38e70b8ac1087a42d982c91afa96e40a8b3dc5aae2d912d15419fa841cc839",
+      "incoming_normalized_sha256": "bf38e70b8ac1087a42d982c91afa96e40a8b3dc5aae2d912d15419fa841cc839"
+    },
+    {
+      "path": "platform-admin/src/festival-greetings.css",
+      "text": true,
+      "base_sha256": null,
+      "base_normalized_sha256": null,
+      "incoming_sha256": "e2ec2494dc6e49d2f40516d15803b5eee197b5b6d9e0e01fa75327e404b5c0f7",
+      "incoming_normalized_sha256": "e2ec2494dc6e49d2f40516d15803b5eee197b5b6d9e0e01fa75327e404b5c0f7"
+    },
+    {
+      "path": "platform-admin/src/main.jsx",
+      "text": true,
+      "base_sha256": "1a53b8a01a317557f63077982fb3fef44561fd29d35a3a83e7953fcad8ab23f6",
+      "base_normalized_sha256": "c8d30c8a323bab8e889f2492733d0de17ae968f81c81f2e6c335d749a6ac9795",
+      "incoming_sha256": "6a3b6607c153846755dc7ebac0d1eb03a77f3ba064acd1020b1d25c6e737dfb3",
+      "incoming_normalized_sha256": "e5d915c8577bd1f1551e19b8218369ff6fb185fc795878b6694d446fc17e9dd1"
+    },
+    {
+      "path": "scripts/merge_festival_6047.ps1",
+      "text": true,
+      "base_sha256": null,
+      "base_normalized_sha256": null,
+      "incoming_sha256": "ac029b64d55fcaecc2c1c813402487cf7643c1ad39508af4ecce4c84d22d430d",
+      "incoming_normalized_sha256": "ac029b64d55fcaecc2c1c813402487cf7643c1ad39508af4ecce4c84d22d430d"
+    }
+  ],
+  "updated_files": [
+    "FESTIVAL_6047_QA.md",
+    "FESTIVAL_6047_RELEASE.md",
+    "backend/.env.example",
+    "backend/account_deletion.py",
+    "backend/festival_calendar.py",
+    "backend/festival_greetings.py",
+    "backend/main.py",
+    "backend/push_notifications.py",
+    "backend/tests/test_festival_greetings.py",
+    "platform-admin/src/FestivalGreetings.jsx",
+    "platform-admin/src/festival-greetings.css",
+    "platform-admin/src/main.jsx",
+    "scripts/merge_festival_6047.ps1"
+  ],
+  "baseline_file_count": 567,
+  "full_source_file_count": 576
+}

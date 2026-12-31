@@ -126,6 +126,15 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "staysync/explore").setMethodCallHandler { call, result ->
+            if (call.method != "open") { result.notImplemented(); return@setMethodCallHandler }
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://staysyncexplore.com/")))
+                result.success(null)
+            } catch (_: Exception) {
+                result.error("unavailable", "Cannot open Stay Sync Explore", null)
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "staysync/upi").setMethodCallHandler { call, result ->
             if (call.method != "open") { result.notImplemented(); return@setMethodCallHandler }
             val uri = Uri.parse(call.argument<String>("uri") ?: "")
@@ -173,7 +182,12 @@ class MainActivity : FlutterActivity() {
                     @Suppress("DEPRECATION")
                     android.app.Notification.Builder(this)
                 }
-                builder.setSmallIcon(R.mipmap.ic_launcher)
+                builder.setSmallIcon(R.drawable.ic_staysync_notification)
+                    .setLargeIcon(android.graphics.BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher))
+                    .setColor(0xFF762DA3.toInt())
+                    .setStyle(android.app.Notification.BigTextStyle().bigText(body))
+                    .setShowWhen(true)
+                    .setWhen(System.currentTimeMillis())
                     .setContentTitle(title.take(100))
                     .setContentText(body.take(150))
                     .setAutoCancel(true)

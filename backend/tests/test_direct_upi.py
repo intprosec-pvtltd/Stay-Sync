@@ -16,8 +16,8 @@ def profile(state='29'):
     return d.profile_values(d.BillingProfile(name='QA Buyer',address='QA test address',state=state,gstin=gstin(state)))
 
 def test_slab_boundaries():
-    assert [d.resident_rate(x) for x in [0,1,30,31,60,61,120,121,250,251]]==[0,4900,4900,2900,2900,2600,2600,2300,2300,None]
-    assert d.resident_rate(501,custom=1700)==1700
+    assert [d.resident_rate(x) for x in [0,1,30,31,60,61,120,121,250,251]]==[0,4900,4900,2900,2900,2600,2600,2300,2300,2300]
+    assert d.resident_rate(501,custom=1700)==2300
 
 def test_intra_inter_and_listing():
     a=d.tax_breakdown(45*2900,config(),profile());assert (a['cgst_cents'],a['sgst_cents'],a['igst_cents'],a['amount_cents'])==(11745,11745,0,153990)

@@ -87,7 +87,7 @@ void main(){
     expect(property,findsOneWidget);
     expect(find.widgetWithText(TextFormField,'Resident email'),findsNothing);
     expect(find.widgetWithText(TextFormField,'Rent start date'),findsNothing);
-    expect(find.text('Monthly rent date'),findsOneWidget);
+    expect(find.text('Monthly rent date · Day 1'),findsOneWidget);
     await tester.ensureVisible(property);
     await tester.tap(property);
     await tester.pumpAndSettle();

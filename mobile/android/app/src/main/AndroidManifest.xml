@@ -19,6 +19,8 @@
     <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
     <meta-data android:name="flutterEmbedding" android:value="2" />
+    <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_staysync_notification" />
+    <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/staysync_notification_color" />
     <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id"
         android:value="staysync_alerts_v2" />
   </application>

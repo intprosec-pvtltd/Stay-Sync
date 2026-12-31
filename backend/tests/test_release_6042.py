@@ -11,7 +11,7 @@ from staysync_subscriptions import BillingStore,calculate_invoice,resident_volum
 from test_direct_upi import config,profile
 from v3_api import ComplaintInput,upload,download,create_entity,meta
 
-@pytest.mark.parametrize('count,rate',[(0,0),(1,4900),(30,4900),(31,2900),(60,2900),(61,2600),(120,2600),(121,2300),(250,2300),(251,2900)])
+@pytest.mark.parametrize('count,rate',[(0,0),(1,4900),(30,4900),(31,2900),(60,2900),(61,2600),(120,2600),(121,2300),(250,2300),(251,2300),(1000,2300)])
 def test_volume_boundaries(count,rate):
     assert resident_volume_rate(count)==rate
     q=calculate_invoice(count,1)
@@ -25,7 +25,7 @@ def test_quote_invoice_and_legacy_amount(tmp_path):
     q=store.quote('qa',30,1,months=3)
     first=store.issue_invoice('qa','2026-10',30,30,owners=1,months=3,expected_amount_cents=q['amount_cents'])
     old=store.snapshot(first['id'])
-    assert old['pricing_policy']=='resident_volume_6042' and old['resident_rate_cents']==4900
+    assert old['pricing_policy']=='resident_volume_6046' and old['resident_rate_cents']==4900
     assert store.issue_invoice('qa','2026-10',31,31,owners=1)['id']==first['id']
     assert store.snapshot(first['id'])==old
     assert store.quote('qa',31,1)['resident_rate_cents']==2900

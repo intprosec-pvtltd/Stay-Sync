@@ -22,10 +22,17 @@ class PollInput(BaseModel):
     serving_start:str|None=Field(default=None,pattern=r'^([01][0-9]|2[0-3]):[0-5][0-9]$')
     serving_end:str|None=Field(default=None,pattern=r'^([01][0-9]|2[0-3]):[0-5][0-9]$')
 
-def scheduled_menu(s,u,pid,day,meal):
+def scheduled_menu(s,u,pid,day,meal,*,rows=None):
     weekday=date.fromisoformat(day).strftime('%A').lower()
-    return next((str(r.get(meal) or '')[:300] for r in meal_rows(s,u)
-        if int(r.get('property_id',0))==pid and str(r.get('day','')).lower() in (weekday,weekday[:3],day)), '')
+    # A date-specific menu overrides a recurring weekday menu. Do not borrow
+    # another property's menu or another date's menu.
+    candidates=[r for r in (meal_rows(s,u) if rows is None else rows)
+                if int(r.get('property_id',0))==pid]
+    for label in (day,weekday,weekday[:3]):
+        for r in candidates:
+            if str(r.get('day','')).strip().lower()==label:
+                return str(r.get(meal) or '').strip()[:300]
+    return ''
 
 class VoteInput(BaseModel):
     attending:bool
@@ -50,7 +57,7 @@ def out(s,u,row,people=None):
     yes=sum(v is True for v in votes.values())
     no=sum(v is False for v in votes.values())
     return {'id':row.id,'property_id':p['property_id'],'day':p['day'],'meal':p['meal'],
-            'menu':p['menu'] if 'menu' in p else scheduled_menu(s,u,p['property_id'],p['day'],p['meal']),
+            'menu':str(p.get('menu') or '').strip() or scheduled_menu(s,u,p['property_id'],p['day'],p['meal']),
             'serving_start':p.get('serving_start'),'serving_end':p.get('serving_end'),
             'closes_at':p['closes_at'],'closed':closed(p),'yes':yes,'no':no,
             'not_responded':len(people)-yes-no,'eligible':len(people),

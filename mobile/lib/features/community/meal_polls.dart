@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../app/controller.dart';
+import '../../app/router.dart';
 import '../../core/design.dart';
 import '../../core/app_theme.dart' show secondaryText;
 
@@ -222,6 +223,13 @@ class _MealPollsPageState extends State<MealPollsPage> with WidgetsBindingObserv
     final props=properties(app);
     final selected=props.any((p)=>p['id']==propertyId)?propertyId:null;
     return PageBody(title:'Food polls',eager:true,refresh:()=>load(),children:[
+      if(owner)OutlinedButton.icon(
+        onPressed:busy||loading?null:()async{
+          await openPage(context,'meals');
+          if(mounted)await load();
+        },
+        icon:const Icon(Icons.restaurant_menu_outlined),
+        label:const Text('Manage food menu')),
       if(owner)Surface(child:DropdownButtonFormField<int>(
         key:ValueKey(selected),initialValue:selected,isExpanded:true,decoration:const InputDecoration(labelText:'PG property'),
         items:[for(final p in props)DropdownMenuItem<int>(value:p['id'] as int,child:Text('${p['name']}',overflow:TextOverflow.ellipsis))],

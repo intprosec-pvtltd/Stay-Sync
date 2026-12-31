@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 IST=timezone(timedelta(hours=5,minutes=30))
-DEFAULT_SLABS=[{'max':30,'rate':4900},{'max':60,'rate':2900},{'max':120,'rate':2600},{'max':250,'rate':2300}]
+DEFAULT_SLABS=[{'max':30,'rate':4900},{'max':60,'rate':2900},{'max':120,'rate':2600},{'max':None,'rate':2300}]
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 
@@ -80,7 +80,7 @@ def resident_rate(n,slabs=DEFAULT_SLABS,custom=None):
     if n<0:raise ValueError('Invalid resident count')
     if n==0:return 0
     for s in slabs:
-        if n<=s['max']:return s['rate']
+        if s['max'] is None or n<=s['max']:return s['rate']
     return custom
 
 def payment_uri(config,reference,amount,description):

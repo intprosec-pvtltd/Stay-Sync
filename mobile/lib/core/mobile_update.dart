@@ -45,17 +45,19 @@ class _MobileUpdateGateState extends State<MobileUpdateGate> with WidgetsBinding
     if(mounted)setState(()=>checking=true);
     try{
       final installed=await channel.invokeMethod<int>('build').timeout(const Duration(seconds:2))??0;
-      final prefs=await SharedPreferences.getInstance().timeout(const Duration(seconds:2));
+      if(mounted)setState(()=>installedBuild=installed);
+      SharedPreferences? prefs;
+      try{prefs=await SharedPreferences.getInstance().timeout(const Duration(seconds:2));}catch(_){}
       if(!mounted)return;
       Map<String,dynamic>? cached;
-      try{final c=jsonDecode(prefs.getString('$key.policy')??'null');if(c is Map){final d=Map<String,dynamic>.from(c);if(valid(d,p))cached=d;}}catch(_){}
-      setState((){installedBuild=installed;policy=cached??policy;dismissed=prefs.getInt('$key.dismissed')??0;});
+      try{final c=jsonDecode(prefs?.getString('$key.policy')??'null');if(c is Map){final d=Map<String,dynamic>.from(c);if(valid(d,p))cached=d;}}catch(_){}
+      setState((){installedBuild=installed;policy=cached??policy;dismissed=prefs?.getInt('$key.dismissed')??0;});
       final raw=await (widget.loadPolicy?.call(p)??ApiClient(baseUrl:widget.client.baseUrl).request('/v3/mobile-release/$p')).timeout(const Duration(seconds:6));
       if(raw is! Map||!mounted)return;
       final next=Map<String,dynamic>.from(raw);
       if(!valid(next,p))return;
       setState((){policy=next;error=null;});
-      await prefs.setString('$key.policy',jsonEncode(next));
+      await prefs?.setString('$key.policy',jsonEncode(next));
     }catch(_){
       if(mounted&&requiredUpdate)setState(()=>error='Could not check the update policy. Retry when online.');
     } finally{if(mounted)setState((){initial=false;checking=false;});}
@@ -86,10 +88,12 @@ class _MobileUpdateGateState extends State<MobileUpdateGate> with WidgetsBinding
           color:theme.colorScheme.surface,borderRadius:BorderRadius.circular(24),
           child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:360),child:Padding(
             padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
-              Icon(Icons.system_update_rounded,size:58,color:theme.colorScheme.primary),
+              Image.asset('assets/branding/stay_sync_logo_transparent.png',height:86,fit:BoxFit.contain),
               const SizedBox(height:16),
               Text(requiredUpdate?'Update required':'Update available',style:theme.textTheme.headlineSmall,textAlign:TextAlign.center),
               const SizedBox(height:8),Text('Stay Sync Manage ${policy?['version']??''}',textAlign:TextAlign.center),
+              const SizedBox(height:8),
+              Text(requiredUpdate?'Update the app to continue using Stay Sync Manage.':'A new version of Stay Sync Manage is ready.',textAlign:TextAlign.center),
               if('${policy?['notes']??''}'.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:10),child:Text('${policy?['notes']}',textAlign:TextAlign.center,maxLines:8,overflow:TextOverflow.ellipsis)),
               if(error!=null)Text(error!,style:TextStyle(color:theme.colorScheme.error),textAlign:TextAlign.center),
               const SizedBox(height:14),FilledButton.icon(onPressed:opening?null:openStore,icon:const Icon(Icons.download_rounded),label:const Text('Update now')),
